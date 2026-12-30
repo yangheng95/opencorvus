@@ -204,17 +204,29 @@ export namespace Auth {
     }
   }
 
-  function assertValidWriteProviderKey(key: string): void {
+  function assertValidWriteProviderKey(key: string, info?: Info): void {
     const parsed = ProviderKeySchema.safeParse(key)
     if (!parsed.success) {
-      throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`)
+      throw new InvalidProviderKeyError({
+        providerID: key,
+        message: `Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`,
+      })
+    }
+    if (info?.type !== "wellknown" && (key.includes("/") || key.includes("\\") || key === ".." || key.includes(".."))) {
+      throw new InvalidProviderKeyError({
+        providerID: key,
+        message: `Invalid Auth provider key ${JSON.stringify(key)}: providerID must not contain "/", "\\\\", or ".."`,
+      })
     }
   }
 
   function assertValidRemovalProviderKey(key: string): void {
     const parsed = RemovalProviderKeySchema.safeParse(key)
     if (!parsed.success) {
-      throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`)
+      throw new InvalidProviderKeyError({
+        providerID: key,
+        message: `Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`,
+      })
     }
   }
 
@@ -471,8 +483,8 @@ export namespace Auth {
   }
 
   async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
-    assertValidWriteProviderKey(key)
     const parsedInfo = Info.parse(info)
+    assertValidWriteProviderKey(key, parsedInfo)
     await mutate(async () => {
       const store = await readStore({ bypassCache: true })
       store.entries[key] = Entry.parse({ generation, info: parsedInfo })
@@ -529,8 +541,8 @@ export namespace Auth {
     info: Info,
     generation: string,
   ): Promise<boolean> {
-    assertValidWriteProviderKey(key)
     const parsedInfo = Info.parse(info)
+    assertValidWriteProviderKey(key, parsedInfo)
     return mutate(async () => {
       const store = await readStore({ bypassCache: true })
       const current = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined

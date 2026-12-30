@@ -13,6 +13,7 @@ import { getBrowserUseService } from "@/browser-use/service"
 import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, operatorErrorBody, operatorErrorSchema } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
+import { Session } from "@/session"
 import { validateEmptyOptionalJsonBody, validator } from "../validator"
 import { ArchivedSessionMutationError, assertSessionAndTaskNotArchived } from "@/session/archive-target"
 
@@ -45,6 +46,7 @@ function failure(error: BrowserUseError) {
 function browserErrors() {
   return {
     ...errors(500),
+    409: namedErrorResponse("Session or bound task is archived", ArchivedSessionMutationError.Schema),
     400: {
       description: "Invalid request or browser operation failure",
       content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, BrowserFailure])) } },
@@ -53,6 +55,10 @@ function browserErrors() {
 }
 
 async function operate(c: Context, owner: string, command: BrowserCommand) {
+  if (command.action !== "open" && command.action !== "close") {
+    const existing = await Session.get(owner).catch(() => undefined)
+    if (existing) assertSessionAndTaskNotArchived(existing, "operate a browser session")
+  }
   const peer = await nativeControlPeer(c.req.raw, { kind: "browserOperator", sessionID: owner, command })
   if (peer) return peer
   const service = getBrowserUseService()
@@ -132,7 +138,6 @@ export function BrowserRoutes() {
         responses: {
           200: { description: "Open a browser session for a conversation", content: { "application/json": { schema: resolver(TabsResponse) } } },
           ...errors(404),
-          409: namedErrorResponse("Session or bound task is archived", ArchivedSessionMutationError.Schema),
           ...browserErrors(),
         },
       }),

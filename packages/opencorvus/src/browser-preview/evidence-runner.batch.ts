@@ -18,6 +18,8 @@ import {
   finalizeBrowserPreviewSidecarCapture,
 } from "./evidence-runner.finalize"
 import { writeBrowserEvidenceManifest } from "./evidence-runner.manifest"
+import { assertBrowserPreviewUrlAllowed } from "./url-identity"
+import { tryServerUrl } from "@/server/runtime-url"
 
 export async function runBrowserPreviewEvidenceJob(
   input: BrowserPreviewEvidenceRunnerInput,
@@ -25,6 +27,8 @@ export async function runBrowserPreviewEvidenceJob(
   requireBrowserEvidenceIdentity(input)
   input.signal?.throwIfAborted()
   const target = input.target
+  const selfOrigin = tryServerUrl()?.origin
+  assertBrowserPreviewUrlAllowed(target.url, selfOrigin)
   const projectRoot = path.resolve(input.projectRoot)
   const outDir = requireBrowserPreviewPreparationRoot({
     projectRoot,
@@ -54,6 +58,7 @@ export async function runBrowserPreviewEvidenceJob(
       script: BROWSER_PREVIEW_BATCH_SCRIPT,
       payload: {
         url: target.url,
+        selfOrigin,
         launchOptions: await sidecarLaunchOptions(processIdentity, launchTimeoutMs),
         navigationTimeoutMs,
         settleMs,

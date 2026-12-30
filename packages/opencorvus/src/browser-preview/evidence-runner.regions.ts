@@ -20,6 +20,8 @@ import { runTaskBrowserNodeSidecar, BrowserNodeSidecarError } from "@/browser/ru
 import { BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT } from "./evidence-runner.regionScript"
 import { RUNTIME_CAPTURE_DEFAULTS } from "@/runtime/capture-contract"
 import { readBrowserPreviewArtifactFile } from "./artifact-file"
+import { assertBrowserPreviewUrlAllowed } from "./url-identity"
+import { tryServerUrl } from "@/server/runtime-url"
 import { PNG } from "pngjs"
 
 export async function runBrowserPreviewRegionComparisonCapture(
@@ -47,6 +49,8 @@ export async function runBrowserPreviewRegionComparisonCapture(
   await fs.mkdir(outDir, { recursive: true })
 
   const launchTimeoutMs = BrowserRuntime.resolveBrowserLaunchTimeoutMs(undefined)
+  const selfOrigin = tryServerUrl()?.origin
+  assertBrowserPreviewUrlAllowed(target.url, selfOrigin)
   const viewportIDs = Array.from(new Set(sidecarBindings.map((binding) => binding.viewportID)))
   const processIdentity = { taskID: input.taskID, cwd: input.projectRoot }
   const sidecar = await runTaskBrowserNodeSidecar<unknown>(
@@ -55,6 +59,7 @@ export async function runBrowserPreviewRegionComparisonCapture(
       script: BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT,
       payload: {
         url: target.url,
+        selfOrigin,
         outDir,
         launchOptions: await sidecarLaunchOptions(processIdentity, launchTimeoutMs),
         navigationTimeoutMs: RUNTIME_CAPTURE_DEFAULTS.wait_timeout_ms,

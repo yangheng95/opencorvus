@@ -435,12 +435,47 @@ export function relativePathFor(fullPath: string): string {
   return path.relative(Instance.directory, fullPath).split(path.sep).join("/")
 }
 
+const PROTECTED_GIT_SEGMENT = /^\.git[ .]*$/i
+
+export function hasProtectedGitSegment(filePath: string): boolean {
+  for (const segment of filePath.split(/[\\/]+/)) {
+    if (segment && PROTECTED_GIT_SEGMENT.test(segment)) return true
+  }
+  return false
+}
+
+export function assertNotProtectedGitPath(file: string, resolvedPath?: string): void {
+  if (hasProtectedGitSegment(file)) {
+    throw fileInvalidPath({
+      path: file,
+      message: `Access denied: .git internals cannot be accessed or modified: ${file}`,
+    })
+  }
+  if (resolvedPath) {
+    for (const root of [Instance.directory, Instance.worktree]) {
+      const rel = path.relative(root, resolvedPath)
+      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && hasProtectedGitSegment(rel)) {
+        throw fileInvalidPath({
+          path: file,
+          message: `Access denied: .git internals cannot be accessed or modified: ${file}`,
+        })
+      }
+    }
+  }
+}
+
 function assertValidRelativePathComponents(file: string): void {
   if (process.platform === "win32" && /^[A-Za-z]:/.test(file)) {
     throw fileInvalidPath({ path: file, message: `File path must not contain a Windows drive prefix: ${file}` })
   }
   for (const segment of file.split(/[\\/]+/)) {
     if (!segment || segment === "." || segment === "..") continue
+    if (PROTECTED_GIT_SEGMENT.test(segment)) {
+      throw fileInvalidPath({
+        path: file,
+        message: `Access denied: .git internals cannot be accessed or modified: ${file}`,
+      })
+    }
     assertFileEntryName(segment)
   }
 }
@@ -472,6 +507,7 @@ export async function assertAllowedFilePath(input: { file: string; fullPath: str
   if (!(await isPathAllowed(input.fullPath))) {
     throw fileInvalidPath({ path: input.file, message: `Access denied: path escapes project directory` })
   }
+  assertNotProtectedGitPath(input.file, input.fullPath)
 }
 
 export async function assertExistingParent(input: { file: string; fullPath: string }): Promise<void> {
@@ -507,6 +543,7 @@ export async function assertFileMutationPaths(input: {
     if (input.source.file.includes("\0")) {
       throw fileInvalidPath({ path: input.source.file, message: "Invalid path: NUL byte is not allowed" })
     }
+    assertNotProtectedGitPath(input.source.file, input.source.fullPath)
     const parentAllowed = await isPathAllowed(path.dirname(input.source.fullPath))
     if (!parentAllowed) {
       throw fileInvalidPath({ path: input.source.file, message: "Access denied: path escapes project directory" })

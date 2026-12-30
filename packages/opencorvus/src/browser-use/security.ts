@@ -1,5 +1,11 @@
-import { browserOriginDecision } from "../browser/network-policy"
-export { browserOriginDecision, isLoopbackHost, isPrivateOrLoopbackHost, type OriginPolicy } from "../browser/network-policy"
+import { browserOriginDecision, type OriginPolicy } from "../browser/network-policy"
+export {
+  browserOriginDecision,
+  isLoopbackHost,
+  isPrivateOrLoopbackHost,
+  isSelfServerTarget,
+  type OriginPolicy,
+} from "../browser/network-policy"
 import { BrowserUseError, type BrowserUseConfig } from "./protocol"
 
 const ALLOWED_SCHEMES = new Set(["http:", "https:", "about:"])
@@ -12,7 +18,7 @@ export function normalizeOrigin(rawUrl: string): string {
 
 export function assertBrowserUrlAllowed(
   rawUrl: string,
-  config: BrowserUseConfig,
+  config: BrowserUseConfig & Pick<OriginPolicy, "self_origin" | "trusted_loopback_origins">,
   options?: { trustedLoopbackOrigins?: ReadonlySet<string> },
 ): { url: string; origin: string } {
   let parsed: URL

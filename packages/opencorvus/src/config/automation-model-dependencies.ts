@@ -196,3 +196,72 @@ export async function assertAutomationsSupportedByConfigTransition(input: {
     message: `Cannot make provider "${providerID}" unavailable in ${reportedScope} scope while active scheduled automation(s) bind it: ${automationIDs.join(", ")}. Pause, update, or delete those automations first.`,
   })
 }
+
+/**
+ * Enforce the exact same active Scheduled Automation dependency invariant when
+ * disconnecting saved credentials via `DELETE /auth/:providerID`: if removing
+ * the stored credential would make any currently resolvable automation model
+ * unavailable, reject with `ProviderInUseByAutomationError` (HTTP 409).
+ */
+export async function assertAuthDisconnectAllowedByAutomations(providerID: string): Promise<void> {
+  const bindings = activeAutomationModelBindings(providerID)
+  if (bindings.length === 0) return
+
+  const { Config } = await import("@/config/config")
+  const { Instance } = await import("@/project/instance")
+  const blocked = new Set<string>()
+  const pairCache = new Map<
+    string,
+    {
+      before: Awaited<ReturnType<typeof Provider.validationCatalog>>
+      after: Awaited<ReturnType<typeof Provider.validationCatalog>>
+    }
+  >()
+
+  async function catalogsFor(scope: "global" | "project", directory: string | null) {
+    const key = scope === "global" ? "global" : `project:${directory ?? ""}`
+    const cached = pairCache.get(key)
+    if (cached) return cached
+    const pair = await runInReadOnlyConfigValidation(async () => {
+      if (scope === "global" || !directory) {
+        const cfg = await Config.getGlobal()
+        const [before, after] = await Promise.all([
+          Provider.validationCatalog(cfg, "global"),
+          Provider.validationCatalog(cfg, "global", { excludeAuthProviderID: providerID }),
+        ])
+        return { before, after }
+      }
+      return Instance.provide({
+        directory,
+        fn: async () => {
+          const cfg = await Config.get()
+          const [before, after] = await Promise.all([
+            Provider.validationCatalog(cfg, "project"),
+            Provider.validationCatalog(cfg, "project", { excludeAuthProviderID: providerID }),
+          ])
+          return { before, after }
+        },
+      })
+    })
+    pairCache.set(key, pair)
+    return pair
+  }
+
+  for (const binding of bindings) {
+    const directory = binding.scope === "session" ? binding.sessionDirectory : binding.worktree
+    const scope = binding.scope === "global" ? "global" : "project"
+    const { before, after } = await catalogsFor(scope, directory)
+    if (!bindingResolvableInCatalog(before, binding)) continue
+    if (!bindingResolvableInCatalog(after, binding)) {
+      blocked.add(binding.definitionID)
+    }
+  }
+  if (blocked.size === 0) return
+  const automationIDs = [...blocked].sort()
+  throw new ProviderInUseByAutomationError({
+    providerID,
+    scope: "global",
+    automationIDs,
+    message: `Cannot disconnect credentials for provider "${providerID}" while active scheduled automation(s) depend on it: ${automationIDs.join(", ")}. Pause, update, or delete those automations first.`,
+  })
+}

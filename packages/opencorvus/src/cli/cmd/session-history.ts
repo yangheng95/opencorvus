@@ -167,6 +167,9 @@ export const SessionRolloutCommand = cmd({
                 ...(toolCounts.length > 0 ? [local("Tool calls:", "工具调用"), ...toolCounts] : []),
               ].join(EOL) + EOL
           }
+        } else if (args.json) {
+          const events = SessionEventLog.list(args.sessionID)
+          rendered = JSON.stringify({ sessionID: args.sessionID, events }, null, 2) + EOL
         } else {
           const jsonl = await SessionEventLog.exportJsonl(args.sessionID)
           rendered = jsonl ? jsonl + EOL : ""

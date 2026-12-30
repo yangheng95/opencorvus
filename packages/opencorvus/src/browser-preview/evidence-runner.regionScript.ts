@@ -167,6 +167,7 @@ async function main() {
       const viewport = firstBinding.viewport;
       const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
       try {
+        await installBrowserPreviewNetworkGuard(context, input.selfOrigin);
         const page = await context.newPage();
         const recorder = createRouteDiagnosticsRecorder(page);
         let navigation;

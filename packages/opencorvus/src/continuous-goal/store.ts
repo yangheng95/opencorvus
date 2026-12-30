@@ -2,7 +2,7 @@ import { registerUnconditionalSessionAbortHandler } from "@/engine/cancellation-
 import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
-import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
+import { MessageTable, SessionTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { continuationInputs } from "@/session/completed-reply"
@@ -395,10 +395,87 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
   return continuousGoalPromptContext(sessionID, toolIDs).blocks
 }
 
+function shouldAttributeUsageToInactiveGoal(sessionID: string, goal: ContinuousGoalView): boolean {
+  return Database.readSnapshot((db) => {
+    const ownerSessionID = goal.sessionID
+    const latestUserRow = db
+      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, ownerSessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+          sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1)
+      .get()
+    if (!latestUserRow) return false
+    const latestUser = Message.User.safeParse({ ...latestUserRow.data, id: latestUserRow.id, sessionID: ownerSessionID })
+    const controllerWake = latestUser.success ? controllerInputReason(latestUser.data) : undefined
+    if (controllerWake?.goalID === goal.id) return true
+
+    const e = ProtocolEventTable
+    if (goal.status === "budget_limited") {
+      const latestUsage = db
+        .select({ emittedAt: e.emitted_at })
+        .from(e)
+        .where(
+          and(
+            eq(e.aggregate_type, "stream"),
+            eq(e.aggregate_id, goal.id),
+            eq(e.type, "continuous_goal.usage"),
+          ),
+        )
+        .orderBy(desc(e.seq))
+        .limit(1)
+        .get()
+      return latestUsage !== undefined && latestUserRow.timeCreated <= latestUsage.emittedAt
+    }
+
+    const boundaryCondition =
+      goal.owner.kind === "chat"
+        ? sql`${e.aggregate_type} = 'session' AND ${e.aggregate_id} = ${ownerSessionID}
+            AND ${e.type} = 'agent.execution.lifecycle'
+            AND json_extract(${e.payload}, '$.status.type') = 'terminal'
+            AND json_extract(${e.payload}, '$.status.reason') = 'aborted'`
+        : goal.owner.kind === "task"
+          ? sql`${e.aggregate_type} = 'task' AND ${e.aggregate_id} = ${goal.owner.id}
+              AND ${e.type} IN ('task.stop.requested', 'task.stop.settled')`
+          : sql`${e.aggregate_type} = 'session' AND ${e.aggregate_id} = ${ownerSessionID}
+              AND ${e.type} IN ('mission.execution.closing', 'mission.execution.closed')`
+    const latestBoundary = db
+      .select({ emittedAt: e.emitted_at })
+      .from(e)
+      .where(and(boundaryCondition, sql`${e.emitted_at} >= ${goal.createdAt}`))
+      .orderBy(desc(e.seq))
+      .limit(1)
+      .get()
+    const effectiveStoppedAt = Math.max(goal.updatedAt, latestBoundary?.emittedAt ?? 0)
+    // Only turns already created strictly before the pause/block boundary finish billing;
+    // newly submitted manual user turns after pause/block never drain the goal's tokenBudget.
+    if (latestUserRow.timeCreated >= effectiveStoppedAt) return false
+    if (sessionID !== ownerSessionID) {
+      const childSession = db
+        .select({ created: SessionTable.time_created })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+      if (childSession && childSession.created >= effectiveStoppedAt) return false
+    }
+    return true
+  })
+}
+
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */
 export function captureContinuousGoalUsage(sessionID: string, agentID?: string): ((usageID: string) => void) | undefined {
   if (agentID === "memory") return undefined
-  const goalID = inheritedContinuousGoal(sessionID)?.id ?? completedTurnContinuousGoalID(sessionID)
+  const inherited = inheritedContinuousGoal(sessionID)
+  const goalID =
+    inherited && (inherited.status === "active" || shouldAttributeUsageToInactiveGoal(sessionID, inherited))
+      ? inherited.id
+      : completedTurnContinuousGoalID(sessionID)
   if (!goalID) return undefined
   return (usageID) => {
     ProtocolStore.appendEventInTransaction({

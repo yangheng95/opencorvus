@@ -238,6 +238,7 @@ export class BrowserExtensionRelay {
     const policy: OriginPolicy = {
       allowed_origins: input.allowed_origins, blocked_origins: input.blocked_origins,
       allow_private_network: input.allow_private_network, trusted_loopback_origins: input.trusted_loopback_origins,
+      ...(input.self_origin ? { self_origin: input.self_origin } : {}),
     }
     const updatePolicy = (next: OriginPolicy) => { Object.assign(policy, next) }
     relay.tickets.set(token, {

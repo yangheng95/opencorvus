@@ -23,7 +23,11 @@ import {
   BrowserPreviewTarget,
   resolveBrowserPreviewTarget,
 } from "../../browser-preview/target"
-import { canonicalBrowserPreviewUrl, previewLocalAuthority } from "../../browser-preview/url-identity"
+import {
+  browserPreviewUrlPolicyReason,
+  canonicalBrowserPreviewUrl,
+  previewLocalAuthority,
+} from "../../browser-preview/url-identity"
 import { BrowserPreviewVerification } from "../../browser-preview/verification"
 import { BrowserPreviewViewportList } from "../../browser-preview/viewport"
 import {
@@ -54,7 +58,15 @@ const BrowserPreviewTargetSelectionRequest = z.union([
         .string()
         .regex(BROWSER_PREVIEW_URL_PATTERN, "Expected an HTTP(S) browser preview URL.")
         .min(1)
-        .refine((value) => canonicalBrowserPreviewUrl(value) !== undefined, "Expected an HTTP(S) browser preview URL.")
+        .superRefine((value, ctx) => {
+          const reason = browserPreviewUrlPolicyReason(value)
+          if (reason) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: reason,
+            })
+          }
+        })
         .describe("HTTP(S) destination URL (non-zero port, no credentials) or local loopback shorthand (localhost / 127.0.0.1 / 0.0.0.0 / [::1] / [::])."),
       viewports: BrowserPreviewViewportList,
     })

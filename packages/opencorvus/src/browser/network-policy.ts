@@ -3,6 +3,7 @@ export type OriginPolicy = {
   blocked_origins: string[]
   allow_private_network?: boolean
   trusted_loopback_origins?: string[]
+  self_origin?: string
 }
 
 // The extension and Node sidecars embed this closure verbatim. Keep it free
@@ -167,9 +168,35 @@ export function createBrowserNetworkPolicy() {
     return false
   }
 
+  function effectivePort(url: URL): string {
+    if (url.port) return url.port
+    return url.protocol === "https:" ? "443" : "80"
+  }
+
+  function isWildcardBindHost(hostname: string): boolean {
+    const host = normalizeHostname(hostname)
+    if (host === "0.0.0.0") return true
+    if (host.includes(":")) {
+      const groups = parseIpv6Groups(host)
+      return Boolean(groups && groups.every((g) => g === 0))
+    }
+    return false
+  }
+
+  function isSelfServerTarget(target: URL, selfOrigin?: string): boolean {
+    if (!selfOrigin || !URL.canParse(selfOrigin)) return false
+    const selfUrl = new URL(selfOrigin)
+    if (target.origin.toLowerCase() === selfUrl.origin.toLowerCase()) return true
+    if (target.protocol !== selfUrl.protocol || effectivePort(target) !== effectivePort(selfUrl)) return false
+    const targetLoopback = isLoopbackHost(target.hostname) || isWildcardBindHost(target.hostname)
+    const selfLoopback = isLoopbackHost(selfUrl.hostname) || isWildcardBindHost(selfUrl.hostname)
+    return targetLoopback && selfLoopback
+  }
+
   function browserOriginDecision(url: URL, policy: OriginPolicy) {
     if (url.href === "about:blank") return "default"
     if (url.protocol !== "http:" && url.protocol !== "https:") return "blocked"
+    if (isSelfServerTarget(url, policy.self_origin)) return "blocked"
     const host = normalizeHostname(url.hostname)
     const originMatchesRule = (rule: string) => {
       const trimmed = rule.trim().toLowerCase()
@@ -212,8 +239,23 @@ export function createBrowserNetworkPolicy() {
       !isPrivateOrLoopbackHost(url.hostname)
   }
 
-  return { isPublicWebpageUrl, normalizeHostname, isLoopbackHost, isPrivateOrLoopbackHost, browserOriginDecision, extensionTabAllowed }
+  return {
+    isPublicWebpageUrl,
+    normalizeHostname,
+    isLoopbackHost,
+    isPrivateOrLoopbackHost,
+    isSelfServerTarget,
+    browserOriginDecision,
+    extensionTabAllowed,
+  }
 }
 
-export const { isPublicWebpageUrl, normalizeHostname, isLoopbackHost, isPrivateOrLoopbackHost, browserOriginDecision, extensionTabAllowed } =
-  createBrowserNetworkPolicy()
+export const {
+  isPublicWebpageUrl,
+  normalizeHostname,
+  isLoopbackHost,
+  isPrivateOrLoopbackHost,
+  isSelfServerTarget,
+  browserOriginDecision,
+  extensionTabAllowed,
+} = createBrowserNetworkPolicy()

@@ -52,12 +52,19 @@ type BuildOptions = {
   pluginHooks?: () => Promise<Awaited<ReturnType<typeof Plugin.list>>>
   localOnly?: boolean
   configAvailable?: boolean
+  excludeAuthProviderID?: string
 }
 
-async function captureInputs(environment: Environment = Env.all()) {
+async function captureInputs(environment: Environment = Env.all(), excludeAuthProviderID?: string) {
   const env = Object.freeze(Object.assign(Object.create(null) as Environment, environment))
   try {
-    return { env, auth: await Auth.snapshotWithIssues() }
+    const auth = await Auth.snapshotWithIssues()
+    if (excludeAuthProviderID && Object.hasOwn(auth.credentials, excludeAuthProviderID)) {
+      const credentials = { ...auth.credentials }
+      delete credentials[excludeAuthProviderID]
+      return { env, auth: { ...auth, credentials } }
+    }
+    return { env, auth }
   } catch (error) {
     return { env, auth: undefined, error }
   }
@@ -66,7 +73,7 @@ async function captureInputs(environment: Environment = Env.all()) {
 type Inputs = Awaited<ReturnType<typeof captureInputs>>
 
 export async function buildState(config: Config.Info, options: BuildOptions = {}): Promise<ProviderState> {
-  const inputs = await captureInputs(options.environment)
+  const inputs = await captureInputs(options.environment, options.excludeAuthProviderID)
   return projectState(config, options, inputs)
 }
 

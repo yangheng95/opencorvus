@@ -1,4 +1,5 @@
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { createRequire } from "node:module"
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
@@ -570,6 +571,68 @@ export function definition(root: string, file: string, line: number, character: 
 
 export function references(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
   return navigation("getReferencesAtPosition", root, file, line, character, content, idle)
+}
+
+function scriptElementKindToLspSymbolKind(kind: ts.ScriptElementKind): number {
+  switch (kind) {
+    case ts.ScriptElementKind.moduleElement:
+    case ts.ScriptElementKind.externalModuleName:
+      return 2
+    case ts.ScriptElementKind.classElement:
+    case ts.ScriptElementKind.localClassElement:
+      return 5
+    case ts.ScriptElementKind.memberFunctionElement:
+    case ts.ScriptElementKind.memberGetAccessorElement:
+    case ts.ScriptElementKind.memberSetAccessorElement:
+      return 6
+    case ts.ScriptElementKind.memberVariableElement:
+      return 7
+    case ts.ScriptElementKind.constructorImplementationElement:
+      return 9
+    case ts.ScriptElementKind.enumElement:
+      return 10
+    case ts.ScriptElementKind.interfaceElement:
+      return 11
+    case ts.ScriptElementKind.functionElement:
+    case ts.ScriptElementKind.localFunctionElement:
+      return 12
+    case ts.ScriptElementKind.constElement:
+      return 14
+    case ts.ScriptElementKind.enumMemberElement:
+      return 22
+    case ts.ScriptElementKind.typeElement:
+      return 26
+    default:
+      return 13
+  }
+}
+
+export function workspaceSymbols(root: string, query: string, file?: string, idle?: number) {
+  const project = workspace(root, idle, file)
+  if (file) project.prepare(file)
+  const items = project.service.getNavigateToItems(query, 100, undefined, false)
+  const program = project.service.getProgram()
+  return items.flatMap((item) => {
+    const relative = workspaceRelative(root, item.fileName)
+    if (!relative) return []
+    const source = program?.getSourceFile(item.fileName)
+    if (!source) return []
+    const range = span(source, item.textSpan.start, item.textSpan.length)
+    return [
+      {
+        name: item.name,
+        kind: scriptElementKindToLspSymbolKind(item.kind),
+        ...(item.containerName ? { containerName: item.containerName } : {}),
+        location: {
+          uri: pathToFileURL(item.fileName).href,
+          range: {
+            start: { line: Math.max(0, range.line - 1), character: Math.max(0, range.character - 1) },
+            end: { line: Math.max(0, range.endLine - 1), character: Math.max(0, range.endCharacter - 1) },
+          },
+        },
+      },
+    ]
+  })
 }
 
 export type Diagnostic = Omit<ReturnType<typeof diagnostics>[number], "severity" | "code" | "source"> & {

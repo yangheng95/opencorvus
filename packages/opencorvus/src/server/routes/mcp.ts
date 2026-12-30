@@ -13,6 +13,7 @@ import {
   errors,
   namedErrorResponse,
   projectConfigWriteBadRequestResponse,
+  StoredConfigConflictResponse,
 } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -47,6 +48,7 @@ export const McpRoutes = lazy(() => {
               },
             },
             ...errors(400),
+            409: StoredConfigConflictResponse,
           },
         }),
         validator("query", HttpEmptyQuery),
@@ -160,7 +162,8 @@ export const McpRoutes = lazy(() => {
         validator("json", MCP.RemoveConfiguredInput),
         async (c) => {
           try {
-            return c.json(redactConfigForDiagnostics((await MCP.removeConfigured(c.req.valid("json"))) as Config.Info))
+            const { configResponse } = await import("./config")
+            return c.json(configResponse(await MCP.removeConfigured(c.req.valid("json"))))
           } catch (error) {
             const { ConversationCapability } = await import("@/conversation/capability")
             if (ConversationCapability.InvalidAssignmentError.isInstance(error)) {

@@ -14,7 +14,12 @@ import {
   publishAutomationFireFrontierInTransaction,
 } from "../automation-fire-frontier"
 import { Identifier } from "@/id/id"
-import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
+import {
+  acquireControlLeaseInTransaction,
+  currentControlLease,
+  currentControlLeaseInTransaction,
+} from "@/engine/control-lease"
+import { isProcessBoundLeaseOwnerDead } from "@/engine/process-liveness"
 import { HEARTBEAT_BUSY_RETRY_MS, log, LEASE_MS, runtimeState } from "./runtime-state"
 import { ensureAutomationFireInTransaction, reserveAutomationFireAttemptInTransaction } from "./attempts"
 
@@ -55,6 +60,9 @@ export function claim(
       observedDefinition.session_id
         ? SessionPromptOwner.observeCurrent(observedDefinition.session_id)
         : undefined
+    const observedLease = currentControlLease("automation", id)
+    const deadLeaseID =
+      observedLease && isProcessBoundLeaseOwnerDead(observedLease) ? observedLease.id : undefined
     const result = Recurrence.withSuccessor(observedDefinition?.recurrence ?? null, clock(), read => Database.immediateTransaction((db) => {
       const now = clock()
       const persisted = latestAutomationDefinitionInTransaction(db, id)
@@ -81,7 +89,14 @@ export function claim(
       const projected = projectAutomationFrontierInTransaction(db, persisted)
       if (!force && (!frontier || frontier.automation_revision_id !== persisted.id)) return undefined
       if (force && projected.pending_fire_id) return undefined
-      if (!force && (frontier!.available_at > now || (requestedFireID && frontier!.fire_id !== requestedFireID))) {
+      const activeLease = currentControlLeaseInTransaction(db, "automation", id)
+      const supersedeDeadLeaseID =
+        deadLeaseID !== undefined && activeLease?.id === deadLeaseID ? deadLeaseID : undefined
+      if (
+        !force &&
+        ((frontier!.available_at > now && supersedeDeadLeaseID === undefined) ||
+          (requestedFireID && frontier!.fire_id !== requestedFireID))
+      ) {
         return undefined
       }
       const exactScheduledFire = frontier
@@ -138,6 +153,7 @@ export function claim(
         ownerOccurrenceID: owner,
         now,
         leaseMilliseconds: LEASE_MS,
+        ...(supersedeDeadLeaseID ? { supersedeLeaseID: supersedeDeadLeaseID } : {}),
       })
       if (!acquired.acquired) return undefined
       const scheduledDueAt = force ? now : exactScheduledFire!.scheduled_due_at

@@ -387,8 +387,8 @@
      the single overflow boundary for long prompts and option rosters. */
   height: fit-content;
   max-height: min(
-    calc(640px * var(--ui-scale)),
-    calc(var(--ui-overlay-shell-height) - max(calc(80px * var(--ui-scale)), calc(var(--ui-titlebar-height) * 2 + var(--ui-gap-md))))
+    calc(760px * var(--ui-scale)),
+    calc(var(--ui-overlay-shell-height) - max(calc(64px * var(--ui-scale)), calc(var(--ui-titlebar-height) * 2 + var(--ui-gap-md))))
   );
   min-inline-size: 0;
   display: flex;
@@ -405,7 +405,7 @@
 .interaction-dialog-form > .dialog-header {
   flex: 0 0 auto;
   margin: 0;
-  padding: var(--ui-gap-2xl) var(--ui-gap-3xl) var(--ui-gap-xl);
+  padding: var(--ui-gap-xl) var(--ui-gap-2xl) var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
   box-shadow: none;
@@ -440,13 +440,27 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: var(--ui-gap-2xl) var(--ui-gap-3xl);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
+  background:
+    linear-gradient(var(--dialog-bg) 30%, transparent) top,
+    linear-gradient(transparent, var(--dialog-bg) 70%) bottom,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text-strong) 18%, transparent), transparent) top,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text-strong) 18%, transparent), transparent) bottom;
+  background-repeat: no-repeat;
+  background-size:
+    100% calc(24px * var(--ui-scale)),
+    100% calc(24px * var(--ui-scale)),
+    100% calc(12px * var(--ui-scale)),
+    100% calc(12px * var(--ui-scale));
+  background-attachment: local, local, scroll, scroll;
 }
 
 .interaction-dialog-form .interaction-card__title {
   align-items: flex-start;
-  gap: var(--ui-gap-lg);
-  margin: 0 0 var(--ui-gap-2xl);
+  gap: var(--ui-gap-md);
+  margin: 0 0 var(--ui-gap-lg);
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
@@ -462,12 +476,12 @@
 }
 
 .interaction-dialog-form .interaction-card__questions {
-  gap: var(--ui-gap-3xl);
+  gap: var(--ui-gap-xl);
   margin: 0;
 }
 
 .interaction-dialog-form .interaction-card__question {
-  gap: var(--ui-gap-lg);
+  gap: var(--ui-gap-md);
 }
 
 .interaction-dialog-form .interaction-card__question-text {
@@ -484,11 +498,11 @@
 
 .interaction-dialog-form .interaction-card__option {
   grid-template-columns: calc(18px * var(--ui-scale)) minmax(0, 1fr);
-  column-gap: var(--ui-gap-lg);
+  column-gap: var(--ui-gap-md);
   min-width: 0;
-  min-height: calc(48px * var(--ui-scale));
+  min-height: calc(40px * var(--ui-scale));
   box-sizing: border-box;
-  padding: var(--ui-gap-lg) var(--ui-gap-lg);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);

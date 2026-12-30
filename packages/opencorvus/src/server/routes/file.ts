@@ -5,6 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { File } from "../../file"
+import { ProjectIgnorePolicyError } from "../../file/project-index"
 import { ReplacePlan, ReplaceRequest, planReplace, resolveScopedSearchPath } from "../../file/replace-plan"
 import { Ripgrep } from "../../file/ripgrep"
 import { Instance } from "../../project/instance"
@@ -180,7 +181,10 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: fileResponse(
+            "Invalid file search query or project ignore policy",
+            z.union([BAD_REQUEST_SCHEMA, ProjectIgnorePolicyError.Schema]),
+          ),
           500: fileMutationErrors[500],
         },
       }),

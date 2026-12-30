@@ -10,6 +10,10 @@ import { attachDirectory } from "./attach"
 import { CliInputError } from "../error"
 import { cmd } from "./cmd"
 import { EOL } from "os"
+import { Identifier } from "../../id/id"
+import { requireTimelineEntityOrderKey, timelineOrderKey } from "../../timeline/order"
+
+type SessionSnapshot = Awaited<ReturnType<typeof readSessionImportFile>>
 
 export const ImportFileMissingError = NamedError.create(
   "ImportFileMissingError",
@@ -181,9 +185,134 @@ function buildImportDirectoryMismatchError(input: {
   })
 }
 
-export async function importSessionFromFile(file: string, rawDir?: string): Promise<string> {
+/**
+ * Atomically remap a session snapshot's session ID, message IDs, part IDs,
+ * canonical timeline orderKeys, and internal session references so a snapshot
+ * exported from a permanently deleted session can be imported under a fresh ID.
+ */
+export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnapshot {
+  const oldSessionID = snapshot.info.id
+  const newSessionID = Identifier.descending("session")
+  const messageIDMap = new Map<string, string>()
+  for (const entry of snapshot.messages) {
+    messageIDMap.set(entry.info.id, Identifier.ascending("message"))
+  }
+  const artifactIDMap = new Map<string, string>()
+  for (const artifact of snapshot.artifacts ?? []) {
+    artifactIDMap.set(artifact.id, Identifier.ascending("artifact"))
+  }
+
+  const messages = snapshot.messages.map((entry) => {
+    const newMessageID = messageIDMap.get(entry.info.id)!
+    const infoTime = entry.info.time.created
+    const remappedParentID =
+      entry.info.role === "assistant" && entry.info.parentID
+        ? (messageIDMap.get(entry.info.parentID) ?? entry.info.parentID)
+        : undefined
+    const infoOrderKey = entry.info.orderKey
+      ? timelineOrderKey({
+          domain: "message",
+          time: requireTimelineEntityOrderKey(entry.info.orderKey, "message", entry.info.id).timeCreated,
+          id: newMessageID,
+        })
+      : timelineOrderKey({ domain: "message", time: infoTime, id: newMessageID })
+    const remappedInfo =
+      entry.info.role === "assistant"
+        ? {
+            ...entry.info,
+            id: newMessageID,
+            sessionID: newSessionID,
+            parentID: remappedParentID!,
+            orderKey: infoOrderKey,
+          }
+        : {
+            ...entry.info,
+            id: newMessageID,
+            sessionID: newSessionID,
+            orderKey: infoOrderKey,
+          }
+    const parts = entry.parts.map((part) => {
+      const newPartID = Identifier.ascending("part")
+      const partOrderKey = part.orderKey
+        ? timelineOrderKey({
+            domain: "part",
+            time: requireTimelineEntityOrderKey(part.orderKey, "part", part.id).timeCreated,
+            id: newPartID,
+          })
+        : undefined
+      if (part.type === "interactive-artifact") {
+        return {
+          ...part,
+          id: newPartID,
+          sessionID: newSessionID,
+          messageID: newMessageID,
+          artifactID: artifactIDMap.get(part.artifactID) ?? part.artifactID,
+          ...(partOrderKey ? { orderKey: partOrderKey } : {}),
+        }
+      }
+      return {
+        ...part,
+        id: newPartID,
+        sessionID: newSessionID,
+        messageID: newMessageID,
+        ...(partOrderKey ? { orderKey: partOrderKey } : {}),
+      }
+    })
+    return { info: remappedInfo, parts }
+  })
+
+  const rawMetadata = snapshot.info.metadata
+  let remappedMetadata = rawMetadata
+  if (rawMetadata && typeof rawMetadata === "object" && !Array.isArray(rawMetadata)) {
+    const copy = { ...(rawMetadata as Record<string, unknown>) }
+    if (Array.isArray(copy.rolloutImportedMessageIDs)) {
+      copy.rolloutImportedMessageIDs = copy.rolloutImportedMessageIDs.map((id) =>
+        typeof id === "string" ? (messageIDMap.get(id) ?? id) : id,
+      )
+    }
+    remappedMetadata = copy as typeof rawMetadata
+  }
+
+  const artifactPins = snapshot.artifactPins?.map((pin) => {
+    let entryID = pin.entryID.replaceAll(oldSessionID, newSessionID)
+    for (const [oldID, newID] of artifactIDMap) {
+      entryID = entryID.replaceAll(oldID, newID)
+    }
+    for (const [oldID, newID] of messageIDMap) {
+      entryID = entryID.replaceAll(oldID, newID)
+    }
+    return { ...pin, entryID }
+  })
+
+  const artifacts = snapshot.artifacts?.map((artifact) => ({
+    ...artifact,
+    id: artifactIDMap.get(artifact.id) ?? artifact.id,
+    sessionID: artifact.sessionID === oldSessionID ? newSessionID : artifact.sessionID,
+    messageID: messageIDMap.get(artifact.messageID) ?? artifact.messageID,
+  }))
+
+  return {
+    ...snapshot,
+    info: {
+      ...snapshot.info,
+      id: newSessionID,
+      parentID: undefined,
+      ...(remappedMetadata !== undefined ? { metadata: remappedMetadata } : {}),
+    },
+    messages,
+    ...(artifactPins ? { artifactPins } : {}),
+    ...(artifacts ? { artifacts } : {}),
+  }
+}
+
+export async function importSessionFromFile(
+  file: string,
+  rawDir?: string,
+  options?: { newID?: boolean },
+): Promise<string> {
   const directory = await resolveImportDirectory(rawDir)
-  const exportData = await readSessionImportFile(file)
+  const rawExportData = await readSessionImportFile(file)
+  const exportData = options?.newID ? remapSessionSnapshotIDs(rawExportData) : rawExportData
   const { Project } = await import("../../project/project")
   const { Session } = await import("../../session")
   const { Instance } = await import("../../project/instance")
@@ -248,10 +377,18 @@ export const ImportCommand = cmd({
       })
       .options({
         dir: targetOptions.dir,
+        "new-id": {
+          type: "boolean",
+          default: false,
+          describe: local(
+            "assign fresh session, message, and part IDs so snapshots of deleted sessions can be reimported cleanly",
+            "分配新的会话、消息与部件 ID，以便将已删除会话的快照重新导入为新会话",
+          ),
+        },
       })
   },
   handler: async (args) => {
-    const importedID = await importSessionFromFile(args.file, args.dir)
+    const importedID = await importSessionFromFile(args.file, args.dir, { newID: Boolean(args["new-id"]) })
     process.stdout.write(local("Imported session: ", "已导入会话：") + importedID)
     process.stdout.write(EOL)
   },

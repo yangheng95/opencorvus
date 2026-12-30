@@ -42,7 +42,8 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
-import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
+import { ArchivedSessionMutationError, assertSessionAndTaskNotArchived } from "@/session/archive-target"
+import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope, requestSessionPromptSubtreeCancellation } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
 import {
@@ -456,9 +457,10 @@ export function SessionLifecycleRoutes() {
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation",
+            "Session update conflicts with Mission or Task lifecycle authority, archived immutability, terminal deletion fence, or incomplete archive cancellation",
             "MissionSessionAuthorityError",
             "RootSessionExecutionAuthorityError",
+            "ArchivedSessionMutationError",
             "SessionDeletionFenceError",
             "TaskCancellationIncompleteError",
           ),
@@ -508,19 +510,28 @@ export function SessionLifecycleRoutes() {
               reason: "Session archived",
               targetSessionID: session.id,
             })
-            cancelSessionPromptInScope({ session, origin, settleBeforeReuse: true })
-            await awaitSessionPromptFinishedInScope({
-              session,
+            const subtree = await requestSessionPromptSubtreeCancellation({
+              sessionID: session.id,
+              projectID: session.projectID,
               handle: "session.update.archive",
-              publishTerminalStatus: false,
+              origin,
             })
+            const subtreeSessions = subtree.promptSessions.length > 0 ? subtree.promptSessions : [session]
+            const subtreeSessionIDs = subtreeSessions.map((entry) => entry.id)
+            for (const entry of subtreeSessions.toReversed()) {
+              await awaitSessionPromptFinishedInScope({
+                session: entry,
+                handle: "session.update.archive",
+                publishTerminalStatus: false,
+              })
+            }
             await Question.cancelPendingForSessions({
               projectID: session.projectID,
-              sessionIDs: [session.id],
+              sessionIDs: subtreeSessionIDs,
               reason: "Session archived",
             })
-            await PermissionAuthority.cancelPendingForSessions([session.id], "Session archived", "user")
-            await retireSessionExecutionRuntimes([session], {
+            await PermissionAuthority.cancelPendingForSessions(subtreeSessionIDs, "Session archived", "user")
+            await retireSessionExecutionRuntimes(subtreeSessions, {
               reason: "Session archived",
               cancellation: origin,
               signal: c.req.raw.signal,
@@ -530,6 +541,7 @@ export function SessionLifecycleRoutes() {
         }
         if (normalizedTitle !== undefined) {
           assertPublicSessionOperationAuthority(session, "session.update")
+          assertSessionAndTaskNotArchived(session, "rename")
           return c.json(await Session.setTitle({ sessionID, title: normalizedTitle }))
         }
         return c.json(session)

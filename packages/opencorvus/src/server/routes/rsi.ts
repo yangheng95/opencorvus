@@ -49,8 +49,17 @@ import {
   RsiSkillItemSchema,
 } from "@/rsi/types"
 import { NotFoundError } from "@/storage/db"
+import { selectProjectDirectory } from "@/server/directory"
 import { validator as validate } from "hono-openapi"
 import { RsiOperationStore as Store, type Command } from "@/rsi/operation-store"
+
+function selectRsiDirectory(c: Context, queryDirectory?: string): string | undefined {
+  return selectProjectDirectory({
+    queryDirectory,
+    queryDirectories: c.req.queries("directory"),
+    headerDirectory: c.req.header("x-opencorvus-directory"),
+  })
+}
 
 function resolveContextualProjectID(input?: { directory?: string; projectID?: string }): string | null {
   if (input?.projectID !== undefined && !input.projectID.trim()) throw new RsiDomainError("project_identity_required")
@@ -283,6 +292,7 @@ const SkillsQuerySchema = z.strictObject({
 })
 
 const LogsQuerySchema = z.strictObject({
+  directory: HttpOptionalDirectoryQuery.optional(),
   scope: RsiScopeSchema.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
   beforeSeq: decimalCursor(z.number().int().positive()).optional(),
@@ -479,7 +489,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       (c) => {
         const query = c.req.valid("query")
         try {
-          const resolved = resolveRsiReadScope(query)
+          const directory = selectRsiDirectory(c, query.directory)
+          const resolved = resolveRsiReadScope({ ...query, directory })
           return c.json(RsiConversation.list({ scope: resolved.scope, projectID: resolved.projectID, limit: query.limit }))
         } catch (err) {
           return handleRsiDomainError(c, err)
@@ -528,12 +539,13 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const resolved = resolveRsiReadScope(query)
+          const directory = selectRsiDirectory(c, query.directory)
+          const resolved = resolveRsiReadScope({ ...query, directory })
           const projectID =
             resolved.projectID ??
-            (resolved.scope === "global" ? resolveContextualProjectID({ directory: query.directory }) : null)
+            (resolved.scope === "global" ? resolveContextualProjectID({ directory }) : null)
           const overview = await GatewayRsiDaemon.overview({
-            directory: query.directory,
+            directory,
             projectID,
             scope: resolved.scope,
           })
@@ -562,7 +574,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const { scope, projectID } = resolveRsiReadScope(query)
+          const directory = selectRsiDirectory(c, query.directory)
+          const { scope, projectID } = resolveRsiReadScope({ ...query, directory })
           const generations = await GenomeRepository.listGenerations({
             scope,
             projectID,
@@ -593,10 +606,11 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const { scope, projectID } = resolveRsiReadScope(query)
+          const directory = selectRsiDirectory(c, query.directory)
+          const { scope, projectID } = resolveRsiReadScope({ ...query, directory })
           const diff = await GatewayRsiDaemon.generationDiff({
             scope,
-            directory: query.directory,
+            directory,
             projectID,
             commitSha: query.commitSha,
             baseCommitSha: query.baseCommitSha,
@@ -626,7 +640,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       (c) => {
         const query = c.req.valid("query")
         try {
-          const { scope, projectID } = resolveRsiReadScope(query)
+          const directory = selectRsiDirectory(c, query.directory)
+          const { scope, projectID } = resolveRsiReadScope({ ...query, directory })
           // readAssetContent resolves the active deployment and reports a missing scope.
           return c.json(
             EffectiveGenome.readAssetContent({
@@ -850,6 +865,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         "query",
         z
           .object({
+            directory: HttpOptionalDirectoryQuery.optional(),
             after: HttpEventCursor.optional().meta({
               description: "Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.",
             }),
@@ -863,12 +879,16 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       (c) => {
         try {
           const query = c.req.valid("query")
-          if (query.scope === "global" && query.projectID !== undefined) {
+          const directory = selectRsiDirectory(c, query.directory)
+          if (query.scope === "global" && (query.projectID !== undefined || directory !== undefined)) {
             throw new RsiDomainError("invalid_request")
           }
           const projectID =
-            query.projectID !== undefined ? resolveContextualProjectID({ projectID: query.projectID }) : undefined
-          return c.json(RsiEventFeed.page({ ...query, ...(projectID !== undefined ? { projectID } : {}) }, surface))
+            query.projectID !== undefined || directory !== undefined
+              ? resolveContextualProjectID({ directory, projectID: query.projectID }) ?? undefined
+              : undefined
+          const scope = query.scope ?? (projectID !== undefined ? "project" : undefined)
+          return c.json(RsiEventFeed.page({ ...query, ...(scope ? { scope } : {}), ...(projectID !== undefined ? { projectID } : {}) }, surface))
         } catch (error) {
           return handleRsiDomainError(c, error)
         }
@@ -893,7 +913,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+          const directory = selectRsiDirectory(c, query.directory)
+          const projectID = resolveContextualProjectID({ directory, projectID: query.projectID })
           return c.json({ skills: SkillCrystallizer.listSkills({ projectID }) })
         } catch (err) {
           return handleRsiDomainError(c, err)
@@ -919,12 +940,16 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          if (query.scope === "global" && query.projectID !== undefined) {
+          const directory = selectRsiDirectory(c, query.directory)
+          if (query.scope === "global" && (query.projectID !== undefined || directory !== undefined)) {
             throw new RsiDomainError("invalid_request")
           }
           const projectID =
-            query.projectID !== undefined ? resolveContextualProjectID({ projectID: query.projectID }) : undefined
-          const logs = RsiEventFeed.logs({ ...query, ...(projectID !== undefined ? { projectID } : {}) })
+            query.projectID !== undefined || directory !== undefined
+              ? resolveContextualProjectID({ directory, projectID: query.projectID }) ?? undefined
+              : undefined
+          const scope = query.scope ?? (projectID !== undefined ? "project" : undefined)
+          const logs = RsiEventFeed.logs({ ...query, ...(scope ? { scope } : {}), ...(projectID !== undefined ? { projectID } : {}) })
           return c.json(logs)
         } catch (err) {
           return handleRsiDomainError(c, err)

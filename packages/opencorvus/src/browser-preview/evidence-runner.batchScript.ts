@@ -147,6 +147,7 @@ async function captureViewport(browser, input, viewport) {
   });
   let observed;
   try {
+    await installBrowserPreviewNetworkGuard(context, input.selfOrigin);
     const page = await context.newPage();
     const actual = page.viewportSize();
     observed = { ...actual, capped: actual.width !== viewport.width || actual.height !== viewport.height };

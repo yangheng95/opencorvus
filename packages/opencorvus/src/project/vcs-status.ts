@@ -149,7 +149,22 @@ export async function statusRows(): Promise<StatusRow[]> {
   const parsed = await parsePorcelainV2(text, (filterPaths) =>
     gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, "index", undefined, { source, filterPaths }))
   const untracked = new Set(source.untracked)
-  return parsed.entries.filter(entry => !entry.untracked || untracked.has(entry.path))
+  const rows = parsed.entries.filter(entry => !entry.untracked || untracked.has(entry.path))
+  const seen = new Set(rows.map((entry) => entry.path))
+  for (const extraPath of source.untracked) {
+    if (seen.has(extraPath)) continue
+    rows.push({
+      path: extraPath,
+      staged: false,
+      unstaged: true,
+      untracked: true,
+      conflicted: false,
+      indexStatus: "?",
+      worktreeStatus: "?",
+      record: `? ${extraPath}`,
+    })
+  }
+  return rows.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
 }
 
 export async function observe(root: string, { record, ...row }: StatusRow): Promise<FileStatusEntry> {

@@ -14,7 +14,8 @@ import { taskIDForSession } from "./task-session-lineage"
 import { Event } from "./model"
 import { EngineProtocol } from "./protocol"
 import { findTask } from "./store"
-import { requireExecutableTask } from "./task"
+import { requireExecutableTask, TaskExecutionIneligibleError } from "./task"
+import { taskHasActiveSessionInTransaction } from "./task-observation"
 import { ProtocolStore } from "@/protocol/store"
 
 const log = Log.create({ service: "engine-rewind" })
@@ -72,6 +73,9 @@ export async function rewindTask(raw: RewindTaskInput): Promise<RewindTaskResult
       throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
     }
     requireExecutableTask(db, input.taskID)
+    if (taskHasActiveSessionInTransaction(db, input.taskID)) {
+      throw new TaskExecutionIneligibleError(input.taskID)
+    }
 
     const cursorTime = (() => {
       if (input.anchor.kind === "cursorTime") return input.anchor.cursorTime

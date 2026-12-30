@@ -7,6 +7,7 @@ import { lazy } from "@opencorvus-ai/util/lazy"
 import { Config } from "../../config/config"
 import { publicProviderCatalog } from "../provider-catalog"
 import { Provider } from "../../provider/provider"
+import { Auth } from "@/auth"
 import { ProviderAuth } from "../../provider/auth"
 import { ProviderDiscovery } from "../../provider/discovery"
 import { McpDiscovery } from "../../mcp/discovery"
@@ -614,6 +615,7 @@ export const GlobalProviderRoutes = lazy(() =>
           400: badRequestOrNamedErrorResponse(
             "Invalid provider removal or unresolved model reference after removal",
             Provider.ModelNotFoundError.Schema,
+            Auth.InvalidProviderKeyError.Schema,
           ),
           409: namedErrorResponse(
             "Provider is still referenced by active scheduled automations",

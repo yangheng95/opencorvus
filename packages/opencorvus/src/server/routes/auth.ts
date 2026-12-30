@@ -4,9 +4,10 @@ import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-lifecycle"
 import { Auth } from "@/auth"
+import { assertAuthDisconnectAllowedByAutomations } from "@/config/automation-model-dependencies"
 import { Provider } from "@/provider/provider"
 import { ProviderAuth } from "@/provider/auth"
-import { AuthReadUnavailableResponse, errors } from "../error"
+import { AuthReadUnavailableResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { settleProviderRefreshInvalidation } from "../provider-refresh"
@@ -43,7 +44,10 @@ export const AuthRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid auth credential request or provider key",
+            Auth.InvalidProviderKeyError.Schema,
+          ),
           503: AuthReadUnavailableResponse,
         },
       }),
@@ -76,7 +80,14 @@ export const AuthRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid provider key",
+            Auth.InvalidProviderKeyError.Schema,
+          ),
+          409: namedErrorResponse(
+            "Provider credential is still referenced by active scheduled automations",
+            "ProviderInUseByAutomationError",
+          ),
           503: AuthReadUnavailableResponse,
         },
       }),
@@ -85,6 +96,7 @@ export const AuthRoutes = lazy(() =>
       validateEmptyOptionalJsonBody,
       async (c) => {
         const providerID = c.req.valid("param").providerID
+        await assertAuthDisconnectAllowedByAutomations(providerID)
         await ProviderAuth.disconnect(providerID)
         const issues = await settleProviderRefreshInvalidation([
           { phase: "cache.provider", run: Provider.resetAll },

@@ -23,7 +23,7 @@ import {
   TaskMutationConflict,
   TaskProjectConflict,
 } from "../error"
-import { requestID as resolveRequestID } from "../error-handler"
+import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import { TaskArchiveRequestBody } from "@opencorvus-ai/transport-protocol"
@@ -239,6 +239,7 @@ export function orchestratorMutations() {
           return c.json(badRequestBody("Conflicting archive timestamps"), 400)
         }
         const { taskID } = c.req.valid("param")
+        const idempotentRequestID = resolveIdempotentRequestID(c)
         const projectID = PersistedProjectContext.currentProject().id
         let residue: { message: string; residuePaths: string[] } | undefined
         try {
@@ -249,7 +250,7 @@ export function orchestratorMutations() {
               actor: "user",
               source: "task.delete",
               surface: body.surface,
-              requestID: resolveRequestID(c),
+              requestID: idempotentRequestID ?? resolveRequestID(c),
               reason: body.reason,
             },
           })
@@ -291,6 +292,7 @@ export function orchestratorMutations() {
       validator("json", TaskArchiveRequestBody),
       async (c) => {
         const body = c.req.valid("json")
+        const idempotentRequestID = resolveIdempotentRequestID(c)
         return c.json(
           await EngineService.setTaskArchived(
             c.req.valid("param").taskID,
@@ -301,7 +303,7 @@ export function orchestratorMutations() {
                     actor: "user",
                     source: "task.archive",
                     surface: body.surface,
-                    requestID: resolveRequestID(c),
+                    requestID: idempotentRequestID ?? resolveRequestID(c),
                     reason: body.reason,
                   },
                 }

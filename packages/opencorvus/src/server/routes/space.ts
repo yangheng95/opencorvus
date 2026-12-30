@@ -13,6 +13,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { ArtifactSpace } from "@/artifact-space"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
+import { selectProjectDirectory } from "@/server/directory"
 import { validator } from "@/server/validator"
 import { errors } from "../error"
 import { HttpCursorTime, HttpEmptyQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
@@ -125,10 +126,15 @@ export function ArtifactSpaceRoutes() {
       validator("query", ArtifactSpaceListQuerySchema),
       (c) => {
         const query = c.req.valid("query")
+        const directory = selectProjectDirectory({
+          queryDirectory: query.directory,
+          queryDirectories: c.req.queries("directory"),
+          headerDirectory: c.req.header("x-opencorvus-directory"),
+        })
         c.header("Cache-Control", "no-store")
         return c.json(
           ArtifactSpace.list({
-            directory: query.directory,
+            directory,
             projectID: query.projectID,
             category: query.category,
             ownerKind: query.ownerKind,
@@ -169,8 +175,13 @@ export function ArtifactSpaceRoutes() {
       (c) => {
         const { entryID } = c.req.valid("param")
         const query = c.req.valid("query")
+        const directory = selectProjectDirectory({
+          queryDirectory: query.directory,
+          queryDirectories: c.req.queries("directory"),
+          headerDirectory: c.req.header("x-opencorvus-directory"),
+        })
         c.header("Cache-Control", "no-store")
-        return c.json(ArtifactSpace.get(entryID, { directory: query.directory, projectID: query.projectID }))
+        return c.json(ArtifactSpace.get(entryID, { directory, projectID: query.projectID }))
       },
     )
     .patch(

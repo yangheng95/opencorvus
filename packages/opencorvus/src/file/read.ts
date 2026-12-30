@@ -14,7 +14,7 @@ import { Database, sql } from "../storage/db"
 import { hostGit } from "../util/git"
 import { AttachmentStore } from "../storage/attachment-store"
 import { contentResourceID, contentRevision } from "./content-revision"
-import { isMissingPathError, fileNotFound, assertAllowedFilePath, realpathIfExists, statReadableFile, isImage, isImageByExtension, getImageMimeType, isTextByExtension, isTextByName, isBinaryByExtension, shouldEncode, assertReadableFile, fileInvalidPath, isPathAllowed, normalizeCanonicalPath, canonicalPath, canonicalEntryPath, resolveNativeRealpath, entryStamp } from "./paths"
+import { isMissingPathError, fileNotFound, assertAllowedFilePath, assertNotProtectedGitPath, realpathIfExists, statReadableFile, isImage, isImageByExtension, getImageMimeType, isTextByExtension, isTextByName, isBinaryByExtension, shouldEncode, assertReadableFile, fileInvalidPath, isPathAllowed, normalizeCanonicalPath, canonicalPath, canonicalEntryPath, resolveNativeRealpath, entryStamp } from "./paths"
 import { Content, MAX_INLINE_READ_BYTES, log } from "./contracts"
 
 
@@ -230,12 +230,14 @@ async function resolveSourceFilePath(file: string): Promise<string> {
     throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
   }
   const requested = path.resolve(file)
+  assertNotProtectedGitPath(file, requested)
   const source = await PromotionJournal.resolveSourcePath({
     projectID: Instance.project.id,
     projectGeneration: Instance.projectGeneration,
     worktree: Instance.worktree,
     file: requested,
   })
+  assertNotProtectedGitPath(file, source)
   const physical = await realpathIfExists(source)
   if (!physical) {
     if (await isPathAllowed(source)) throw fileNotFound({ path: file })
@@ -244,6 +246,7 @@ async function resolveSourceFilePath(file: string): Promise<string> {
       message: `Access denied: source file is outside the project workspace and has no persisted citation: ${file}`,
     })
   }
+  assertNotProtectedGitPath(file, physical)
   if (await isPathAllowed(physical)) return physical
   const candidateKeys = new Set([
     Filesystem.normalizeForCompare(requested),

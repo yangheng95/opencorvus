@@ -5,7 +5,8 @@ import z from "zod"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { DiagnosticStatusSchema } from "@/lsp/client"
-import { EditorPathError, LspManager } from "@/lsp/manager"
+import { EditorFileNotFoundError, EditorPathError, LspManager } from "@/lsp/manager"
+import { NotFoundError } from "@/storage/db"
 import { maxDiagnostics, maxFiles } from "@/lsp/typescript-service"
 import { validator } from "../validator"
 import { errors } from "../error"
@@ -82,6 +83,7 @@ async function context(signal: AbortSignal) {
 }
 
 function editorError(error: unknown): never {
+  if (error instanceof EditorFileNotFoundError) throw new NotFoundError({ message: error.message })
   if (error instanceof EditorPathError) throw new HTTPException(400, { message: error.message })
   throw error
 }
@@ -100,7 +102,7 @@ export function LspRoutes() {
             description: "Check a file or unsaved editor buffer",
             content: { "application/json": { schema: resolver(Diagnostics) } },
           },
-          ...errors(400, 500),
+          ...errors(400, 404, 500),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -124,7 +126,7 @@ export function LspRoutes() {
             description: "Read type information and documentation at a one-based position",
             content: { "application/json": { schema: resolver(Hover) } },
           },
-          ...errors(400, 500),
+          ...errors(400, 404, 500),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -148,7 +150,7 @@ export function LspRoutes() {
             description: "Find workspace definitions at a one-based position",
             content: { "application/json": { schema: resolver(Definitions) } },
           },
-          ...errors(400, 500),
+          ...errors(400, 404, 500),
         },
       }),
       validator("query", HttpEmptyQuery),

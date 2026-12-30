@@ -90,6 +90,7 @@ export function SkillRoutes() {
             },
           },
           ...errors(400),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", z.object({}).strict()),

@@ -96,7 +96,7 @@ async function anotherScopeStillUsesProvider(providerID: string, excludedDirecto
   }
 }
 
-async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Promise<string[][]> {
+export async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Promise<string[][]> {
   // Preserve session overrides in projects only for models that the project still independently declares.
   const independentModelsByDirectory = new Map<string, Set<string> | "all">()
   for (const directory of registeredDirectories()) {
@@ -172,7 +172,7 @@ async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Pr
   return detached
 }
 
-function clearRemovedProviderSessionOverlays(projectID: string, directory: string, providerID: string): string[][] {
+export function clearRemovedProviderSessionOverlays(projectID: string, directory: string, providerID: string): string[][] {
   const detached: string[][] = []
   Database.immediateTransaction((db) => {
     const rows = db

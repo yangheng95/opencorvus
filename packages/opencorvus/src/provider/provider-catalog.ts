@@ -246,9 +246,13 @@ export async function catalogGlobal(config: Config.Info, configAvailable = true)
 /** An uncommitted candidate owns one current projection and never publishes into runtime state.
  *  When no custom plugin modules are referenced, an exact digest hit against already-committed
  *  runtime state (matching config, auth generations, and catalog revision) is reused read-only. */
-export async function validationCatalog(config: Config.Info, scope: "project" | "global" = "project") {
+export async function validationCatalog(
+  config: Config.Info,
+  scope: "project" | "global" = "project",
+  options?: { excludeAuthProviderID?: string },
+) {
   const snapshot = Config.Info.parse(config)
-  if (!snapshot.plugin?.length) {
+  if (!snapshot.plugin?.length && !options?.excludeAuthProviderID) {
     const existing = await readCachedState(
       scope === "global" ? [globalScopedStates] : [defaultStates(), scopedStates()],
       snapshot,
@@ -256,7 +260,13 @@ export async function validationCatalog(config: Config.Info, scope: "project" | 
     )
     if (existing) return catalogFromState(existing)
   }
-  return catalogFromState(await buildState(snapshot, scope === "global" ? globalBuildOptions() : {}))
+  const baseOptions = scope === "global" ? globalBuildOptions() : {}
+  return catalogFromState(
+    await buildState(snapshot, {
+      ...baseOptions,
+      ...(options?.excludeAuthProviderID ? { excludeAuthProviderID: options.excludeAuthProviderID } : {}),
+    }),
+  )
 }
 
 export async function getProvider(providerID: string, opts?: { config?: Config.Info }) {

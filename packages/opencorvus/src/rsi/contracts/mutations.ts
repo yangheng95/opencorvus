@@ -9,6 +9,7 @@ import {
   RsiTierSchema,
   RsiAssetKindSchema,
 } from "./genome"
+import { triggerLimits } from "./pointer"
 
 const mutationIdentity = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("global"), projectID: z.null() }),
@@ -238,9 +239,24 @@ export const RsiPolicyUpdateRequestSchema = mutationSchema(
     autoEvolveEnabled: z.boolean().optional(),
     projectAutoActivation: z.boolean().optional(),
     allowBuiltinToolEvolution: z.boolean().optional(),
-    minTriggerOccurrences: z.number().int().optional(),
-    minTriggerSignals: z.number().int().optional(),
-    cooldownHours: z.number().int().optional(),
+    minTriggerOccurrences: z
+      .number()
+      .int()
+      .min(triggerLimits.minimum.minOccurrences)
+      .max(triggerLimits.maximum.minOccurrences)
+      .optional(),
+    minTriggerSignals: z
+      .number()
+      .int()
+      .min(triggerLimits.minimum.minSignals)
+      .max(triggerLimits.maximum.minSignals)
+      .optional(),
+    cooldownHours: z
+      .number()
+      .int()
+      .min(triggerLimits.minimum.cooldownHours)
+      .max(triggerLimits.maximum.cooldownHours)
+      .optional(),
     dailyBudgetUsd: limit.optional(),
     operationLimitUsd: limit.nullable().optional(),
     planLimitUsd: limit.nullable().optional(),

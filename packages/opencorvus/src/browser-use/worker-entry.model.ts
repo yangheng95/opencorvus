@@ -76,6 +76,7 @@ const BrowserNetworkPolicySchema = z.object({
   allowed_origins: z.array(z.string()),
   blocked_origins: z.array(z.string()),
   trusted_loopback_origins: z.array(z.string()),
+  self_origin: z.string().optional(),
   generation: z.number().int().positive(),
 })
 

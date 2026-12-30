@@ -131,7 +131,7 @@ export function taskHasRecoverableWorkInTransaction(db: Database.TxOrDb, taskID:
   return taskWorkInTransaction(db, taskID) !== "settled" || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
 }
 
-function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+export function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   return listTaskSessionIDsInTransaction(db, taskID).some(SessionStatus.isActive)
 }
 

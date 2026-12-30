@@ -24,6 +24,7 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { assertScheduledToolOccurrenceInTransaction, scheduledToolOccurrenceConflict } from "../tool-occurrence"
 import { activeAutomationSessionExecutionInTransaction, claim } from "./claim"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
+import { createProcessBoundLeaseOwnerOccurrenceID } from "@/engine/process-liveness"
 import {
   currentAutomationFireFrontierInTransaction,
   publishAutomationFireFrontierInTransaction,
@@ -223,7 +224,7 @@ export async function runNowWithExecutor(
       automationID: id,
     })
   }
-  const owner = `manual:${process.pid}:${fireID}`
+  const owner = createProcessBoundLeaseOwnerOccurrenceID()
   const row = claim(id, owner, true, fireID)
   if (!row) {
     const accepted = manualApiRunReceipt(id, fireID)

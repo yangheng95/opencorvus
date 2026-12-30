@@ -20,6 +20,8 @@ import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
+import { taskIDForSession } from "@/engine/task-session-lineage"
+import { TaskBoundSessionForkError } from "./fork-errors"
 import { ArchivedSessionMutationError } from "./archive-target"
 import { SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
@@ -297,6 +299,14 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   const { project, directory, worktree } = ProjectInstanceContext.use()
   const session = await Session.assertLineageInProject({ sessionID, projectID: project.id })
   assertPublicSessionOperationAuthority(session, "session.rewind")
+  const boundTaskID = taskIDForSession(session.id)
+  if (boundTaskID) {
+    throw new TaskBoundSessionForkError({
+      sessionID: session.id,
+      taskID: boundTaskID,
+      message: `Session ${session.id} belongs to Task ${boundTaskID}. Use POST /task/${boundTaskID}/rewind instead of session rewind.`,
+    })
+  }
   // Linked worktrees share the project and Git objects, but not the files or their locks.
   if (!Project.samePath(session.directory, directory)) {
     throw new NotFoundError({ message: `Session not found in this directory: ${sessionID}` })

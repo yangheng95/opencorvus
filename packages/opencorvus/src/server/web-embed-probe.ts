@@ -2,7 +2,7 @@ import { awaitWithAbort } from "@/util/abort"
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
 import z from "zod"
-import { normalizeHostname, isLoopbackHost, isPrivateOrLoopbackHost } from "@/browser/network-policy"
+import { normalizeHostname, isLoopbackHost, isPrivateOrLoopbackHost, isSelfServerTarget } from "@/browser/network-policy"
 
 const MAX_HTML_SNIFF_BYTES = 64 * 1024
 const PROBE_TIMEOUT_MS = 6_000
@@ -11,26 +11,6 @@ const MAX_TITLE_CHARS = 240
 const MAX_DESCRIPTION_CHARS = 360
 
 type ResolvedHostAddress = Readonly<{ address: string }>
-
-function isSelfServerTarget(target: URL, selfOrigin?: string): boolean {
-  if (!selfOrigin) return false
-  let selfUrl: URL
-  try {
-    selfUrl = new URL(selfOrigin)
-  } catch {
-    return false
-  }
-  if (target.origin === selfUrl.origin) return true
-  if (
-    isLoopbackHost(target.hostname) &&
-    isLoopbackHost(selfUrl.hostname) &&
-    target.protocol === selfUrl.protocol &&
-    effectivePort(target) === effectivePort(selfUrl)
-  ) {
-    return true
-  }
-  return false
-}
 
 async function assertWebEmbedTargetAllowed(
   target: URL,

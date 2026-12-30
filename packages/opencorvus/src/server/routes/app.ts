@@ -19,7 +19,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
-import { badRequestBody, badRequestOrNamedErrorResponse, OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
+import { badRequestBody, badRequestOrNamedErrorResponse, OwnedPromptControllersResponse, StoredConfigConflictResponse, errors, namedErrorResponse } from "../error"
 import { ProjectRoutes } from "./project"
 import { ConfigRoutes } from "./config"
 import { ExperimentalRoutes, resetExperimentalRouteFactoriesForOpenApi } from "./experimental"
@@ -669,6 +669,7 @@ export function AppRoutes() {
             },
           },
           ...errors(400),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", HttpEmptyQuery),

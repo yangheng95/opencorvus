@@ -458,6 +458,14 @@ async function queryCodeIntelligence(input: {
       : await awaitWithAbort(workspaceClient(input.workspaceRoot, input.config), input.signal)
     input.signal?.throwIfAborted()
     if (!client) {
+      const embeddedTsEnabled =
+        enabled(input.config) && !(input.config && input.config.servers?.typescript?.disabled)
+      if (embeddedTsEnabled && (!absPath || scripts.supportsScript(absPath))) {
+        registerWorkspaceForInstanceCleanup(input.workspaceRoot)
+        const embeddedTsIdle = (input.config && input.config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS
+        const result = scripts.workspaceSymbols(input.workspaceRoot, input.query ?? "", absPath, embeddedTsIdle)
+        return { serverID: "typescript", result }
+      }
       throw new Error(
         "No active LSP server for workspace_symbols. Pass a representative filePath (e.g. a .ts/.py/.rs/.go file) or configure config.lsp.servers.",
       )
@@ -717,10 +725,17 @@ async function resolveWorkspaceProblemFile(
   return { kind: "file", absolute: canonicalAbsolute, relative }
 }
 
+export class EditorFileNotFoundError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "EditorFileNotFoundError"
+  }
+}
+
 async function editorFile(root: string, file: string): Promise<{ absolute: string; relative: string }> {
   const resolved = await resolveWorkspaceProblemFile(root, file)
-  if (resolved.kind !== "file") {
-    throw new EditorPathError("Expected a file inside the workspace")
+  if (resolved.kind === "missing") {
+    throw new EditorFileNotFoundError(`File not found in workspace: ${resolved.relative}`)
   }
   return { absolute: resolved.absolute, relative: resolved.relative }
 }

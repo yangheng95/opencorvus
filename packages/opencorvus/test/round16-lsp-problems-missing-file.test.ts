@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { EditorPathError, LspManager } from "@/lsp/manager"
+import { EditorFileNotFoundError, EditorPathError, LspManager } from "@/lsp/manager"
 import { tmpdir } from "./fixture/fixture"
 
 afterEach(async () => {
@@ -68,5 +68,5 @@ test("R16-03: workspaceProblems still rejects escaping paths and single-file dia
 
   await expect(
     LspManager.diagnosticsForEditor({ workspaceRoot: project.path, path: "docs/gone.docx" }),
-  ).rejects.toBeInstanceOf(EditorPathError)
+  ).rejects.toBeInstanceOf(EditorFileNotFoundError)
 }, 30_000)

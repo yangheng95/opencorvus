@@ -382,7 +382,17 @@ const globalRoutes = lazy(() =>
           return c.json(badRequestBody(error instanceof Error ? error.message : String(error)), 400)
         }
         try {
+          const previous = await Config.getGlobal()
           const next = await updateGlobalConfigPatch(partial)
+          const removedProviders = Object.keys(previous.provider ?? {}).filter(
+            (id) => !Object.hasOwn(next.provider ?? {}, id),
+          )
+          if (removedProviders.length > 0) {
+            const { clearRemovedGlobalProviderSessionOverlays } = await import("@/provider/removal")
+            for (const providerID of removedProviders) {
+              await clearRemovedGlobalProviderSessionOverlays(providerID)
+            }
+          }
           return c.json(redactConfigForDiagnostics(next))
         } catch (error) {
           if (error instanceof Config.GlobalConfigCommittedReconcileError) {

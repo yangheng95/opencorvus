@@ -168,8 +168,8 @@
 
 @container file-editor-body (max-height: 460px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
-    gap: var(--ui-gap-3xs);
-    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+    gap: var(--ui-gap-xs) var(--ui-gap-sm);
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes {
@@ -183,22 +183,19 @@
 
 @container file-editor-body (max-height: 360px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+    gap: var(--ui-gap-xs) var(--ui-gap-sm);
     --oc-input-height: calc(24px * var(--ui-scale));
     --oc-button-height: calc(24px * var(--ui-scale));
   }
 
-  .file-editor-table-preview .msg-artifact-table__toolbar > * {
-    flex-shrink: 0;
-  }
-
   .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
-    flex: 0 0 calc(156px * var(--ui-scale));
-    width: calc(156px * var(--ui-scale));
-    min-width: calc(156px * var(--ui-scale));
+    flex: 1 1 calc(116px * var(--ui-scale));
+    width: auto;
+    min-width: calc(96px * var(--ui-scale));
+    max-width: 100%;
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes {

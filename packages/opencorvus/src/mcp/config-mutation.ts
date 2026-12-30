@@ -190,7 +190,7 @@ export async function removeConfigured(raw: z.input<typeof RemoveConfiguredInput
   const s = await state()
   const effectiveMcp = ((await Config.get()).mcp ?? {}) as NonNullable<Config.Info["mcp"]>
   const committedDefinitions = new Set<string>()
-  const updated = await Config.updateProjectPatchAtomic(async (currentProject) => {
+  await Config.updateProjectPatchAtomic(async (currentProject) => {
     const projectMcp = (currentProject.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
     for (const name of names) {
       if (Object.hasOwn(projectMcp, name)) {
@@ -210,7 +210,7 @@ export async function removeConfigured(raw: z.input<typeof RemoveConfiguredInput
       mcp: Object.fromEntries([...committedDefinitions].map((name) => [name, null])),
     }
   })
-  return updated.source
+  return await Config.get()
 }
 
 async function cleanupRemovedProjectNames(s: McpState, names: readonly string[]) {

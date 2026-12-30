@@ -7,23 +7,13 @@ import { createInstanceState } from "@/project/instance-state"
 import { builtinGuidance } from "@/skill/builtin-guidance"
 import { BrowserActParamsSchema, BrowserEvalParamsSchema, BrowserObserveParamsSchema, BrowserOperatorOpen, BrowserOperatorInput, BrowserOperatorNewTab, BrowserOperatorAttachTab, BrowserOperatorViewport, BrowserOperatorScreenshot, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult, BrowserSelectorProbeSchema, BrowserSessionParamsSchema, BrowserSnapshotObservationSchema, BrowserTextObservationSchema, BrowserUseError, browserCancellation, normalizeBrowserError, resolveBrowserConnection, type BrowserActParams, type BrowserEvalParams, type BrowserObserveParams, type BrowserSessionParams, type BrowserUseConfig } from "./protocol"
 import { BrowserExtensionRelay } from "./extension-relay"
-import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
+import { assertBrowserUrlAllowed, isSelfServerTarget, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 import { BrowserScreenshotMaterialized } from "./screenshot"
 import { tryServerUrl } from "@/server/runtime-url"
 
-function selfControlPlaneOrigins(): string[] {
-  const self = tryServerUrl()
-  if (!self) return []
-  const port = self.port || (self.protocol === "https:" ? "443" : "80")
-  const hosts = new Set(["127.0.0.1", "localhost", "[::1]", "0.0.0.0"])
-  const selfHost = self.hostname.includes(":") && !self.hostname.startsWith("[") ? `[${self.hostname}]` : self.hostname
-  if (selfHost) hosts.add(selfHost.toLowerCase())
-  const origins: string[] = []
-  for (const host of hosts) {
-    origins.push(`http://${host}:${port}`, `https://${host}:${port}`)
-  }
-  return origins
+function selfControlPlaneOrigin(): string | undefined {
+  return tryServerUrl()?.origin
 }
 
 interface BrowserToolExecutionResult {
@@ -50,17 +40,21 @@ export class BrowserUseService {
   private generation = 0
 
   private networkPolicyData(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
-    const selfBlocked = selfControlPlaneOrigins()
-    const selfBlockedSet = new Set(selfBlocked)
-    const blockedOrigins = selfBlocked.length
-      ? [...new Set([...config.blocked_origins, ...selfBlocked])]
-      : config.blocked_origins
-    const trustedLoopback = [...(trusted ?? [])].filter((origin) => !selfBlockedSet.has(origin.toLowerCase()))
+    const selfOrigin = selfControlPlaneOrigin()
+    const trustedLoopback = [...(trusted ?? [])].filter((origin) => {
+      if (!selfOrigin) return true
+      try {
+        return !isSelfServerTarget(new URL(origin), selfOrigin)
+      } catch {
+        return false
+      }
+    })
     return {
       allow_private_network: config.allow_private_network,
       allowed_origins: config.allowed_origins,
-      blocked_origins: blockedOrigins,
+      blocked_origins: config.blocked_origins,
       trusted_loopback_origins: trustedLoopback,
+      ...(selfOrigin ? { self_origin: selfOrigin } : {}),
     }
   }
 

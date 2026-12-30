@@ -28,6 +28,7 @@ import {
   namedErrorResponse,
   StoredConfigConflictResponse,
 } from "../error"
+import { Instance } from "@/project/instance"
 import { Log } from "../../util/log"
 import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -84,7 +85,7 @@ const NetworkProxyTestResponse = z
   })
   .meta({ ref: "NetworkProxyTestResponse" })
 
-function configResponse(raw: Config.Info) {
+export function configResponse(raw: Config.Info) {
   const { max_executor_groups } = EngineConfig.fromAssistantConfig(raw.assistant)
   return redactConfigForDiagnostics({ ...raw, assistant: { ...raw.assistant, max_executor_groups } })
 }
@@ -160,7 +161,18 @@ export const ConfigRoutes = lazy(() =>
           : undefined
         const { expectedLocalEnvironment: _expected, ...partial } = rawBody
         try {
-          return c.json(configResponse(await Config.updateProjectPatch(partial, undefined, expectedLocalEnvironment)))
+          const previous = await Config.get()
+          const updated = await Config.updateProjectPatch(partial, undefined, expectedLocalEnvironment)
+          const removedProviders = Object.keys(previous.provider ?? {}).filter(
+            (id) => !Object.hasOwn(updated.provider ?? {}, id),
+          )
+          if (removedProviders.length > 0) {
+            const { clearRemovedProviderSessionOverlays } = await import("@/provider/removal")
+            for (const providerID of removedProviders) {
+              clearRemovedProviderSessionOverlays(Instance.project.id, Instance.directory, providerID)
+            }
+          }
+          return c.json(configResponse(updated))
         } catch (error) {
           if (Config.ProjectConfigDisabledError.isInstance(error)) {
             return c.json(badRequestBody(error.data.message), 400)
@@ -275,6 +287,7 @@ export const ConfigRoutes = lazy(() =>
             },
           },
           ...errors(400),
+          409: StoredConfigConflictResponse,
           503: AuthReadUnavailableResponse,
         },
       }),

@@ -6,6 +6,7 @@ import z from "zod"
 import { Config } from "../../config/config"
 import { publicProviderCatalog } from "../provider-catalog"
 import { Provider } from "../../provider/provider"
+import { Auth } from "@/auth"
 import { ProviderDiscovery } from "../../provider/discovery"
 import {
   discoverProviderModels,
@@ -210,7 +211,11 @@ export const ProviderRoutes = lazy(() =>
             description: "Provider removal receipt",
             content: { "application/json": { schema: resolver(ProviderRemovalReceipt) } },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid provider removal or unresolved model reference after removal",
+            Provider.ModelNotFoundError.Schema,
+            Auth.InvalidProviderKeyError.Schema,
+          ),
           409: namedErrorResponse(
             "Provider is still referenced by active scheduled automations",
             "ProviderInUseByAutomationError",

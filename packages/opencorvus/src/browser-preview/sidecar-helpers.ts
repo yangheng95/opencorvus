@@ -1,3 +1,4 @@
+import { createBrowserNetworkPolicy } from "@/browser/network-policy"
 import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
 
 /**
@@ -5,11 +6,40 @@ import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
  * capture, region comparison, and scroll-slice comparison scripts.
  *
  * Kept as a single source of truth so activity labeling, implicit asset
- * filtering, inactivity timeouts, and page-size measurement never drift across
- * the three sidecar entrypoints.
+ * filtering, inactivity timeouts, network SSRF/self-origin guards, and page-size
+ * measurement never drift across the three sidecar entrypoints.
  */
 export const BROWSER_PREVIEW_SIDECAR_PRELUDE = String.raw`
 ${BROWSER_FAILURE_PRELUDE}
+const __opencorvusBrowserPreviewPolicy = (${createBrowserNetworkPolicy.toString()})();
+async function installBrowserPreviewNetworkGuard(context, selfOrigin) {
+  await context.route("**/*", (route) => {
+    const raw = route.request().url();
+    if (raw === "about:blank" || raw.startsWith("data:") || raw.startsWith("blob:")) {
+      return route.continue();
+    }
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return route.abort("blockedbyclient");
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return route.abort("blockedbyclient");
+    }
+    if (__opencorvusBrowserPreviewPolicy.isSelfServerTarget(parsed, selfOrigin)) {
+      return route.abort("blockedbyclient");
+    }
+    const host = __opencorvusBrowserPreviewPolicy.normalizeHostname(parsed.hostname);
+    if (
+      __opencorvusBrowserPreviewPolicy.isPrivateOrLoopbackHost(host) &&
+      !__opencorvusBrowserPreviewPolicy.isLoopbackHost(host)
+    ) {
+      return route.abort("blockedbyclient");
+    }
+    return route.continue();
+  });
+}
 function browserActivityLabel(event, payload) {
   if (payload && typeof payload.url === "function") return event + " " + payload.url();
   if (payload && typeof payload.message === "function") return event + " " + payload.message();
