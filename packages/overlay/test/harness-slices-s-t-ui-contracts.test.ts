@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { resolveTerminalChatQuote, shouldTerminateTerminalOnRetire } from "../src/utils/terminal-quote"
 import { resolveChangesPanelBodyState } from "../src/utils/changes-panel-state"
-import { buildRejectInteractionPayload } from "../src/services/interaction-reply"
 import { resolveArtifactSpaceEmptyState } from "../src/services/artifact-space"
 import { isMachineTaskSettlementBody, mailboxPresentation } from "../src/utils/mailbox-presentation"
 
@@ -27,23 +26,6 @@ describe("Slices S-T Overlay pure logic contracts", () => {
     expect(
       resolveChangesPanelBodyState({ loading: false, hasError: true, hasPrerequisite: false, groupCount: 2 }),
     ).toBe("ready")
-  })
-
-  test("T-03 (R-06): rejectInteraction payload forwards trimmed optional rejection note and keeps blank rejection minimal", () => {
-    expect(buildRejectInteractionPayload("permission", false, "  Use the existing file instead  ")).toEqual({
-      decision: "deny",
-      message: "Use the existing file instead",
-    })
-    expect(buildRejectInteractionPayload("permission", false, "   ")).toEqual({
-      decision: "deny",
-    })
-    expect(buildRejectInteractionPayload("interaction", false, "Try read-only first")).toEqual({
-      autoReply: false,
-      message: "Try read-only first",
-    })
-    expect(buildRejectInteractionPayload("interaction", true, "")).toEqual({
-      autoReply: true,
-    })
   })
 
   test("T-04: terminal exit-banner recent quote ignores selection while toolbar auto quote prefers explicit selection", () => {

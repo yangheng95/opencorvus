@@ -5,7 +5,7 @@ import { createTauriTransport } from "../src/services/tauri-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { acknowledgeMailboxItem, deleteMailboxItem, deleteMailboxItems, markAllMailboxItemsRead } from "../src/services/mailbox"
-import { rejectInteraction, replyInteraction } from "../src/services/interaction-reply"
+import { InteractionSubmissionConflict, rejectInteraction, replyInteraction } from "../src/services/interaction-reply"
 import { currentProjectVcs, setBoardStore } from "../src/store/board"
 import { appStore, setAppStore } from "../src/store/app"
 import { retireMetaProjection } from "../src/services/meta"
@@ -66,14 +66,15 @@ test("same scoped interaction coalesces while distinct projects, endpoints and a
   const calls = requests(() => pending.promise)
   const target = { id: "same", directory }
   const first = captureApiAuthority()
-  const question = () => replyInteraction(target, "answer", false, { answers: [["yes"]] }, "question")
+  const question = (owner = target) => replyInteraction(owner, "answer", { answers: [["yes"]] }, "question")
   const submitted = question()
-  const coalesced = rejectInteraction({ ...target, directory: "d:\\wave63\\PROJECT\\" }, false, "question")
+  const coalesced = question({ ...target, directory: "d:\\wave63\\PROJECT\\" })
   expect(coalesced).toBe(submitted)
+  await expect(rejectInteraction(target, "question")).rejects.toBeInstanceOf(InteractionSubmissionConflict)
   const previous = Promise.allSettled([
     submitted, coalesced,
-    rejectInteraction(target, false, "permission"),
-    rejectInteraction({ ...target, directory: "D:/other" }, false, "question"),
+    rejectInteraction(target, "permission"),
+    rejectInteraction({ ...target, directory: "D:/other" }, "question"),
   ])
   renewApiAuthority()
   const second = captureApiAuthority()

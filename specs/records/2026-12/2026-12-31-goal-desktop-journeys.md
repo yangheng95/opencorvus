@@ -212,3 +212,20 @@
 - 类型检查与构建 main-Bmc4MeUF.js 通过。重启本任务开发实例后重新验证模型连通与投影。BJ-05 重新执行 9 项通过，后端 fork-atomic-transcript 截断用例通过。工作区文档检查仍仅列出已有并行 /vcs/stage 和 /experimental/workspace/{id} 的英中接口文档差异。
 - 英文深色窗口从主对话第六条用户追问悬停、复制得到原句，Tab 使分支按钮获得可见焦点，回车分支后聚焦副本并预填原句。改问三人票且多预留 2 席，运行时仅有执行区，结束显示（6×14−5−61−6−2）÷3，答 3 份余 1 座。副本中首条、运行中更正、最后一条用户消息均有复制与分支编辑。点来源回主对话，双人票答案与「原会话未发送备忘」仍在。再从助手的 12 席回复点分支，历史含该回复，输入框为空。独立中文浅色窗口复核 24-screening-steer-queue、25-fork-family 和 26-fork-settled。
 - 数据库原会话 adkS 7 条。副本 0Ddv 在 lG0e 前截断，继承 5 条，续聊后 7 条，实际模型与推理强度一致。副本 FeXa 含 N7yP，继承 5 条。两者来源相同、执行根独立。实测仅创建应用内共享目录会话副本，未创建 Git 工作树。
+
+### 第 7 轮 · 并行侧聊时授权无法操作
+
+- 新建放映会双场核算，选北仓预览为该项目配置与默认强度。工作类型按 verification compact 搜索，方向键空格加入 Base，已选 Dynamic 保留并标记未命中，Esc 回搜索再清空。切回读书会文字保留，重新按项目加载，选中 Dynamic，预览与主对话 Medium 一致。读取实际记录，qOpu 在 dcf9d2，首条及前五步均为 gpt-6.3-astra medium。展开创建子任务详情，允许一次，产生内部子任务。此时 Ctrl+Alt+S 打开侧聊，明确显示尚无完成历史。输入人员小时题，独立答 12 人次。
+- 主任务在等待 mission_state 请求时，内联卡片先已加载原始四条内部状态记录，随后 Allow Once 变灰而 Reject 仍可用。第二个可见标签再次打开原地址复现。05:52:07 起直到 05:54:33，permission_ledger 的 4nmll 只有 requested，前一笔 JFdtU 已接收并成功执行，当前无第二笔决定。这是未提交的授权卡失去可操作性。尚无服务端重试或任务调度异常的证据。继续观察原任务与子任务执行轮次和重启恢复，核对服务端实际决定数量。
+- 全仓查 InteractionCard、PermissionRequestContent、PermissionOperation、interactionReplyKey、interactionToCardSeeds、tree/interactions、timeline、card-bodies、InteractionDialogHost、SideChatPanel、PermissionsPanel、07-panel:3982、ab0ce8809 和 12-27 BG-01。主卡、对话框和侧聊都使用同一控件。内联卡的 interaction() 逐次读取时间线部件；重新投影即使复用同一请求，也重建包裹部件。父组件的 effect 直接读 props.interaction.id 后无条件清除就绪状态。子组件按连接、目录和原始工具身份去重，成功后同键投影不会重读再通知。于是卡片仍显示核验后的原文而父层失去就绪标志。先前保护加载期授权的改动没有区分同一请求重投影和更换请求。
+- 让权限内容按现有连接、项目、端点、请求标识的 requestKey 挂载，删除另一处无条件复位，唯一就绪来源为原始操作读回及其卸载回调。保留身份核对、未就绪时禁止授权、拒绝与重试规则、提交互斥与历史只读行为。无服务端、权限策略、调度、数据或版本变化。核对两个窗口、侧聊/主区、刷新、不同操作替换、一次提交与完成结果。
+
+- 补充对照证据：同一时刻两个英文窗口内联的「允许一次」灰色，中文独立窗口弹窗已就绪（27-permission-before），技术详情和拒绝均可用。英文页一从侧聊引用 12 人次回任务输入，移除引用，关闭右栏，弹窗可用；Esc 回内联重新挂载后同样可用，第二页旧卡保持灰色。由此排除业务权限、授权过期和纯布局宽度。只读查 security-permission 启动与响应契约、overlay-ui 启动冻结资源，准备在开发服务重启后复查原请求，保持未作决定。
+- AE-03 纯服务检查在导入时失败。全仓检查 6f45567d2、interaction-reply、InteractionCard 和四个服务用例。T-03 与 AE-03 仍导入已删除的 buildRejectInteractionPayload，side-chat-transport 和 wave63-ownership 仍以旧布尔位调用，后者还假设相反决定可合并。现行 permission 走 reply + deny，通用 interaction 走 reject + 可选 note，question 走 reject；仅相同选择复用提交。迁移旧请求载荷断言至已有真实提交函数的传输层契约用例，保留 AE-03 对原始输入和作用域的校验，补核对不同选择的冲突类型。仅为服务单测，检查器与真实页面分开记录，不恢复旧协议。
+
+### 第 7 轮 · 恢复与授权复验
+
+- 已查共享路径 engine/host-recovery 的启动、按项目及循环恢复，mission/process-recovery 的进程代次、原始唤醒和未完成步骤，session/interrupted-assistant-recovery:209、prompt/owner-settlement、message-row-writers、permission/authority-continuations:287、security-permission:239、02-data:868。独立会话可保留未完消息的待决请求，Task 与 Mission 的中断处理依赖其执行归属；已结束消息和同调用的工具结果同时成立才关闭未决请求，决定、结算和回收记录分别核对。共享收件、执行占用、项目隔离及前几轮多项目/串行/并行证据结合复核。额外运行 permission-message-process-recovery.test.ts 的双工具进程中断与恢复，通过 8 项断言。此处未修改或复用专属调度路径。
+- 构建 main-jD_A8YBH.js，类型检查通过。05:58:39 本任务开发服务重启后 iAwE 的 mission_state 明确保存 ProcessExecutionInterruptedError，原请求 4nmll 由系统标记 stale，未获授权。此前已接纳的子任务创建 JFdtU 只有一次成功执行。主任务恢复后接续子任务结算消息 V1zk，查阅证据并重新发起 yGiAt。两个可见页面同时保持侧聊，对 12 人次追问后答 16 人次；第二页重载，第一页展开技术详情，对应同一新请求的原始输入及授权按钮均可用。第二页允许一次，双页切至「保存 4 个文件」。下一笔 cxNKh 确认任务验收，第一页允许一次，两页都收到结果。两笔分别恰有一条 allowed_once、一条 execution_started、一条 execution_succeeded 和一次完成后回收。状态记录是任务内部记录。
+- 主任务答第一场 3 份余 1 席、第二场 5 份余 2 席，合计新增 24 人。中英文窗口都显示原中断及之后的结果，两个实时页和独立中文重载页在答复后展示交付卡，展开后提示本轮暂无可下载文件（28-mission-screening）。取证时 qOpu 14 个助手步骤全部结算，15 次工具调用与结果匹配，TXfm 的 1 步、侧聊 zgIH 的 2 步全部完成，均在 dcf9d2 项目，实际模型和强度均为 gpt-6.3-astra medium。两个待命持有者均无活跃输入、唤醒序号为 0，当前有效容量占用 0。未据此宣称所有恢复组合均已通过。
+- 四项相关服务检查（AE-03、提交载荷、同作用域冲突、T-02）15 项断言通过。工作区文档检查仍为前述两个并行路由差异。后续轮换时另核实完成任务工具在等待授权时的摘要，英文窄栏曾直接显示截断的结构化参数，已完成后显示正常。

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { sessionCommandBody } from "../src/services/chat"
 import { ComposerCommandError } from "../src/services/composer-command"
-import { buildRejectInteractionPayload, type InteractionData } from "../src/services/interaction-reply"
+import type { InteractionData } from "../src/services/interaction-reply"
 import { formatQuotation } from "../src/services/quotation"
 import { sideChatDispatch } from "../src/services/side-chat"
 import type { WorkLedgerChatRow } from "../src/services/work-ledger"
@@ -67,9 +67,6 @@ test("AE-03 permission snapshots preserve identity and both editors share the sc
   inline.write("  请先确认保存位置  ")
   retireMissingPermissions([permission], new Map([[id, refreshed]]))
   expect(dialog.read()).toBe("  请先确认保存位置  ")
-  expect(buildRejectInteractionPayload("permission", false, dialog.read())).toEqual({
-    decision: "deny", message: "请先确认保存位置",
-  })
   const other = permissionDraft({ id, directory: "D:/other" }, "permission")
   other.write("Other project")
   retireMissingPermissions([permission], new Map())

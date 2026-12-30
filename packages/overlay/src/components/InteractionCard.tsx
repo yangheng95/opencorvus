@@ -269,11 +269,9 @@ export function InteractionCard(props: InteractionCardProps) {
     }
   }
 
+  // The keyed operation owns readiness through its cleanup. Reprojecting a
+  // timeline part for the same request must retain its verified input.
   const [operationReady, setOperationReady] = createSignal(false)
-  createEffect(() => {
-    void props.interaction.id
-    setOperationReady(false)
-  })
 
   const resolvePermission = (action: PermissionDecision) => {
     if (!operationReady()) return
@@ -326,7 +324,7 @@ export function InteractionCard(props: InteractionCardProps) {
             {title()}
           </div>
         </Show>
-        <Show when={isPermission()}>
+        <Show when={isPermission() && requestKey()} keyed>
           <PermissionRequestContent
             interaction={props.interaction}
             revealRegion={isDialogSurface() ? undefined : () => cardElement}

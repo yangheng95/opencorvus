@@ -20,7 +20,7 @@ import { AppLog } from "../src/utils/log"
 
 afterEach(() => __setHostTransportForTest(undefined))
 
-test("side permission decisions target the exact project-scoped Permission request", async () => {
+test("interaction decisions send scoped replies and trim optional rejection notes", async () => {
   const requests: TransportRequest[] = []
   __setHostTransportForTest({
     request: async (request: TransportRequest) => {
@@ -29,8 +29,11 @@ test("side permission decisions target the exact project-scoped Permission reque
     },
   } as unknown as HostTransport)
   const target = { id: "perm_side", directory: "D:/project-side" }
-  await replyInteraction(target, "allow_once", false, {}, "permission")
-  await rejectInteraction(target, false, "permission")
+  await replyInteraction(target, "allow_once", {}, "permission")
+  await rejectInteraction({ ...target, id: "perm_blank" }, "permission", "   ")
+  await rejectInteraction({ ...target, id: "perm_note" }, "permission", "  请先确认保存位置  ")
+  await rejectInteraction({ ...target, id: "int_note" }, "interaction", "  Try read-only first  ")
+  await rejectInteraction({ ...target, id: "int_blank" }, "interaction")
   expect(requests.map(({ path, query, body }) => ({ path, directory: query?.directory, body }))).toEqual([
     {
       path: "permission/perm_side/reply",
@@ -38,9 +41,24 @@ test("side permission decisions target the exact project-scoped Permission reque
       body: { kind: "json", value: { decision: "allow_once" } },
     },
     {
-      path: "permission/perm_side/reply",
+      path: "permission/perm_blank/reply",
       directory: target.directory,
       body: { kind: "json", value: { decision: "deny" } },
+    },
+    {
+      path: "permission/perm_note/reply",
+      directory: target.directory,
+      body: { kind: "json", value: { decision: "deny", message: "请先确认保存位置" } },
+    },
+    {
+      path: "interaction/int_note/reject",
+      directory: target.directory,
+      body: { kind: "json", value: { message: "Try read-only first" } },
+    },
+    {
+      path: "interaction/int_blank/reject",
+      directory: target.directory,
+      body: { kind: "json", value: {} },
     },
   ])
 })
