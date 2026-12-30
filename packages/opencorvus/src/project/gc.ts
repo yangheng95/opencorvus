@@ -25,6 +25,7 @@ import { ProjectRuntimePaths } from "./runtime-paths"
 export namespace ProjectGC {
   const log = Log.create({ service: "project.gc" })
   const GC_INTERVAL_MS = 6 * 60 * 60 * 1000
+  const INITIAL_DELAY_MS = 30_000
   export type Plan = {
     orphanSnapshots: string[]
     orphanSessionDiffs: string[]
@@ -42,6 +43,7 @@ export namespace ProjectGC {
       id: "project.gc",
       interval: GC_INTERVAL_MS,
       runAtStart: true,
+      initialDelayMs: INITIAL_DELAY_MS,
       run: async (signal) => {
         const plan = await inspect(signal)
         signal.throwIfAborted()

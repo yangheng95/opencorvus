@@ -44,6 +44,7 @@ import z from "zod"
 export namespace WorktreeGC {
   const log = Log.create({ service: "worktree.gc" })
   const GC_INTERVAL_MS = 6 * 60 * 60 * 1000
+  const INITIAL_DELAY_MS = 30_000
   export const DEFAULT_RETENTION_DAYS = 3
   export const PreservationReason = z.enum([
     "primary-directory-unavailable",
@@ -113,6 +114,7 @@ export namespace WorktreeGC {
       id: "worktree.gc",
       interval: GC_INTERVAL_MS,
       runAtStart: true,
+      initialDelayMs: INITIAL_DELAY_MS,
       run: async (signal) => {
         if (running) return
         running = true

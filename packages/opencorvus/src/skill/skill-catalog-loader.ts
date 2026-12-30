@@ -12,6 +12,7 @@ import { Glob } from "../util/glob"
 import { builtinSkillSources } from "./builtin-payload"
 import { EffectiveGenome } from "@/rsi/effective-genome"
 import { SkillReadDiagnostics } from "./read-diagnostics"
+import { mapBounded } from "@/util/queue"
 import {
   EXTERNAL_PROJECT_DIRS,
   ExternalSkillEcosystem,
@@ -250,18 +251,18 @@ export async function loadSkillCatalog<Warning extends object>(
     explicitLocations.set(skill.name, skill.location)
   }
 
-  const readExternalCandidate = async (
+  const readExternalCandidateOutcome = async (
     match: string,
     scanScope: "project" | "global",
     ecosystem: ExternalSkillEcosystem,
     containmentRoot?: string,
-  ): Promise<ExternalSkillCandidate | undefined> => {
+  ): Promise<{ candidate: ExternalSkillCandidate } | { warning: Record<string, unknown> } | undefined> => {
     if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
     try {
       if (containmentRoot) await assertWithinScanRoot(containmentRoot, match)
       const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
       if (lifetime.expired(parsed)) return undefined
-      return externalSkillCandidate(match, ecosystem, parsed)
+      return { candidate: externalSkillCandidate(match, ecosystem, parsed) }
     } catch (error) {
       const invalidPath = InvalidError.isInstance(error) ? error.data.path : match
       const detail =
@@ -270,14 +271,17 @@ export async function loadSkillCatalog<Warning extends object>(
           : error instanceof Error
             ? error.message
             : String(error)
-      warn({
-        kind: "invalid_external_skill",
-        sourceKind: "external", scanScope, locations: [match],
-        path: invalidPath,
-        message: `Automatically discovered Skill at ${invalidPath} was ignored: ${detail}`,
-        detail,
-      })
-      return undefined
+      return {
+        warning: {
+          kind: "invalid_external_skill",
+          sourceKind: "external",
+          scanScope,
+          locations: [match],
+          path: invalidPath,
+          message: `Automatically discovered Skill at ${invalidPath} was ignored: ${detail}`,
+          detail,
+        },
+      }
     }
   }
 
@@ -318,10 +322,17 @@ export async function loadSkillCatalog<Warning extends object>(
       }
       return false
     }
-    for (const match of matches.sort()) {
-      if (nested(match)) continue
-      const candidate = await readExternalCandidate(match, scope, ecosystem, containmentRoot)
-      if (candidate) out.push(candidate)
+    const topLevelMatches = matches.sort().filter((match) => !nested(match))
+    const outcomes = await mapBounded(topLevelMatches, 16, (match) =>
+      readExternalCandidateOutcome(match, scope, ecosystem, containmentRoot),
+    )
+    for (const outcome of outcomes) {
+      if (!outcome) continue
+      if ("warning" in outcome) {
+        warn(outcome.warning)
+        continue
+      }
+      out.push(outcome.candidate)
     }
   }
 

@@ -1,6 +1,7 @@
 import { currentProjectDirectory } from "@/project/instance-context"
+import { localGitDirectory } from "@/project/project-identity"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { hostGit } from "@/util/git"
+import { Filesystem } from "@/util/filesystem"
 import fs from "node:fs/promises"
 import path from "node:path"
 
@@ -31,13 +32,37 @@ type ProjectMetadataFileSnapshot =
   | { path: string; name: string; existed: false }
 
 async function resolveGitInfoDirectory(root: string): Promise<string | undefined> {
-  const result = await hostGit(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root }).catch(
-    () => undefined,
-  )
-  if (!result || result.exitCode !== 0) return undefined
-  const commonDir = result.stdout.toString("utf8").trim()
-  if (!commonDir) return undefined
-  return path.join(path.resolve(root, commonDir), "info")
+  let current = Filesystem.resolve(root)
+  for (;;) {
+    let gitDir: string | undefined
+    try {
+      gitDir = await localGitDirectory(current)
+    } catch {
+      return undefined
+    }
+    if (gitDir) {
+      const head = await fs.stat(path.join(gitDir, "HEAD")).catch(() => undefined)
+      if (!head?.isFile()) return undefined
+      const commonRaw = await fs
+        .readFile(path.join(gitDir, "commondir"), "utf8")
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+          throw error
+        })
+      let commonDir = gitDir
+      const trimmed = commonRaw?.trim()
+      if (trimmed) {
+        const normalized = Filesystem.windowsPath(trimmed)
+        commonDir = Filesystem.resolve(path.isAbsolute(normalized) ? normalized : path.join(gitDir, normalized))
+        const commonStat = await fs.stat(commonDir).catch(() => undefined)
+        if (!commonStat?.isDirectory()) return undefined
+      }
+      return path.join(commonDir, "info")
+    }
+    const parent = path.dirname(current)
+    if (parent === current) return undefined
+    current = parent
+  }
 }
 
 async function captureProjectMetadataFile(filePath: string, name: string): Promise<ProjectMetadataFileSnapshot> {
@@ -77,18 +102,20 @@ export async function captureProjectMetadataRollback(root: string): Promise<() =
 
 async function ensureProjectRuleFile(filePath: string, requiredRules: readonly string[]) {
   await fs.mkdir(path.dirname(filePath), { recursive: true })
-  const file = Bun.file(filePath)
-  if (await file.exists()) {
+  const existing = await fs.readFile(filePath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (existing !== undefined) {
     // Preserve user policy verbatim and append only missing OpenCorvus rules.
-    const existing = await file.text()
     const lines = new Set(existing.split(/\r?\n/).map((line) => line.trim()))
     const missing = requiredRules.filter((rule) => !lines.has(rule))
     if (missing.length === 0) return
     const separator = existing.length === 0 || existing.endsWith("\n") ? "" : "\n"
-    await Bun.write(filePath, `${existing}${separator}${missing.join("\n")}\n`)
+    await fs.writeFile(filePath, `${existing}${separator}${missing.join("\n")}\n`, "utf8")
     return
   }
-  await Bun.write(filePath, `${requiredRules.join("\n")}\n`)
+  await fs.writeFile(filePath, `${requiredRules.join("\n")}\n`, "utf8")
 }
 
 /**
@@ -99,6 +126,8 @@ async function ensureProjectRuleFile(filePath: string, requiredRules: readonly s
 export async function ensureGitProjectMetadata(dir = currentProjectDirectory()) {
   const infoDir = await resolveGitInfoDirectory(dir)
   if (!infoDir) return
-  await ensureProjectRuleFile(path.join(infoDir, "exclude"), [OPENCORVUS_GITIGNORE_RULE])
-  await ensureProjectRuleFile(path.join(infoDir, "attributes"), OPENCORVUS_GITATTRIBUTES_RULES)
+  await Promise.all([
+    ensureProjectRuleFile(path.join(infoDir, "exclude"), [OPENCORVUS_GITIGNORE_RULE]),
+    ensureProjectRuleFile(path.join(infoDir, "attributes"), OPENCORVUS_GITATTRIBUTES_RULES),
+  ])
 }

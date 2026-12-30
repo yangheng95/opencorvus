@@ -20,11 +20,11 @@ import { builtinSkillSources } from "./builtin-payload"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { MissionSkillRoots } from "@/mission-skill/roots"
 import { SkillReadDiagnostics } from "./read-diagnostics"
+import { mapBounded } from "@/util/queue"
 import {
   EXTERNAL_PROJECT_DIRS,
   claudeHome,
   codexHome,
-  externalSupportingIdentity,
   dshAgentsHome,
   dshHome,
   ecosystemForDirectoryName,
@@ -239,107 +239,200 @@ export namespace Skill {
   }
 
   const MAX_FINGERPRINT_FILE_BYTES = 262_144n
+  const FINGERPRINT_CONCURRENCY = 16
+
+  function compareCodeUnits(left: string, right: string) {
+    return left < right ? -1 : left > right ? 1 : 0
+  }
+
+  async function fingerprintSupportingTree(skillFile: string): Promise<string> {
+    const dir = path.dirname(skillFile)
+    const skillBasename = path.basename(skillFile)
+    const hash = createHash("sha256")
+
+    const visit = async (absolute: string, relative: string): Promise<void> => {
+      const stat = await fs.lstat(absolute, { bigint: true })
+      if (stat.isDirectory()) {
+        hash.update(`d\0${relative}\0${stat.mode & 0o777n}\0`)
+        const children = (await fs.readdir(absolute)).sort(compareCodeUnits)
+        for (const child of children) {
+          await visit(path.join(absolute, child), relative ? `${relative}/${child}` : child)
+        }
+        return
+      }
+      if (stat.isFile()) {
+        hash.update(`f\0${relative}\0${stat.mode & 0o777n}\0${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}\0`)
+        if (stat.size <= MAX_FINGERPRINT_FILE_BYTES) {
+          hash.update(await fs.readFile(absolute))
+        }
+        return
+      }
+      if (stat.isSymbolicLink()) {
+        hash.update(`l\0${relative}\0${await fs.readlink(absolute)}\0`)
+        return
+      }
+      hash.update(`o\0${relative}\0${stat.mode}\0`)
+    }
+
+    const topEntries = (await fs.readdir(dir)).sort(compareCodeUnits)
+    for (const name of topEntries) {
+      if (name === skillBasename) continue
+      await visit(path.join(dir, name), name)
+    }
+    return hash.digest("hex")
+  }
 
   async function localSkillFingerprint(
     config: ReturnType<typeof catalogSources>,
     projectScope?: CatalogProjectScope,
   ): Promise<string> {
-    const hash = createHash("sha256")
-    const entries: Array<{ key: string; target?: string; marker?: string; external?: boolean }> = []
-    const seenFiles = new Set<string>()
+    type ScanJob = { root: string; pattern: string; dot: boolean; label: string; external?: boolean }
+    type FingerprintEntry = { key: string; target?: string; marker?: string; external?: boolean }
 
-    const scanMatches = async (root: string, pattern: string, dot: boolean, label: string, external = false) => {
-      try {
-        const matches = await Glob.scan(pattern, {
-          cwd: root,
-          absolute: true,
-          include: "file",
-          dot,
-          symlink: true,
-        })
-        for (const match of matches) {
-          const key = `${label}:${Filesystem.normalizeForCompare(match)}`
-          if (seenFiles.has(key)) continue
-          seenFiles.add(key)
-          entries.push({ key, target: match, external })
-        }
-      } catch (error) {
-        const code =
-          error && typeof error === "object" && "code" in error
-            ? String((error as { code?: unknown }).code ?? "error")
-            : "error"
-        entries.push({ key: `${label}:err:${Filesystem.normalizeForCompare(root)}`, marker: code })
-      }
-    }
+    const scanJobs: ScanJob[] = []
+    const entries: FingerprintEntry[] = []
 
     const configDirectories = projectScope
       ? await ConfigPaths.directories(projectScope.directory, projectScope.worktree, config.discovery)
       : [Global.Path.config, ...(config.discovery.extra ? [config.discovery.extra] : [])]
     for (const dir of configDirectories) {
-      await scanMatches(dir, OPENCORVUS_SKILL_PATTERN, false, "opencorvus")
+      scanJobs.push({ root: dir, pattern: OPENCORVUS_SKILL_PATTERN, dot: false, label: "opencorvus" })
     }
 
-    for (const expanded of config.paths ?? []) {
-      const resolved = path.isAbsolute(expanded)
-        ? expanded
-        : path.join(projectScope?.directory ?? Global.Path.config, expanded)
-      if (await Filesystem.isDir(resolved)) {
-        await scanMatches(resolved, SKILL_PATTERN, true, "configured")
+    const configuredChecks = await Promise.all(
+      (config.paths ?? []).map(async (expanded) => {
+        const resolved = path.isAbsolute(expanded)
+          ? expanded
+          : path.join(projectScope?.directory ?? Global.Path.config, expanded)
+        return { resolved, isDir: await Filesystem.isDir(resolved) }
+      }),
+    )
+    for (const { resolved, isDir } of configuredChecks) {
+      if (isDir) {
+        scanJobs.push({ root: resolved, pattern: SKILL_PATTERN, dot: true, label: "configured" })
       } else {
         entries.push({ key: `configured:not-dir:${Filesystem.normalizeForCompare(resolved)}`, marker: "not-dir" })
       }
     }
 
     if (config.external) {
-      if (projectScope) {
-        for await (const root of Filesystem.up({
-          targets: [...EXTERNAL_PROJECT_DIRS],
-          start: projectScope.directory,
-          stop: projectScope.worktree,
-        })) {
-          const ecosystem = ecosystemForDirectoryName(path.basename(root)) ?? "agents"
-          if (ecosystem === "claude" && !config.externalHomes?.claude) continue
-          await scanMatches(root, EXTERNAL_SKILL_PATTERN, true, `ext-project:${ecosystem}`, true)
-        }
+      const [projectRoots, globalTargets] = await Promise.all([
+        (async () => {
+          if (!projectScope) return [] as Array<{ root: string; ecosystem: string }>
+          const found: Array<{ root: string; ecosystem: string }> = []
+          for await (const root of Filesystem.up({
+            targets: [...EXTERNAL_PROJECT_DIRS],
+            start: projectScope.directory,
+            stop: projectScope.worktree,
+          })) {
+            const ecosystem = ecosystemForDirectoryName(path.basename(root)) ?? "agents"
+            if (ecosystem === "claude" && !config.externalHomes?.claude) continue
+            found.push({ root, ecosystem })
+          }
+          return found
+        })(),
+        globalExternalSkillScanTargets(
+          process.env,
+          Global.Path.home,
+          config.externalHomes?.claude !== undefined,
+        ),
+      ])
+      for (const { root, ecosystem } of projectRoots) {
+        scanJobs.push({
+          root,
+          pattern: EXTERNAL_SKILL_PATTERN,
+          dot: true,
+          label: `ext-project:${ecosystem}`,
+          external: true,
+        })
       }
-      const globalTargets = await globalExternalSkillScanTargets(
-        process.env,
-        Global.Path.home,
-        config.externalHomes?.claude !== undefined,
+      const globalChecks = await Promise.all(
+        globalTargets.map(async (target) => ({ target, isDir: await Filesystem.isDir(target.root) })),
       )
-      for (const target of globalTargets) {
-        if (await Filesystem.isDir(target.root)) {
-          await scanMatches(target.root, target.pattern, true, `ext-global:${target.ecosystem}`, true)
+      for (const { target, isDir } of globalChecks) {
+        if (isDir) {
+          scanJobs.push({
+            root: target.root,
+            pattern: target.pattern,
+            dot: true,
+            label: `ext-global:${target.ecosystem}`,
+            external: true,
+          })
         }
       }
     }
 
-    entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    for (const entry of entries) {
-      hash.update(entry.key)
-      hash.update("\0")
-      if (entry.marker !== undefined) {
-        hash.update("m:")
-        hash.update(entry.marker)
-        hash.update("\0")
-        continue
-      }
-      const target = entry.target!
+    const scanResults = await mapBounded(scanJobs, FINGERPRINT_CONCURRENCY, async (job): Promise<FingerprintEntry[]> => {
       try {
-        const real = await fs.realpath(target).catch(() => target)
-        const stat = await fs.stat(target, { bigint: true })
-        hash.update(`f:${Filesystem.normalizeForCompare(real)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:`)
-        if (stat.size <= MAX_FINGERPRINT_FILE_BYTES) {
-          hash.update(await fs.readFile(target))
-        }
-        hash.update(await externalSupportingIdentity(target))
+        const matches = await Glob.scan(job.pattern, {
+          cwd: job.root,
+          absolute: true,
+          include: "file",
+          dot: job.dot,
+          symlink: true,
+        })
+        return matches.map((match) => ({
+          key: `${job.label}:${Filesystem.normalizeForCompare(match)}`,
+          target: match,
+          external: job.external,
+        }))
       } catch (error) {
         const code =
           error && typeof error === "object" && "code" in error
             ? String((error as { code?: unknown }).code ?? "error")
             : "error"
-        hash.update(`e:${code}`)
+        return [{ key: `${job.label}:err:${Filesystem.normalizeForCompare(job.root)}`, marker: code }]
       }
+    })
+
+    const seenFiles = new Set<string>()
+    for (const batch of scanResults) {
+      for (const entry of batch) {
+        if (entry.target) {
+          if (seenFiles.has(entry.key)) continue
+          seenFiles.add(entry.key)
+        }
+        entries.push(entry)
+      }
+    }
+
+    entries.sort((a, b) => compareCodeUnits(a.key, b.key))
+    const entryDigests = await mapBounded(entries, FINGERPRINT_CONCURRENCY, async (entry): Promise<string> => {
+      const entryHash = createHash("sha256")
+      entryHash.update(entry.key)
+      entryHash.update("\0")
+      if (entry.marker !== undefined) {
+        entryHash.update("m:")
+        entryHash.update(entry.marker)
+        entryHash.update("\0")
+        return entryHash.digest("hex")
+      }
+      const target = entry.target!
+      try {
+        const [real, stat, supporting] = await Promise.all([
+          fs.realpath(target).catch(() => target),
+          fs.stat(target, { bigint: true }),
+          fingerprintSupportingTree(target),
+        ])
+        entryHash.update(`f:${Filesystem.normalizeForCompare(real)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:`)
+        if (stat.size <= MAX_FINGERPRINT_FILE_BYTES) {
+          entryHash.update(await fs.readFile(target))
+        }
+        entryHash.update(supporting)
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code ?? "error")
+            : "error"
+        entryHash.update(`e:${code}`)
+      }
+      entryHash.update("\0")
+      return entryHash.digest("hex")
+    })
+
+    const hash = createHash("sha256")
+    for (const digest of entryDigests) {
+      hash.update(digest)
       hash.update("\0")
     }
     return hash.digest("hex")
@@ -406,12 +499,34 @@ export namespace Skill {
     )
   }
 
+  let globalSummariesCache:
+    | {
+        publicationRevision: string
+        sources: ReturnType<typeof catalogSources>
+        localFingerprint: string
+        expiresAt: number
+        result: { skills: Summary[]; issues: Warning[] }
+      }
+    | undefined
+
   export async function globalSummaries(): Promise<{ skills: Summary[]; issues: Warning[] }> {
-    return withCatalogProjection(async () => {
-      const snapshot = await loadCatalogState(
-        catalogSources(await SkillReadDiagnostics.phase("skill.config", () => Config.getGlobal())),
-      )
-      return {
+    return withCatalogProjection(async (revision) => {
+      const sources = catalogSources(await SkillReadDiagnostics.phase("skill.config", () => Config.getGlobal()))
+      const localFingerprint = await localSkillFingerprint(sources)
+      if (
+        globalSummariesCache &&
+        globalSummariesCache.expiresAt > Date.now() &&
+        globalSummariesCache.publicationRevision === revision &&
+        globalSummariesCache.localFingerprint === localFingerprint &&
+        isDeepStrictEqual(globalSummariesCache.sources, sources)
+      ) {
+        return {
+          skills: globalSummariesCache.result.skills.map((skill) => ({ ...skill })),
+          issues: globalSummariesCache.result.issues.map((issue) => ({ ...issue })),
+        }
+      }
+      const snapshot = await loadCatalogState(sources)
+      const result = {
         skills: Object.values(snapshot.skills)
           .sort((left, right) => left.name.localeCompare(right.name))
           .map((skill) =>
@@ -421,6 +536,22 @@ export namespace Skill {
             }),
           ),
         issues: snapshot.warnings,
+      }
+      const hasTransientRemoteFailure =
+        Boolean(sources.urls?.length) &&
+        snapshot.warnings.some((warning) => warning.kind === "skill_source_failed")
+      globalSummariesCache = hasTransientRemoteFailure
+        ? undefined
+        : {
+            publicationRevision: revision,
+            sources,
+            localFingerprint,
+            expiresAt: snapshot.expiresAt,
+            result,
+          }
+      return {
+        skills: result.skills.map((skill) => ({ ...skill })),
+        issues: result.issues.map((issue) => ({ ...issue })),
       }
     })
   }

@@ -473,13 +473,16 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
   }).catch((error) => {
     AppLog.warn("project-load", "provider catalog reload failed", { directory, error: String(error) })
   })
-  const [configResult, extensionsResult, metaResult, tasksResult] = await Promise.allSettled([
+  // Extension discovery (Skills/MCP) reconciles asynchronously like startup
+  // restoration in init.ts so slow package/MCP probes never delay switching
+  // into a newly created or selected conversation.
+  const extensionsPromise = loadExtensions({
+    authority,
+    directory,
+    isCurrentDirectory: (candidate) => candidate === directory && owns(),
+  })
+  const [configResult, metaResult, tasksResult] = await Promise.allSettled([
     loadConfigInfo(undefined, {
-      authority,
-      directory,
-      isCurrentDirectory: (candidate) => candidate === directory && owns(),
-    }),
-    loadExtensions({
       authority,
       directory,
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
@@ -489,12 +492,28 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
   ])
   if (!owns()) return []
   const issues = collectProjectLoadIssues({
-    config: configResult, extensions: extensionsResult, meta: metaResult, tasks: tasksResult,
+    config: configResult, meta: metaResult, tasks: tasksResult,
   })
   setAppStore("projectLoadIssues", issues)
   for (const issue of issues) {
     AppLog.error("project-load", `${issue.resource} reload failed`, { directory, error: issue.message })
   }
+  void extensionsPromise
+    .then(
+      (value) => ({ status: "fulfilled" as const, value }),
+      (reason) => ({ status: "rejected" as const, reason }),
+    )
+    .then((extensionsResult) => {
+      if (!owns()) return
+      const extensionIssues = collectProjectLoadIssues({ extensions: extensionsResult })
+      for (const issue of extensionIssues) {
+        AppLog.error("project-load", `${issue.resource} reload failed`, { directory, error: issue.message })
+      }
+      setAppStore("projectLoadIssues", (current) => [
+        ...current.filter((issue) => issue.resource !== "extensions"),
+        ...extensionIssues,
+      ])
+    })
   if (options.restoreWorkspace) {
     try {
       restoreWorkspaceDirectory()

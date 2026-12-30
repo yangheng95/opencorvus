@@ -37,6 +37,12 @@ export namespace Scheduler {
     interval: number
     runAtStart: boolean
     /**
+     * Optional delay in milliseconds before the initial `runAtStart` execution.
+     * Lets startup maintenance tasks defer behind interactive cold-start work
+     * while remaining owned and cancelled by Scheduler disposal.
+     */
+    initialDelayMs?: number
+    /**
      * Per-run timeout in milliseconds. Defaults to DEFAULT_RUN_TIMEOUT_MILLISECONDS.
      * Pass `null` explicitly only for long-lived orchestrator polls that enforce
      * their own internal progress/inactivity fences.
@@ -53,9 +59,11 @@ export namespace Scheduler {
   }
 
   type Timer = ReturnType<typeof setInterval>
+  type InitialTimer = ReturnType<typeof setTimeout>
   type Entry = {
     tasks: Map<string, Task>
     timers: Map<string, Timer>
+    initialTimers: Map<string, InitialTimer>
     active: Map<Promise<void>, string>
     activeByTask: Map<string, Promise<void>>
     activeState: Map<string, ActiveRunState>
@@ -69,10 +77,12 @@ export namespace Scheduler {
   const createEntry = (): Entry => {
     const tasks = new Map<string, Task>()
     const timers = new Map<string, Timer>()
+    const initialTimers = new Map<string, InitialTimer>()
     const active = new Map<Promise<void>, string>()
     return {
       tasks,
       timers,
+      initialTimers,
       active,
       activeByTask: new Map(),
       activeState: new Map(),
@@ -100,6 +110,12 @@ export namespace Scheduler {
       throw new Error(`Invalid scheduler interval ${task.interval} for task "${task.id}"`)
     }
     if (
+      task.initialDelayMs !== undefined &&
+      (!Number.isInteger(task.initialDelayMs) || task.initialDelayMs < 0)
+    ) {
+      throw new Error(`Invalid scheduler initial delay ${task.initialDelayMs} for task "${task.id}"`)
+    }
+    if (
       task.runTimeoutMs !== undefined &&
       task.runTimeoutMs !== null &&
       (!Number.isInteger(task.runTimeoutMs) || task.runTimeoutMs <= 0)
@@ -121,7 +137,20 @@ export namespace Scheduler {
 
   function install(entry: Entry, task: Task, runAtStart: boolean) {
     entry.tasks.set(task.id, task)
-    if (runAtStart) requestStart(entry, task)
+    if (runAtStart) {
+      if (task.initialDelayMs && task.initialDelayMs > 0) {
+        const initialTimer = setTimeout(() => {
+          if (entry.initialTimers.get(task.id) === initialTimer) {
+            entry.initialTimers.delete(task.id)
+          }
+          requestStart(entry, task)
+        }, task.initialDelayMs)
+        initialTimer.unref()
+        entry.initialTimers.set(task.id, initialTimer)
+      } else {
+        requestStart(entry, task)
+      }
+    }
     const timer = setInterval(() => {
       requestStart(entry, task)
     }, task.interval)
@@ -276,6 +305,10 @@ export namespace Scheduler {
     }
     if (!entry.disposal) {
       entry.lifecycle.abort(new Error("scheduler is disposing"))
+      for (const timer of entry.initialTimers.values()) {
+        clearTimeout(timer)
+      }
+      entry.initialTimers.clear()
       for (const timer of entry.timers.values()) {
         clearInterval(timer)
       }

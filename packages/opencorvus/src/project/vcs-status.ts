@@ -268,17 +268,38 @@ async function hasConfiguredRemote(cwd: string, abort?: AbortSignal): Promise<bo
 }
 
 export async function currentBranch(abort?: AbortSignal): Promise<string | undefined> {
+  abort?.throwIfAborted()
   const cwd = currentProject().directory
   if (!Project.isGitRepo(cwd)) return undefined
-  const result = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {
-    cwd,
-    abort,
-    timeoutProfile: "fast",
+  const localGitDir = await Project.localGitDirectory(cwd)
+  if (!localGitDir) return undefined
+  const headPath = path.join(localGitDir, "HEAD")
+  const headText = await fs.readFile(headPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+    throw new Error(`vcs resolve current branch failed: cannot read ${headPath}: ${error.message}`)
   })
-  if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) return undefined
-  const out = (await gitText(Promise.resolve(result), "vcs resolve current branch")).trim()
-  if (!out) throw new Error("vcs resolve current branch returned an empty name")
-  return out
+  abort?.throwIfAborted()
+  const trimmed = headText.trim()
+  if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(trimmed)) return undefined
+  if (trimmed.startsWith("ref:")) {
+    const ref = trimmed.slice(4).trim()
+    if (ref.startsWith("refs/heads/") && ref !== "refs/heads/.invalid") {
+      const branch = ref.slice("refs/heads/".length)
+      if (!branch) throw new Error("vcs resolve current branch returned an empty name")
+      return branch
+    }
+    // Reftable repositories store `ref: refs/heads/.invalid` as their HEAD stub,
+    // and non-branch symbolic refs require Git's own shortening rules.
+    const result = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {
+      cwd,
+      abort,
+      timeoutProfile: "fast",
+    })
+    if (result.exitCode === 1 && result.stderr.length === 0 && result.stdout.length === 0) return undefined
+    const out = (await gitText(Promise.resolve(result), "vcs resolve current branch")).trim()
+    if (!out) throw new Error("vcs resolve current branch returned an empty name")
+    return out
+  }
+  throw new Error(`vcs resolve current branch failed: invalid HEAD content in ${headPath}`)
 }
 
 export const state = createInstanceState(

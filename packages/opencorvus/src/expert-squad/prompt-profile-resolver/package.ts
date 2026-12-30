@@ -411,10 +411,15 @@ export async function assertSkillMountConfig(input: {
 export async function capabilityResolutionContext(
   input: SchedulerCapabilityInput,
 ): Promise<CapabilityResolutionContext> {
+  const withProjectIdentity = async <T>(fn: () => Promise<T> | T): Promise<T> => {
+    if (!input.projectDirectory) return await fn()
+    const instance = Instance.current()
+    if (instance && Project.samePath(instance.directory, input.projectDirectory)) return await fn()
+    return await Instance.provideProjectIdentity({ directory: input.projectDirectory, fn })
+  }
   const loadDefaultSkills = () => {
     if (input.defaultSkills !== undefined) return Promise.resolve(input.defaultSkills)
-    if (!input.projectDirectory) return Skill.all()
-    return Instance.provide({ directory: input.projectDirectory, fn: () => Skill.all() })
+    return withProjectIdentity(() => Skill.all())
   }
   const [active, defaultSkills] = await joinAll([
     SkillReadDiagnostics.phase("projection.package", () => packageForActiveProfile(input)),
@@ -422,9 +427,7 @@ export async function capabilityResolutionContext(
   ])
   const projectID =
     !active.builtIn && active.pkg.installationScope === "project"
-      ? input.projectDirectory
-        ? await Instance.provide({ directory: input.projectDirectory, fn: () => Instance.project.id })
-        : Instance.project.id
+      ? await withProjectIdentity(() => Instance.project.id)
       : null
   const context = {
     active,

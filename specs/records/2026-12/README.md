@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [创建新 Chat 多秒卡顿根因分析与全链路延迟优化方案](2026-12-30-new-chat-creation-latency-optimization.md)
 - [项目删除时缺失且未记账受管工作树与 Workspace 子项收敛修复方案](2026-12-30-project-delete-missing-managed-worktree-settlement.md)
 - [OpenCorvus 0.3.17 正式版发布](2026-12-30-release-0.3.17.md)
 - [Harness Slices CO & CP Astra 实机审计与源码优化方案（Round 28 · 主工作目录：CO-01/CP-01 为 `isTargetWritable`/`assertEditableTarget` 增加 `allowMissing` 语义恢复 `write`/`edit`/`apply_patch` 新建文件且保留只读与受管附件守卫；CO-02 在执行工具面、结构化输出预算与 `LLM.stream` 全链路按 `capabilities.toolcall` 门控工具声明与 `toolChoice`；CO-03 横向审计并统一 Standalone/Mission/Task 三类归属的 `question` 工具冷重启恢复、归属续跑与取消清理语义；CO-04/CO-05/CO-06 补齐 `summarize` 502 `ContextOverflowError`、`POST /task` 409 `OwnedPromptControllersError` 与 `x-opencorvus-compaction-request` 头 OpenAPI/SDK/双语 API 文档契约；CO-07 为 QuickNote 搜索增加 NFC 规范化并保留原文；以及 CP-02 150%/160% 紧凑单栏右栏避让悬浮真实浏览器胶囊、CP-03 只读/受管附件结构化 `reason` 与中文工具失败标题本地化、CP-04 多步任务未保存离开确认 `inert` 隔离与按钮焦点收敛、CP-05 分屏终端窗格/会话作用域关闭提示、CP-06 Markdown 分栏+大纲 `Ctrl+H` 同时完整展示查找与替换控件、CP-07 定时任务编辑器去重单一内联名称错误，含 13 图可见有头 Chrome 人工高分辨率视觉复核）](2026-12-30-harness-slices-co-cp-astra-audit-and-optimization.md)

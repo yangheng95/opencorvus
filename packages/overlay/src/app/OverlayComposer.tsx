@@ -322,7 +322,12 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
               if (!ownsWorkspaceSelection(selectionEpoch)) return
               resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles, session.directory)
               await selectConversationSession({
-                authority, selectionEpoch, experience, sessionID: session.id, directory: session.directory,
+                authority,
+                selectionEpoch,
+                experience,
+                sessionID: session.id,
+                directory: session.directory,
+                initialSession: session,
               })
               if (isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch)) {
                 rememberCreatedProject(session.directory)

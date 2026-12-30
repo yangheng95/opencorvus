@@ -4,7 +4,7 @@ import { ComposerCommandError } from "./composer-command"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
 import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
-import { type ConversationExperience } from "../store/conversation-session"
+import { type ConversationExperience, type ConversationSessionInfo } from "../store/conversation-session"
 import { retireConversationSource, hydrateConversation, resetConversationProjection } from "./conversation"
 import { startSSE, stopSSE } from "./sse"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
@@ -38,6 +38,7 @@ import {
   claimConversationSessionForSelection,
   isWorkLedgerConversationSession,
   setSessionRow,
+  validateConversationSelectionSession,
   type ConversationSessionActionTarget,
   type ConversationSessionResponse,
 } from "./conversation-session.selection"
@@ -62,6 +63,8 @@ type SelectConversationSessionOptions = ConversationSessionActionTarget & {
   signal?: AbortSignal
   selectionEpoch: number
   preserveComposerAttachments?: boolean
+  /** Authoritative session just returned by creation API; skips redundant GET /session/:id. */
+  initialSession?: ConversationSessionInfo
 }
 
 type ActiveConversationHandoff = {
@@ -169,6 +172,7 @@ async function createConversationSessionFromPath(options: {
       signal: options.signal,
       selectionEpoch,
       preserveComposerAttachments: Boolean(options.composerDraftKey),
+      initialSession: response.session,
     })
   } catch (error) {
     // Creation already has its canonical receipt; retired view hydration does not undo it.
@@ -354,9 +358,16 @@ export async function selectConversationSession(options: SelectConversationSessi
     assertNotAborted(options.signal)
     // Claim the target session before clearing the originating conversation so
     // a failed switch leaves the user's current transcript and draft intact.
-    const claimed = await claimConversationSessionForSelection({
-      sessionID, directory: inputDirectory, experience: options.experience, authority,
-    }, options.signal)
+    const claimed = options.initialSession
+      ? {
+          session: validateConversationSelectionSession(options.initialSession, {
+            sessionID,
+            experience: options.experience,
+          }),
+        }
+      : await claimConversationSessionForSelection({
+          sessionID, directory: inputDirectory, experience: options.experience, authority,
+        }, options.signal)
     if (stale()) throw new DOMException("Coding assistant selection superseded", "AbortError")
     if (claimed?.session) setSessionRow(claimed.session)
     const directory = String(claimed?.session?.directory || "").trim()
