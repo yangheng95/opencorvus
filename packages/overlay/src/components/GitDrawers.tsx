@@ -1,7 +1,8 @@
-import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { captureApiAuthority } from "../services/api"
-import { loadCommitReview } from "../services/diff"
+import { commitReviewToChangeGroups, loadCommitReview } from "../services/diff"
+import { FileChangesView } from "./FileChangesView"
 import { ChangeLineStats } from "./DiffView.stats"
 import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash } from "../services/meta"
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
@@ -457,8 +458,12 @@ export function GitCommitReview(props: { directory: string; revision: string; on
       if (historyToggle?.isConnected) historyToggle.focus({ preventScroll: true })
     })
   }
+  const groups = createMemo(() => {
+    const comparison = review()
+    return comparison ? commitReviewToChangeGroups(props.directory, comparison) : []
+  })
   return (
-    <div ref={containerRef} class="file-changes-view">
+    <div ref={containerRef} class="file-changes-view git-commit-review" data-ui="git-commit-review">
       <div class="git-form">
         <Button type="button" variant="outline" size="sm" tone="neutral" onClick={handleClose}>
           <Icon name="close" size="compact" />
@@ -479,12 +484,25 @@ export function GitCommitReview(props: { directory: string; revision: string; on
         </Show>
         <Show when={!review.error && review()}>
           {comparison => (
-            <div class="changes-summary" role="status">
-              <span>{t("section.files")} · {comparison().files.toLocaleString(localeTag())}</span>
-              <span class="changes-total">
-                <ChangeLineStats additions={comparison().additions} deletions={comparison().deletions} labelled aggregate />
-              </span>
-            </div>
+            <Show
+              when={groups().length > 0}
+              fallback={
+                <div class="changes-summary" role="status">
+                  <span>{t("section.files")} · {comparison().files.toLocaleString(localeTag())}</span>
+                  <span class="changes-total">
+                    <ChangeLineStats additions={comparison().additions} deletions={comparison().deletions} labelled aggregate />
+                  </span>
+                </div>
+              }
+            >
+              <FileChangesView
+                groups={groups()}
+                directory={props.directory}
+                scopeKey={`commit:${props.directory}:${props.revision}`}
+                emptyMessage={t("diff.empty_unchanged")}
+                groupsSettled={!review.loading}
+              />
+            </Show>
           )}
         </Show>
       </Show>

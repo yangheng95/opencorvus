@@ -24,6 +24,16 @@ import type { createPreviewNavigation } from "./FileEditorPane.preview-navigatio
 
 export type PersistencePreview = ReturnType<typeof createPreviewNavigation>
 
+/** Choose the next pending hunk target after resolving decidedIndex, wrapping to earlier pending hunks. */
+export function selectNextPendingReviewTarget<T extends { index: number }>(
+  pending: readonly T[],
+  decidedIndex: number,
+): T | undefined {
+  if (!pending.length) return undefined
+  const ordered = [...pending].sort((a, b) => a.index - b.index)
+  return ordered.find((item) => item.index >= decidedIndex) ?? ordered[0]
+}
+
 export function createDiskReview(
   props: FileEditorPaneProps,
   preview: PersistencePreview,
@@ -159,6 +169,52 @@ export function createDiskReview(
   }))
   const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !props.active() ||
     !ownsWritableProject() || !editorNavigation() || !snapshot() || snapshot()!.loadGeneration !== preview.refs.loadGeneration
+  const restoreReviewDecisionFocus = (focusedInsideDialog: boolean, decidedIndex: number) => {
+    if (!focusedInsideDialog) return
+    queueMicrotask(() => {
+      const liveDialog = document.getElementById(comparisonDialogID)
+      if (!liveDialog?.isConnected) return
+      const active = liveDialog.ownerDocument.activeElement
+      const activeDisabled =
+        active instanceof HTMLButtonElement && (active.disabled || active.getAttribute("aria-disabled") === "true")
+      if (active && active !== liveDialog.ownerDocument.body && !activeDisabled && liveDialog.contains(active)) return
+      const hunkNodes = Array.from(liveDialog.querySelectorAll<HTMLElement>('[data-ui="review-hunk"]'))
+      const pendingTargets = hunkNodes
+        .map((node) => {
+          const index = Number(node.dataset.reviewIndex)
+          const primary =
+            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-adopt-disk"]:not(:disabled)') ??
+            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-accept"]:not(:disabled)')
+          const secondary =
+            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-keep-mine"]:not(:disabled)') ??
+            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-reject"]:not(:disabled)')
+          if (!Number.isFinite(index) || !primary || !secondary || primary.getClientRects().length === 0) return null
+          return { index, button: primary }
+        })
+        .filter((entry): entry is { index: number; button: HTMLButtonElement } => entry !== null)
+      const nextPending = selectNextPendingReviewTarget(pendingTargets, decidedIndex)
+      if (nextPending) {
+        nextPending.button.scrollIntoView({ block: "nearest" })
+        nextPending.button.focus({ preventScroll: true })
+        return
+      }
+      const completionSelectors = [
+        '[data-ui="file-comparison-adopt-disk-base"]:not(:disabled)',
+        '[data-ui="file-comparison-close"]:not(:disabled)',
+        'button:not(:disabled)',
+      ]
+      for (const selector of completionSelectors) {
+        const candidate = liveDialog.querySelector<HTMLElement>(selector)
+        if (candidate?.isConnected && candidate.getClientRects().length > 0) {
+          candidate.scrollIntoView({ block: "nearest" })
+          candidate.focus({ preventScroll: true })
+          return
+        }
+      }
+      liveDialog.focus({ preventScroll: true })
+    })
+  }
+
   const decide = (prior: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => {
     const current = snapshot()
     if (reviewUnavailable() || !current || prior !== review() || current.draftRevision !== draftRevision() ||
@@ -168,6 +224,9 @@ export function createDiskReview(
       return
     }
     try {
+      const decidedIndex = Math.max(0, current.data.hunks.indexOf(hunk))
+      const dialog = document.getElementById(comparisonDialogID)
+      const focusedInsideDialog = Boolean(dialog && document.activeElement && dialog.contains(document.activeElement))
       const decision = decideHunk(prior, current, hunk, choice)
       setReviewError("")
       if (decision.kind === "keep") {
@@ -175,38 +234,15 @@ export function createDiskReview(
           ...existing,
           [current.mode]: { snapshot: current, kept: decision.kept },
         }))
+        restoreReviewDecisionFocus(focusedInsideDialog, decidedIndex)
         return
       }
-      const dialog = document.getElementById(comparisonDialogID)
-      const focusedInsideDialog = Boolean(dialog && document.activeElement && dialog.contains(document.activeElement))
       batch(() => {
         updateDraft(decision.draft)
         const next = snapshot()
         setProgressByMode(next ? { [next.mode]: { snapshot: next, kept: migrateDecisions(prior, hunk, next) } } : {})
       })
-      if (focusedInsideDialog) {
-        queueMicrotask(() => {
-          const liveDialog = document.getElementById(comparisonDialogID)
-          if (!liveDialog?.isConnected) return
-          const active = liveDialog.ownerDocument.activeElement
-          if (active && active !== liveDialog.ownerDocument.body && liveDialog.contains(active)) return
-          const selectors = [
-            '[data-ui="review-hunk-adopt-disk"]:not(:disabled)',
-            '[data-ui="review-hunk-accept"]:not(:disabled)',
-            '[data-ui="file-comparison-adopt-disk-base"]:not(:disabled)',
-            '[data-ui="file-comparison-close"]:not(:disabled)',
-            'button:not(:disabled)',
-          ]
-          for (const selector of selectors) {
-            const candidate = liveDialog.querySelector<HTMLElement>(selector)
-            if (candidate?.isConnected && candidate.getClientRects().length > 0) {
-              candidate.focus({ preventScroll: true })
-              return
-            }
-          }
-          liveDialog.focus({ preventScroll: true })
-        })
-      }
+      restoreReviewDecisionFocus(focusedInsideDialog, decidedIndex)
     } catch (error) {
       if (!(error instanceof ReviewConflict)) throw error
       setReviewError("review.stale")

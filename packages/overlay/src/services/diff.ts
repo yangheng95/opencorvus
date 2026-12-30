@@ -582,7 +582,79 @@ interface VcsDiffRead {
   signal?: AbortSignal
 }
 
-/** The immutable comparison endpoint exposes first-parent statistics, not working-tree patches. */
+/** Project an immutable commit comparison into read-only review groups reusing the shared diff parser. */
+export function commitReviewToChangeGroups(
+  directory: string,
+  comparison: VcsReviewResponse,
+): ChangeGroup[] {
+  const entries = comparison.changes ?? []
+  if (!entries.length) return []
+  const groupID = `vcs:commit:${comparison.head}:${directory}`
+  const changes: FileChange[] = entries.map((entry, index) => {
+    const receipts: readonly FileChangeReceipt[] = [{ sessionID: groupID, fileIndex: index }]
+    const resolvedStatus = entry.status ?? "modified"
+    const openPath = resolvedStatus === "deleted" ? undefined : entry.file
+    if (entry.patchTruncated) {
+      return {
+        file: entry.file,
+        openPath,
+        status: resolvedStatus,
+        additions: entry.additions,
+        deletions: entry.deletions,
+        isText: true,
+        evidence: { kind: "incomplete", reason: "excerpt", receipts },
+      }
+    }
+    const sides = entry.patch ? reconstructUnifiedPatchSides(entry.patch) : null
+    if (sides) {
+      return {
+        file: entry.file,
+        openPath,
+        status: resolvedStatus,
+        isText: true,
+        before: sides.before,
+        after: sides.after,
+        additions: entry.additions,
+        deletions: entry.deletions,
+        evidence: { kind: "complete", receipts },
+      }
+    }
+    if (entry.patch !== undefined && entry.additions === 0 && entry.deletions === 0) {
+      return {
+        file: entry.file,
+        openPath,
+        status: resolvedStatus,
+        isText: true,
+        before: "",
+        after: "",
+        additions: 0,
+        deletions: 0,
+        evidence: { kind: "complete", receipts },
+      }
+    }
+    return {
+      file: entry.file,
+      openPath,
+      status: resolvedStatus,
+      isText: false,
+      additions: null,
+      deletions: null,
+      evidence: { kind: "complete", receipts },
+    }
+  })
+
+  return [
+    {
+      id: groupID,
+      observationKind: "vcs_branch",
+      commitRef: comparison.head,
+      ...summarizeFileChanges(changes),
+      changes,
+    },
+  ]
+}
+
+/** The immutable comparison endpoint exposes first-parent statistics and read-only file patches. */
 export async function loadCommitReview(directory: string, revision: string, signal: AbortSignal) {
   const authority = captureApiAuthority()
   const query = new URLSearchParams({ kind: "commit", revision })

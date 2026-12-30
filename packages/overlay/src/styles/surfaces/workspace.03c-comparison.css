@@ -25,18 +25,64 @@
 .file-comparison-content {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   min-height: 0;
   overflow: auto;
 }
 
-.file-comparison-context {
+.file-comparison-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-gap-xs) var(--ui-gap-md);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.file-comparison-bar > .file-editor-dialog-path {
+  flex: 1 1 16ch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-comparison-guide {
+  flex: 0 1 auto;
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.file-comparison-guide > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
+  user-select: none;
+}
+
+.file-comparison-guide > summary:hover {
+  color: var(--text-strong);
+}
+
+.file-comparison-guide[open] {
+  flex: 1 0 100%;
+}
+
+.file-comparison-guide__body {
   display: grid;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-large);
-  background: var(--surface-inset);
-  border: 0;
+  margin-top: var(--ui-gap-xs);
+  padding-top: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.file-comparison-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
 }
 
 .file-editor-dialog-path,
@@ -67,12 +113,6 @@
   margin-inline-end: auto;
 }
 
-.file-comparison-context .file-editor-dialog-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .file-comparison-hint {
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
@@ -96,9 +136,8 @@
   margin-inline-end: auto;
 }
 
-.file-comparison-content > .oc-segmented {
+.file-comparison-controls > .oc-segmented {
   flex-wrap: wrap;
-  align-self: flex-start;
 }
 
 .file-comparison-labels {

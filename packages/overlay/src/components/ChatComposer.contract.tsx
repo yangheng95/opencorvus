@@ -49,12 +49,12 @@ export function handleComposerSlashKeyDown(event: KeyboardEvent, menu: {
   }
   if (event.key === "Tab" || event.key === "Enter") {
     const option = menu.selectedSlashOption()
-    if (event.key === "Enter" && (!option || slashOptionRunsOnEnter(option, query))) {
+    if (!option || (event.key === "Enter" && slashOptionRunsOnEnter(option, query))) {
       menu.setDismissedSlashQueryKey(composerSlashQueryKey(query))
       return false
     }
     event.preventDefault()
-    if (option) menu.selectSlashOption(option)
+    menu.selectSlashOption(option)
     return true
   }
   if (isPlainEscapeKey(event)) {

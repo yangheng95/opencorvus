@@ -26,8 +26,12 @@ import {
   COMPOSER_FILE_ATTACHMENT_LIMIT, COMPOSER_FOLDER_ATTACHMENT_LIMIT, DIRECTORY_REFERENCE_MIME,
 } from "@opencorvus-ai/transport-protocol"
 import { type ChatAttachment, sameAttachmentReferences, type ChatComposerProps } from "./ChatComposer.contract"
+import { getHostTransport } from "../services/host-transport-runtime"
 import {
-  showComposerMessage, chooseAttachmentFilename, composerDialogErrorMessage,
+  showComposerMessage,
+  chooseAttachmentFilename,
+  composerDialogErrorMessage,
+  partitionDroppedAttachments,
 } from "./ChatComposer.shared"
 import type { createComposerCatalog } from "./ChatComposer.catalog"
 
@@ -130,9 +134,16 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
       if (err instanceof DOMException && err.name === "AbortError") return
       if (token && (!uploads.has(token) || !ownsWorkspaceSelection(token.operation.selectionEpoch()))) return
       console.warn("[ChatComposer] attachment upload failed for", sourceName, err)
+      const isLocalReadFailure =
+        err instanceof DOMException ||
+        (err instanceof Error &&
+          (err.name === "NotFoundError" || err.name === "NotReadableError" || err.name === "SecurityError"))
       showComposerMessage(
         "attachment-upload-failed",
-        t("chat.attach_upload_failed", { name: sourceName, error: composerDialogErrorMessage(err) }),
+        t(isLocalReadFailure ? "chat.attach_local_read_failed" : "chat.attach_upload_failed", {
+          name: sourceName,
+          error: composerDialogErrorMessage(err),
+        }),
         {
           title: t("chat.attach_upload_failed_title"),
           kind: "error",
@@ -265,9 +276,23 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     e.preventDefault()
     setDragover(false)
     if (!canAcceptComposerAttachment()) return
-    const files = e.dataTransfer?.files
-    if (!files) return
-    await addFiles(Array.from(files))
+    const { files, directoryNames } = partitionDroppedAttachments(e.dataTransfer)
+    if (directoryNames.length > 0) {
+      const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
+      showComposerMessage(
+        "attachment-folder-drop",
+        t(canPickFolder ? "chat.attach_folder_drop_desktop" : "chat.attach_folder_drop_web", {
+          names: directoryNames.join(", "),
+        }),
+        {
+          title: t("chat.attach_folder_drop_title"),
+          kind: "warning",
+        },
+      )
+    }
+    if (files.length > 0) {
+      await addFiles(files)
+    }
   }
 
   // ── Paste images ──

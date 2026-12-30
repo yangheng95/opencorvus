@@ -102,30 +102,46 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
       <Show when={comparison()}>
         {(read) => (
           <div class="file-comparison-content">
-            <div class="file-comparison-context">
+            <div class="file-comparison-bar">
               <p class="file-editor-dialog-path" title={projectFileLocation(read().target)}>
                 <bdi>{projectFileLocation(read().target)}</bdi>
               </p>
-              <p class="file-comparison-hint">{t("file_editor.compare_hint")}</p>
-              <Show when={comparisonDiskContent()?.content === savedBaseline()?.content && savedBaseline()?.content === draft()}>
-                <p class="file-comparison-hint">{t("review.current_only")}</p>
-              </Show>
+              <details class="file-comparison-guide" data-ui="file-comparison-guide">
+                <summary>{t("file_editor.compare_guide_toggle")}</summary>
+                <div class="file-comparison-guide__body">
+                  <p class="file-comparison-hint">{t("file_editor.compare_hint")}</p>
+                  <Show when={comparisonDiskContent()?.content === savedBaseline()?.content && savedBaseline()?.content === draft()}>
+                    <p class="file-comparison-hint">{t("review.current_only")}</p>
+                  </Show>
+                  <Show when={!comparisonOutdated() && comparedDiskForBase()}>
+                    <p class="file-comparison-hint">{t("file_editor.compare_adopt_hint")}</p>
+                  </Show>
+                </div>
+              </details>
             </div>
-            <Show when={comparisonOutdated()} fallback={
-              <Show when={comparedDiskForBase()}>
-                <Feedback tone="warning">{t("file_editor.compare_adopt_hint")}</Feedback>
-              </Show>
-            }>
+            <Show when={comparisonOutdated()}>
               <Feedback tone="warning">{t("file_editor.compare_disk_outdated")}</Feedback>
             </Show>
-            <SegmentedControl<ComparisonMode>
-              value={comparisonMode()} onChange={changeMode} ariaLabel={t("file_editor.compare_versions")}
-              options={[
-                { value: "disk-draft", label: t("file_editor.compare_disk_draft") },
-                { value: "base-disk", label: t("file_editor.compare_base_disk") },
-                { value: "base-draft", label: t("file_editor.compare_base_draft") },
-              ]}
-            />
+            <div class="file-comparison-controls">
+              <SegmentedControl<ComparisonMode>
+                size="sm"
+                value={comparisonMode()} onChange={changeMode} ariaLabel={t("file_editor.compare_versions")}
+                options={[
+                  { value: "disk-draft", label: t("file_editor.compare_disk_draft") },
+                  { value: "base-disk", label: t("file_editor.compare_base_disk") },
+                  { value: "base-draft", label: t("file_editor.compare_base_draft") },
+                ]}
+              />
+              <Show when={comparisonPair() && previewableFile() === "markdown"}>
+                <SegmentedControl<"source" | "rendered"> size="sm" value={comparisonView()}
+                  onChange={setComparisonView} ariaLabel={t("file_editor.view")}
+                  itemAttributes={option => ({ "data-ui": "comparison-view-" + option.value })}
+                  options={[
+                    { value: "source", label: t("file_editor.view_source") },
+                    { value: "rendered", label: t("review.rendered") },
+                  ]} />
+              </Show>
+            </div>
             <Switch>
               <Match when={read().status === "loading"}>
                 <div class="file-comparison-loading" role="status">
@@ -155,18 +171,11 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
             <Show when={comparisonPair()}>
               {(pair) => (
                 <>
-                  <Show when={previewableFile() === "markdown"}>
-                    <SegmentedControl<"source" | "rendered"> size="sm" value={comparisonView()}
-                      onChange={setComparisonView} ariaLabel={t("file_editor.view")}
-                      itemAttributes={option => ({ "data-ui": "comparison-view-" + option.value })}
-                      options={[
-                        { value: "source", label: t("file_editor.view_source") },
-                        { value: "rendered", label: t("review.rendered") },
-                      ]} />
+                  <Show when={comparisonView() === "rendered" || pair().before === pair().after}>
+                    <div class="file-comparison-labels">
+                      <span>− {t(pair().left)}</span><span>+ {t(pair().right)}</span>
+                    </div>
                   </Show>
-                  <div class="file-comparison-labels">
-                    <span>− {t(pair().left)}</span><span>+ {t(pair().right)}</span>
-                  </div>
                   <div class="file-comparison-diff">
                     <TextDiffView before={pair().before} after={pair().after} path={path()} document={documentDiff}
                       beforeLabel={t(pair().left)} afterLabel={t(pair().right)}

@@ -3,24 +3,94 @@ import { nativeMessage } from "../services/app-dialog"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { ApiError } from "../services/api"
 
+export interface DroppedAttachmentPartition {
+  files: File[]
+  directoryNames: string[]
+}
+
+/** Synchronously classify dropped entries before any async file read so directories never reach File.arrayBuffer(). */
+export function partitionDroppedAttachments(
+  dataTransfer: Pick<DataTransfer, "items" | "files"> | null | undefined,
+): DroppedAttachmentPartition {
+  const files: File[] = []
+  const directoryNames: string[] = []
+  if (!dataTransfer) return { files, directoryNames }
+  const items = dataTransfer.items
+  if (items && items.length > 0) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (!item || item.kind !== "file") continue
+      const entry = (
+        item as DataTransferItem & {
+          webkitGetAsEntry?: () => { isDirectory?: boolean; name?: string } | null
+        }
+      ).webkitGetAsEntry?.()
+      const file = item.getAsFile()
+      if (entry?.isDirectory) {
+        const name = entry.name || file?.name
+        if (name) directoryNames.push(name)
+        continue
+      }
+      if (file) files.push(file)
+    }
+    if (files.length > 0 || directoryNames.length > 0) return { files, directoryNames }
+  }
+  if (dataTransfer.files) {
+    files.push(...Array.from(dataTransfer.files))
+  }
+  return { files, directoryNames }
+}
+
 export function composerDialogErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     const body = error.body
-    if (error.status === 409 && body && typeof body === "object" &&
-      "name" in body && body.name === "AttachmentMediaTypeConflictError" && "data" in body) {
+    if (body && typeof body === "object" && "name" in body && "data" in body) {
       const data = body.data
-      if (data && typeof data === "object" &&
-        "publishedMime" in data && typeof data.publishedMime === "string" &&
-        "requestedMime" in data && typeof data.requestedMime === "string") {
+      if (
+        error.status === 409 &&
+        body.name === "AttachmentMediaTypeConflictError" &&
+        data &&
+        typeof data === "object" &&
+        "publishedMime" in data &&
+        typeof data.publishedMime === "string" &&
+        "requestedMime" in data &&
+        typeof data.requestedMime === "string"
+      ) {
         return t("chat.attach_media_type_conflict", {
           publishedMime: data.publishedMime,
           requestedMime: data.requestedMime,
         })
       }
+      if (
+        error.status === 422 &&
+        body.name === "AttachmentInvalidImageError" &&
+        data &&
+        typeof data === "object"
+      ) {
+        const mime = "mime" in data && typeof data.mime === "string" && data.mime ? data.mime : "image"
+        const reason = "reason" in data && typeof data.reason === "string" ? data.reason : undefined
+        const size = "size" in data && typeof data.size === "number" ? data.size : undefined
+        if (reason === "empty" || size === 0) {
+          return t("chat.attach_invalid_image_empty", { mime })
+        }
+        if (reason === "format_mismatch") {
+          return t("chat.attach_invalid_image_mismatch", { mime })
+        }
+        return t("chat.attach_invalid_image_unreadable", { mime })
+      }
     }
-    return error.summary
+    if (error.status === 413) return t("chat.attach_too_large")
+    if (error.status === 400) return t("chat.attach_invalid_request")
+    return t("chat.attach_server_error", { status: String(error.status) })
   }
-  return error instanceof Error ? error.message : String(error)
+  if (
+    error instanceof DOMException ||
+    (error instanceof Error &&
+      (error.name === "NotFoundError" || error.name === "NotReadableError" || error.name === "SecurityError"))
+  ) {
+    return t("chat.attach_local_unreadable")
+  }
+  return t("chat.attach_unexpected_error")
 }
 
 export function showComposerMessage(
