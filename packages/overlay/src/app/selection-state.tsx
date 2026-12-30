@@ -68,6 +68,7 @@ import {
 import { cancelTask } from "../services/task"
 import { taskOwningDirectory } from "../services/task-directory"
 import { abortMission } from "../services/mission"
+import { archivedWorkCopyKeys } from "../utils/work-item-copy"
 import { t } from "../utils/i18n"
 import { registerRightDockChatComposerBridge, appendToDraftText } from "../services/right-dock-chat-bridge"
 import { rightDockArtifactByTabID, restoreInteractiveArtifactInRightDock } from "../services/right-dock-artifact"
@@ -571,7 +572,7 @@ export function createSelectionState() {
         ? currentItem
         : workLedgerSessionExecution(sessionID)
     if (execution?.kind === "mission") {
-      if (!execution.interruptible) return
+      if (!execution.interruptible && execution.taskStats.running === 0) return
       return composerStop("mission", async (owns) => {
         const ok = await abortMission(
           { missionID: execution.missionID, directory: execution.directory },
@@ -657,7 +658,7 @@ export function createSelectionState() {
   const archivedComposerReason = () => {
     const item = selectedItem()
     if (item?.archived === undefined) return undefined
-    return t(item.kind === "mission" ? "work_ledger.archived_mission_composer" : "work_ledger.archived_readonly")
+    return t(archivedWorkCopyKeys(item.kind).composer)
   }
   const composerUnavailableReason = () => {
     if (selectionReadError()) return t("work_ledger.selection_error_composer")

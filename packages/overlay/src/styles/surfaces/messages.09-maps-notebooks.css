@@ -462,10 +462,13 @@
 }
 
 .right-dock-body .msg-artifact-spreadsheet__note {
+  flex: 0 0 auto;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: var(--ui-line-height-tight);
 }
 
 .right-dock-body .msg-artifact-spreadsheet {

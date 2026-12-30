@@ -315,6 +315,20 @@
   font-size: var(--ui-font-body);
 }
 
+.browser-preview-address-guidance--action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-xs);
+  flex-wrap: wrap;
+}
+
+.browser-preview-address-guidance__text {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
 .browser-preview-chrome-actions {
   flex: 0 0 auto;
   display: inline-flex;
@@ -436,6 +450,12 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.browser-preview-panel[data-compact-chrome="true"] .browser-preview-address-guidance--action {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .browser-preview-panel[data-compact-chrome="true"] .browser-preview-viewport-bar {

@@ -298,7 +298,9 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
         role="log"
         aria-label={props.payload.title}
       >
-        <div class="msg-artifact-terminal__viewport" ref={(element) => { host = element }} />
+        <div class="msg-artifact-terminal__frame">
+          <div class="msg-artifact-terminal__viewport" ref={(element) => { host = element }} />
+        </div>
       </div>
     </ArtifactFrame>
   )

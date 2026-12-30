@@ -51,8 +51,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, clearNodeSelection, canNavigateBack,
       canNavigateForward, navigatePreview, embedFrameDiverged, displayedAddress, chromeUrlCopy,
-      addressNavigationSupported, addressActionBusy, addressInputSupported, addressNavigationAvailable,
-      requestAddressNavigation, openModeMenu, openBrowserMenu,
+      addressNavigationSupported, addressExternalOpenSupported, addressActionBusy, addressInputSupported,
+      addressNavigationAvailable, requestAddressNavigation, openExternalUrl, openModeMenu, openBrowserMenu,
     },
     refs,
   } = model
@@ -514,9 +514,32 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           </div>
         </Show>
         <Switch>
-          <Match when={addressFeedback()?.key === "use_external" || addressFeedback()?.key === "not_connected"}>
+          <Match when={addressFeedback()?.key === "use_external"}>
+            <div
+              class="browser-preview-address-guidance browser-preview-address-guidance--action"
+              data-ui="browser-preview-use-external-guidance"
+              role="status"
+            >
+              <span class="browser-preview-address-guidance__text">{t("browser_preview.address.use_external")}</span>
+              <Show when={addressExternalOpenSupported() && (addressDraft().trim() || displayedAddress())}>
+                {(url) => (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    data-ui="browser-preview-guidance-open-external"
+                    onClick={() => void openExternalUrl(url())}
+                  >
+                    {t("browser_preview.web.open_new_tab")}
+                  </Button>
+                )}
+              </Show>
+            </div>
+          </Match>
+          <Match when={addressFeedback()?.key === "not_connected"}>
             <div class="browser-preview-address-guidance" role="status">
-              {t(`browser_preview.address.${addressFeedback()!.key}`)}
+              {t("browser_preview.address.not_connected")}
             </div>
           </Match>
           <Match when={addressFeedback()}>

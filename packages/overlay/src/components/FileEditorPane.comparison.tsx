@@ -1,6 +1,7 @@
 import { Match, Show, Switch } from "solid-js"
 import { isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { formatErrorDetails } from "../utils/error-details"
 import { projectFileLocation } from "../utils/server-path"
 import { Icon } from "./ui/Icon"
@@ -45,6 +46,7 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
     refs,
   } = controller
   let opening: FileComparison | undefined
+  let triggerComparisonFind: (() => void) | undefined
   return (
     <Dialog
       id={comparisonDialogID}
@@ -52,6 +54,22 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
       title={t("file_editor.compare_title", { path: fileTitleLabel() })}
       wide
       formClass="file-comparison-frame"
+      onKeyDown={(event) => {
+        if (
+          event.defaultPrevented ||
+          isImeKeyboardEvent(event) ||
+          event.altKey ||
+          event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) ||
+          event.key.toLowerCase() !== "f" ||
+          !triggerComparisonFind
+        ) {
+          return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        triggerComparisonFind()
+      }}
       onClose={retireComparison}
       onOpenAutoFocus={() => { opening = comparison() ?? undefined }}
       onCloseAutoFocus={(event) => {
@@ -179,7 +197,8 @@ export function renderFileEditorComparison(controller: FileEditorPaneController)
                   <div class="file-comparison-diff">
                     <TextDiffView before={pair().before} after={pair().after} path={path()} document={documentDiff}
                       beforeLabel={t(pair().left)} afterLabel={t(pair().right)}
-                      showLineHeader={pair().before !== pair().after} />
+                      showLineHeader={pair().before !== pair().after}
+                      onRegisterFind={(trigger) => { triggerComparisonFind = trigger }} />
                   </div>
                 </>
               )}

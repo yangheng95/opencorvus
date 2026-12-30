@@ -142,6 +142,7 @@ export function TextDiffView(props: {
   showLineHeader?: boolean
   onOpenLine?: (line: number, options?: { split?: boolean }) => void
   onCommentLine?: (payload: DiffLineCommentPayload) => boolean
+  onRegisterFind?: (trigger: (() => void) | undefined) => void
 }) {
   let diffContainerEl: HTMLElement | undefined
   let commentReturnFocusEl: HTMLButtonElement | undefined
@@ -202,13 +203,22 @@ export function TextDiffView(props: {
     setVersion("after")
     setReaderOpen(true)
   }
+  const triggerFind = () => {
+    if (readerOpen()) navigation()?.find()
+    else openReader()
+  }
+  createEffect(() => {
+    const register = props.onRegisterFind
+    if (!register) return
+    register(triggerFind)
+    onCleanup(() => register(undefined))
+  })
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || isImeKeyboardEvent(event)) return
     if (!event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault()
       event.stopPropagation()
-      if (readerOpen()) navigation()?.find()
-      else openReader()
+      triggerFind()
       return
     }
     if (!event.ctrlKey && !event.metaKey && !event.altKey && hasChanges() && !endings() && !readerOpen()) {

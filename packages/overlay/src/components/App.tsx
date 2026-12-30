@@ -36,6 +36,7 @@ import { Feedback } from "./ui/Feedback"
 import { formatErrorDetails } from "../services/diagnostics"
 import { ArchiveStateUnconfirmedError } from "../services/archive-state"
 import { activeDirectory } from "../services/workspace"
+import { archivedWorkCopyKeys, resolveConversationWorkKind } from "../utils/work-item-copy"
 import { localeTag, t } from "../utils/i18n"
 import { conversationExperienceIcon } from "../services/conversation-experience"
 import type { RightDockPanel } from "./RightDock"
@@ -109,10 +110,14 @@ export function App(props: AppProps) {
     onCleanup(() => window.clearTimeout(timer))
   })
   const filesAvailable = createMemo(() => appStore.connected && Boolean(activeDirectory().trim()))
-  const conversationIsMission = () => {
-    const source = boardStore.selectedSource
-    return props.conversationItem()?.kind === "mission" || (source?.kind === "session" && source.sessionKind === "mission")
-  }
+  const conversationWorkCopy = createMemo(() =>
+    archivedWorkCopyKeys(
+      resolveConversationWorkKind({
+        itemKind: props.conversationItem()?.kind,
+        selectedSource: boardStore.selectedSource,
+      }),
+    ),
+  )
   const conversationFailure = createMemo(() => {
     const read = props.conversationReadError()
     if (read) return { kind: "read" as const, cause: read }
@@ -363,11 +368,11 @@ export function App(props: AppProps) {
                                         onClick={() => void props.onRestoreConversation()}>
                                         {props.restoringConversation
                                           ? t("work_ledger.restoring")
-                                          : t(conversationIsMission() ? "work_ledger.restore_mission" : "work_ledger.restore")}
+                                          : t(conversationWorkCopy().restore)}
                                       </Button>
                                     }>
                                       <span id="archivedWorkNoticeMessage">
-                                        {t(conversationIsMission() ? "work_ledger.archived_mission_readonly" : "work_ledger.archived_readonly")}
+                                        {t(conversationWorkCopy().readonly)}
                                       </span>
                                     </Feedback>
                                 </Show>
@@ -376,10 +381,10 @@ export function App(props: AppProps) {
                                     <Feedback
                                       tone="error"
                                       title={failure().kind === "read"
-                                        ? t(conversationIsMission() ? "work_ledger.selection_mission_error" : "work_ledger.selection_error")
+                                        ? t(conversationWorkCopy().selectionError)
                                         : failure().cause instanceof ArchiveStateUnconfirmedError
                                           ? t("archive.restore_unconfirmed")
-                                          : t(conversationIsMission() ? "work_ledger.restore_mission_error" : "work_ledger.restore_error")}
+                                          : t(conversationWorkCopy().restoreError)}
                                       details={[
                                         formatErrorDetails(failure().cause),
                                         failure().kind === "read" ? formatErrorDetails(props.conversationRestoreError) : "",
@@ -402,7 +407,7 @@ export function App(props: AppProps) {
                                         ? t(props.conversationReadRetained() ? "work_ledger.selection_error_retained" : "work_ledger.selection_error_composer")
                                         : failure().cause instanceof ArchiveStateUnconfirmedError
                                           ? t("work_ledger.restore_unconfirmed_hint")
-                                          : t(conversationIsMission() ? "work_ledger.restore_mission_error_hint" : "work_ledger.restore_error_hint")}
+                                          : t(conversationWorkCopy().restoreErrorHint)}
                                     </Feedback>
                                   )}
                                 </Show>

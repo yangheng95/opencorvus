@@ -430,7 +430,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                       {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
                     </Show>
                     <p class="browser-preview-web-card__reason">
-                      {t(webCardReasonMessageKey(probe().blockReason))}
+                      {t(webCardReasonMessageKey(probe().blockReason, webEmbedHostMode()))}
                     </p>
                     <Show
                       when={

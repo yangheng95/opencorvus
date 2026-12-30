@@ -200,6 +200,7 @@ export function Dialog(rawProps: DialogProps) {
     "overlayClass",
     "formClass",
     "ref",
+    "onKeyDown",
     "onClose",
     "onOpenAutoFocus",
     "onCloseAutoFocus",
@@ -565,6 +566,7 @@ export function Dialog(rawProps: DialogProps) {
           onOpenAutoFocus={handleOpenAutoFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
           onKeyDown={(event) => {
+            local.onKeyDown?.(event)
             // Keep Solid's portal bubbling out of the underlying inspector.
             // Kobalte owns dismissal on the same document keydown event.
             if (rest.role === "alertdialog" && event.key === "Escape") event.stopPropagation()

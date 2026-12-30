@@ -16,6 +16,7 @@ import { getLocale, localeTag, t } from "../utils/i18n"
 import { conversationExport, type ConversationExportFormat } from "../services/conversation-export"
 import { loadConversationSessionExport } from "../services/conversation-snapshot"
 import { ConversationSearchDialog } from "./ConversationSearchDialog"
+import { shouldHandleConversationFindShortcut } from "../utils/conversation-find-scope"
 import { useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { debugCopyFailureMessage } from "../utils/debug-info"
@@ -173,6 +174,7 @@ export function ChatViewTitle(props: {
     when: () => props.active && !!props.item() && (searchOpen() || !hasBlockingModalLayer()),
     run: (event) => {
       if (event.defaultPrevented) return
+      if (!shouldHandleConversationFindShortcut(event.target, document.activeElement)) return
       event.preventDefault()
       if (searchOpen()) {
         const input = document.getElementById("conversationSearchInput")

@@ -41,6 +41,8 @@ export interface DialogProps {
   returnFocusTarget?: () => HTMLElement | null
   /** A nested document can restore its own opener once the host has focus. */
   onFocusRestored?: (target: HTMLElement) => void
+  /** Optional keydown handler scoped to the dialog content container. */
+  onKeyDown?: (event: KeyboardEvent) => void
   /** Close callback fired after Kobalte requests the controlled dialog to close. */
   onClose?: (dialog: HTMLElement) => void
   /** Dialog body content. */

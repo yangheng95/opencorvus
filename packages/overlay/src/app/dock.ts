@@ -277,6 +277,15 @@ export function handleRightDockTextShortcut(
   } else if (activeTab === "search" && isFind) {
     const view = rightDockViewElement("search")
     if (!view || (!fromTab && !view.contains(target)) || !focusWorkspaceSearchField(view, true)) return
+  } else if (activeTabObj?.panel === "artifact" && isFind) {
+    const artifactRoot =
+      target.closest<HTMLElement>(".msg-artifact") ??
+      event.currentTarget.querySelector<HTMLElement>('.right-dock-panel[data-active="true"] .msg-artifact')
+    const searchInput = artifactRoot?.querySelector<HTMLInputElement>('input[type="search"], [role="searchbox"]')
+    if (searchInput && !searchInput.disabled && searchInput.getClientRects().length > 0) {
+      searchInput.focus({ preventScroll: true })
+      searchInput.select()
+    }
   } else return
   event.preventDefault()
   event.stopPropagation()

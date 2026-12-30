@@ -54,12 +54,18 @@ export type WebEmbedProbeResult = Omit<GlobalWebEmbedProbeResponses[200], "block
 
 export function webCardReasonMessageKey(
   blockReason: WebEmbedProbeResult["blockReason"],
+  webEmbedHostMode = false,
 ):
   | "browser_preview.web.unreachable_body"
   | "browser_preview.web.self_origin_body"
+  | "browser_preview.web.self_origin_web_body"
   | "browser_preview.web.blocked_body" {
   if (blockReason === "unreachable") return "browser_preview.web.unreachable_body"
-  if (blockReason === "self-origin") return "browser_preview.web.self_origin_body"
+  if (blockReason === "self-origin") {
+    return webEmbedHostMode
+      ? "browser_preview.web.self_origin_web_body"
+      : "browser_preview.web.self_origin_body"
+  }
   return "browser_preview.web.blocked_body"
 }
 
