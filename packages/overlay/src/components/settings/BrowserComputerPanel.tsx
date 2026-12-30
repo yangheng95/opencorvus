@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { appStore } from "../../store/app"
 import { t } from "../../utils/i18n"
 import { formatErrorSummary } from "../../utils/error-details"
@@ -16,6 +16,7 @@ import { createBrowserComputerPanel } from "./BrowserComputerPanel.controller"
 
 export default function BrowserComputerPanel() {
   const controller = createBrowserComputerPanel()
+  const [cdpEndpointFocused, setCdpEndpointFocused] = createSignal(false)
   const {
     directory, projectPicker, browserEnabled, setBrowserEnabled, extension, savedDraft, setBaseline,
     browserMode, setBrowserMode, cdpEndpoint, setCdpEndpoint, allowPrivateNetwork, setAllowPrivateNetwork,
@@ -105,7 +106,7 @@ export default function BrowserComputerPanel() {
           />
         </SettingsRow>
 
-        <Show when={browserMode() === "cdp_endpoint" || cdpEndpoint().trim().length > 0}>
+        <Show when={browserMode() === "cdp_endpoint" || cdpEndpoint().trim().length > 0 || cdpEndpointFocused()}>
           <SettingsRow>
             <TextField.Root as="label" invalid={Boolean(cdpEndpointError())}>
               <TextField.Label>{t("automation.browser.cdp_endpoint_label")}</TextField.Label>
@@ -120,6 +121,8 @@ export default function BrowserComputerPanel() {
                 value={cdpEndpoint()}
                 placeholder="http://127.0.0.1:9222"
                 disabled={!ready() || saving()}
+                onFocus={() => setCdpEndpointFocused(true)}
+                onBlur={() => setCdpEndpointFocused(false)}
                 onKeyDown={(e) => handleDraftTextKeyDown(e, false)}
                 onInput={(e) => applyEdit(() => setCdpEndpoint(e.currentTarget.value))}
               />

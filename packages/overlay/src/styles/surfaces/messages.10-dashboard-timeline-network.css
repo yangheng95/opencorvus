@@ -118,6 +118,10 @@
   background: var(--surface);
 }
 
+:is(.right-dock-artifact-activity, .artifact-space-inspector:not([data-expanded="true"])) .msg-artifact-timeline {
+  min-height: 0;
+}
+
 .msg-artifact-timeline .vis-timeline,
 .msg-artifact-timeline .vis-panel,
 .msg-artifact-timeline .vis-labelset .vis-label,

@@ -302,26 +302,49 @@ export function createGlobalPreferencesController(props: {
       })
       if (!confirmed.confirmed || !owns() || !editingGlobal()) return
     }
+    const ownedFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
+    const canRestoreOwnedFocus = () => {
+      if (!ownedFocus || disposed) return false
+      const active = document.activeElement
+      return (
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        Boolean(editGlobalFormRef?.contains(active))
+      )
+    }
     setSavingGlobalEdit(true)
     setGlobalEditError(undefined)
+    let failed = false
     try {
       const response = await updateGlobalUserMemory(normalized, globalEditBaseRevision(), { authority })
       if (!owns()) return
-      const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
       publishGlobal(response.document)
       setRetainedGlobalEdit(undefined)
       setEditingGlobal(false)
-      if (restoreFocus) {
-        queueMicrotask(() => {
-          if (!disposed && !editingGlobal() && editGlobalButtonRef?.isConnected) {
+      if (canRestoreOwnedFocus()) {
+        requestAnimationFrame(() => {
+          if (!disposed && !editingGlobal() && editGlobalButtonRef?.isConnected && canRestoreOwnedFocus()) {
+            editGlobalButtonRef.scrollIntoView({ block: "nearest", inline: "nearest" })
             editGlobalButtonRef.focus({ preventScroll: true })
           }
         })
       }
     } catch (cause) {
+      failed = true
       if (owns()) setGlobalEditError(cause)
     } finally {
       if (owns()) setSavingGlobalEdit(false)
+      if (failed && owns() && editingGlobal() && canRestoreOwnedFocus()) {
+        requestAnimationFrame(() => {
+          if (disposed || !editingGlobal() || !canRestoreOwnedFocus()) return
+          if (editGlobalTextareaRef?.isConnected && !editGlobalTextareaRef.disabled) {
+            editGlobalTextareaRef.focus({ preventScroll: true })
+          }
+          const alertEl = editGlobalFormRef?.querySelector<HTMLElement>('[role="alert"], .oc-feedback[data-tone="error"]')
+          alertEl?.scrollIntoView({ block: "nearest", inline: "nearest" })
+        })
+      }
     }
   }
 

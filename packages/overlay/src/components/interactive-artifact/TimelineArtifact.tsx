@@ -314,8 +314,24 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     revealItem(targetID, true)
     syncSelection()
     window.requestAnimationFrame(() => {
-      if (detailElement?.isConnected) {
-        detailElement.scrollIntoView({ block: "nearest", inline: "nearest" })
+      const detailHeading = detailElement?.querySelector<HTMLElement>("strong") ?? detailElement
+      if (detailHeading?.isConnected) {
+        detailHeading.scrollIntoView({ block: "nearest", inline: "nearest" })
+      }
+      const selectedMarker = host?.querySelector<HTMLElement>(".vis-item.vis-selected")
+      if (selectedMarker?.isConnected) {
+        const scrollPane = host?.closest<HTMLElement>(
+          ".right-dock-artifact-activity, .artifact-space-inspector__body, .msg-artifact__body",
+        )
+        if (scrollPane) {
+          const paneRect = scrollPane.getBoundingClientRect()
+          const markerRect = selectedMarker.getBoundingClientRect()
+          if (markerRect.top < paneRect.top || markerRect.bottom > paneRect.bottom) {
+            selectedMarker.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        } else {
+          selectedMarker.scrollIntoView({ block: "nearest", inline: "nearest" })
+        }
       }
     })
   }

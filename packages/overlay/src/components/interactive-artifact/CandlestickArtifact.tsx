@@ -62,6 +62,8 @@ export function CandlestickArtifact(props: { payload: CandlestickPayload; stateK
 
 function CandlestickChart(props: { series: CandlestickPayload["series"]; height: number; stateKey: string }) {
   let container!: HTMLDivElement
+  let readoutEl: HTMLDivElement | undefined
+  const [compactPlotHeight, setCompactPlotHeight] = createSignal<number | undefined>(undefined)
   let currentChart: IChartApi | undefined
   let currentCandles: ISeriesApi<"Candlestick"> | undefined
   let currentVolume: ISeriesApi<"Histogram"> | undefined
@@ -319,7 +321,38 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
       }
     })
     resizeObserver.observe(container)
+    const compactInspectorBody = container.closest<HTMLElement>(
+      ".artifact-space-inspector:not([data-expanded='true']) .artifact-space-inspector__body",
+    )
+    const syncCompactPlotHeight = () => {
+      const inspector = container.closest<HTMLElement>(".artifact-space-inspector")
+      if (!compactInspectorBody || !inspector || inspector.dataset.expanded === "true") {
+        setCompactPlotHeight(undefined)
+        return
+      }
+      const paneHeight = compactInspectorBody.clientHeight
+      const readoutHeight = readoutEl?.getBoundingClientRect().height ?? 0
+      const headerHeight =
+        container.closest<HTMLElement>(".msg-artifact")?.querySelector<HTMLElement>(".msg-artifact__header")
+          ?.getBoundingClientRect().height ?? 0
+      if (paneHeight <= 0) return
+      const uiScale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
+      const maxPlot = Math.round(props.height * uiScale)
+      const available = Math.floor(paneHeight - readoutHeight - headerHeight - 24)
+      if (available < maxPlot) {
+        setCompactPlotHeight(Math.max(180, available))
+      } else {
+        setCompactPlotHeight(undefined)
+      }
+    }
+    syncCompactPlotHeight()
+    const compactObserver = compactInspectorBody ? new ResizeObserver(syncCompactPlotHeight) : undefined
+    if (compactObserver && compactInspectorBody) {
+      compactObserver.observe(compactInspectorBody)
+      if (readoutEl) compactObserver.observe(readoutEl)
+    }
     onCleanup(() => {
+      compactObserver?.disconnect()
       currentChart = undefined
       currentCandles = undefined
       currentVolume = undefined
@@ -341,7 +374,13 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
 
   return (
     <>
-      <div class="msg-artifact-candlestick__readout" aria-live="polite">
+      <div
+        class="msg-artifact-candlestick__readout"
+        aria-live="polite"
+        ref={(element) => {
+          readoutEl = element
+        }}
+      >
         <div class="msg-artifact-candlestick__record">
           <span>{t(crosshairTime() === undefined ? "artifact.candlestick.latest" : "artifact.candlestick.crosshair")}</span>
           <time dateTime={new Date(currentPoint().time * 1000).toISOString()}>{presentation().formatTime(currentPoint().time)}</time>
@@ -366,8 +405,18 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         role="region"
         tabIndex={0}
         aria-label={t("artifact.candlestick.crosshair")}
+        onFocus={() => {
+          if (readoutEl?.isConnected) {
+            readoutEl.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        }}
         onKeyDown={stepRecord}
-        style={{ height: `calc(${props.height}px * var(--ui-scale))` }}
+        style={{
+          height:
+            compactPlotHeight() !== undefined
+              ? `${compactPlotHeight()}px`
+              : `calc(${props.height}px * var(--ui-scale))`,
+        }}
       />
     </>
   )

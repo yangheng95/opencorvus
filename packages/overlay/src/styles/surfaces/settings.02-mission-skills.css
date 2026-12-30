@@ -35,8 +35,8 @@
 }
 
 .mission-skill-search {
-  flex: 1 1 calc(240px * var(--ui-scale));
-  min-width: calc(200px * var(--ui-scale));
+  flex: 1 1 min(100%, calc(304px * var(--ui-scale)));
+  min-width: min(100%, calc(260px * var(--ui-scale)));
 }
 
 .mission-skill-search-hint {

@@ -91,6 +91,48 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let disposed = false
   let mountStarted = false
   let bootstrapResizeObserver: ResizeObserver | undefined
+  let frameElement: HTMLElement | undefined
+  let portalInertObserver: MutationObserver | undefined
+  let preOpenInteractivePortals = new WeakSet<HTMLElement>()
+  const isSpreadsheetPortalRoot = (node: Element): node is HTMLElement =>
+    node instanceof HTMLElement &&
+    (node.className.includes("univer") ||
+      node.hasAttribute("data-u-comp") ||
+      Boolean(node.querySelector("[data-u-comp], [class*='univer-']")))
+  const snapshotInteractivePortals = () => {
+    const next = new WeakSet<HTMLElement>()
+    for (const child of Array.from(document.body.children)) {
+      if (isSpreadsheetPortalRoot(child) && !child.inert) next.add(child)
+    }
+    preOpenInteractivePortals = next
+  }
+  const clearMovedPortalInert = () => {
+    if (!frameElement || !frameElement.matches(":popover-open")) return
+    for (const candidate of Array.from(frameElement.querySelectorAll<HTMLElement>("[inert]"))) {
+      if (candidate === host) continue
+      if (preOpenInteractivePortals.has(candidate)) {
+        candidate.inert = false
+      }
+    }
+  }
+  const handleFrameToggle = () => {
+    portalInertObserver?.disconnect()
+    portalInertObserver = undefined
+    if (!frameElement || !frameElement.matches(":popover-open")) {
+      preOpenInteractivePortals = new WeakSet<HTMLElement>()
+      return
+    }
+    clearMovedPortalInert()
+    queueMicrotask(clearMovedPortalInert)
+    requestAnimationFrame(clearMovedPortalInert)
+    portalInertObserver = new MutationObserver(() => clearMovedPortalInert())
+    portalInertObserver.observe(frameElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["inert"],
+    })
+  }
   createEffect(() => runtime()?.setLocale(getLocale(), t("common.close")))
   const hasUsableDimensions = () => {
     if (!host) return false
@@ -222,6 +264,11 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
 
   onCleanup(() => {
     disposed = true
+    portalInertObserver?.disconnect()
+    portalInertObserver = undefined
+    frameElement?.removeEventListener("toggle", handleFrameToggle)
+    frameElement = undefined
+    preOpenInteractivePortals = new WeakSet<HTMLElement>()
     bootstrapResizeObserver?.disconnect()
     bootstrapResizeObserver = undefined
     stopWheelGuard?.()
@@ -232,6 +279,12 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   return (
     <ArtifactFrame
       payload={props.payload}
+      onBeforeOpenWorkspace={snapshotInteractivePortals}
+      elementRef={(element) => {
+        frameElement?.removeEventListener("toggle", handleFrameToggle)
+        frameElement = element
+        frameElement.addEventListener("toggle", handleFrameToggle)
+      }}
       exportFiles={() => {
         const mounted = runtime()
         if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))

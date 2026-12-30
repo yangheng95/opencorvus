@@ -567,6 +567,10 @@
   border-top: var(--oc-border-width) solid var(--border);
 }
 
+.s-surface.conversation-capability-skill-results {
+  overflow: visible;
+}
+
 .conversation-capability-skill-results .s-row {
   align-items: center;
   scroll-margin-block: var(--ui-gap-xs);

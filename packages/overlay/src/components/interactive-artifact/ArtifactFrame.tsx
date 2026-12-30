@@ -40,6 +40,7 @@ export function ArtifactFrame(props: {
   artifactID?: string
   expandable?: boolean
   elementRef?: (element: HTMLElement) => void
+  onBeforeOpenWorkspace?: () => void
   headerActions?: JSX.Element
   children: JSX.Element
 }) {
@@ -117,6 +118,7 @@ export function ArtifactFrame(props: {
     }
     setImmersive(true)
     try {
+      props.onBeforeOpenWorkspace?.()
       openArtifactWorkspace(frame)
     } catch (error) {
       setImmersive(false)

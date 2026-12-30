@@ -158,7 +158,13 @@ const overlayEditorTheme = EditorView.theme({
   ".cm-activeLineGutter": { backgroundColor: "var(--ui-highlight-tone)", color: "var(--text)" },
   ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--accent) 16%, transparent)" },
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--warn) 30%, transparent)" },
-  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--accent) 38%, transparent)" },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "var(--accent)",
+    color: "var(--text-on-accent)",
+  },
+  ".cm-searchMatch.cm-searchMatch-selected *": {
+    color: "inherit",
+  },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
     backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)",
     color: "inherit",

@@ -1063,6 +1063,10 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
 }
 
+.artifact-space-inspector:not([data-expanded="true"]) .msg-artifact-chart[data-chart="candlestick"] {
+  min-height: 180px;
+}
+
 .artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__header {
   gap: var(--ui-gap-3xs);
   padding-bottom: var(--ui-gap-xs);

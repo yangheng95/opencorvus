@@ -484,6 +484,21 @@ export function MemoryPanel(props: MemoryPanelProps) {
                               aria-label={t("memory.original_content_label", { title: d().title })}
                               tabIndex={0}
                               ref={(element) => { originalContent = element }}
+                              onKeyDown={(event) => {
+                                if (
+                                  event.key === "Escape" &&
+                                  !event.altKey &&
+                                  !event.ctrlKey &&
+                                  !event.metaKey &&
+                                  !event.shiftKey
+                                ) {
+                                  event.preventDefault()
+                                  event.stopPropagation()
+                                  if (searchInput?.isConnected && !searchInput.disabled) {
+                                    searchInput.focus({ preventScroll: true })
+                                  }
+                                }
+                              }}
                             >
                               {d().content || t("memory.empty_value")}
                             </pre>
