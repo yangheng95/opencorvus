@@ -126,8 +126,16 @@ export function createInlineToolModel(props: InlineToolProps) {
       const name = firstString(attachment?.filename, returned?.filename, titles.get(section.path)) ||
         shortRelativePath(section.path, selectedConversationDirectory())
       const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
+      const cleanedBody = section.body ? stripAnsi(section.body) : ""
+      const unnumberedCopy =
+        section.kind === "file" && cleanedBody
+          ? cleanedBody
+              .split("\n")
+              .map((line) => line.replace(/^\d+:(?: |$)/, ""))
+              .join("\n")
+          : undefined
       const code = section.body && (section.kind === "file" || section.kind === "directory")
-        ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
+        ? renderCodeBlock(cleanedBody, lang, Infinity, unnumberedCopy) : undefined
       const displayLabel = metadata.batchCount ? attachmentPositionLabel(index, [
         section.kind === "directory" ? `${name}/` : name,
         requestedReadWindow(Array.isArray(requestedFiles) ? requestedFiles[index] : undefined),

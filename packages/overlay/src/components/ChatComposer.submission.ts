@@ -528,8 +528,15 @@ export function createComposerSubmission(
       }
       const confirmOption = selectedMentionOption()
       if (unmodified && (e.key === "Enter" || e.key === "Tab")) {
-        e.preventDefault()
-        if (confirmOption) selectMentionOption(confirmOption)
+        if (confirmOption) {
+          e.preventDefault()
+          selectMentionOption(confirmOption)
+          return
+        }
+        if (query) setDismissedMentionQueryKey(composerMentionQueryKey(query))
+        if (e.key === "Enter") {
+          e.preventDefault()
+        }
         return
       }
       if (isPlainEscapeKey(e)) {

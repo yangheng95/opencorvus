@@ -202,6 +202,13 @@ export function MarkdownBlock(props: {
     const fragment = markdownFragment(props.html, !!props.images, filename)
     const previous = untrack(slots)
     const active = document.activeElement
+    const prevScrolls = Array.from(host.querySelectorAll<HTMLElement>(".md-table-wrap, .md-code pre")).map((el) => ({
+      left: el.scrollLeft,
+      top: el.scrollTop,
+    }))
+    const prevCopyButtons = Array.from(host.querySelectorAll<HTMLButtonElement>(".md-code-copy"))
+    const focusedCopyIndex =
+      active instanceof HTMLButtonElement ? prevCopyButtons.indexOf(active) : -1
     const images = Array.from(fragment.querySelectorAll<HTMLElement>("[data-document-image-path]"))
     const links = Array.from(fragment.querySelectorAll<HTMLElement>(".md-document-download-slot"))
     // A paragraph can grow on every stream tick. Keep each unchanged image's
@@ -215,11 +222,22 @@ export function MarkdownBlock(props: {
     }
     const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]'))
     host.replaceChildren(fragment)
+    const nextScrolls = Array.from(host.querySelectorAll<HTMLElement>(".md-table-wrap, .md-code pre"))
+    for (let i = 0; i < Math.min(prevScrolls.length, nextScrolls.length); i++) {
+      const saved = prevScrolls[i]!
+      if (saved.left > 0) nextScrolls[i]!.scrollLeft = saved.left
+      if (saved.top > 0) nextScrolls[i]!.scrollTop = saved.top
+    }
     setCheckboxes(boxes)
     setSlots(images)
     setDownloads(links)
-    if (active instanceof HTMLElement && document.activeElement === document.body && host.contains(active)) {
-      active.focus({ preventScroll: true })
+    if (active instanceof HTMLElement && document.activeElement === document.body) {
+      if (host.contains(active)) {
+        active.focus({ preventScroll: true })
+      } else if (focusedCopyIndex >= 0) {
+        const nextCopyButtons = host.querySelectorAll<HTMLButtonElement>(".md-code-copy")
+        nextCopyButtons[focusedCopyIndex]?.focus({ preventScroll: true })
+      }
     }
   })
   return <>

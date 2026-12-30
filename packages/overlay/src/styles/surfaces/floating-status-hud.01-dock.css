@@ -163,10 +163,10 @@
 }
 
 @container (width < 40em) {
-  /* Collapse optional cache-hit readout and secondary idle counts before squeezing labels. */
+  /* Collapse optional cache-hit readout and secondary count labels while keeping the activity button accessible. */
   .oc-composer-dock .oc-stat-pill__cache,
   .oc-composer-dock [data-running="true"] .oc-stat-pill__counts,
-  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"][data-running="false"],
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"][data-running="false"] .oc-stat-pill__counts,
   .oc-global-dock .oc-stat-pill__cache,
   .oc-global-dock [data-running="true"] .oc-stat-pill__counts {
     display: none;
@@ -189,11 +189,8 @@
     flex: 0 0 auto;
   }
 
-  .oc-composer-dock .oc-goal-pill[data-has-goal="false"] .oc-goal-pill__label {
-    display: none;
-  }
-
-  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"] {
+  .oc-composer-dock .oc-goal-pill[data-has-goal="false"] .oc-goal-pill__label,
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) [data-ui="floating-status-hud-activity"] .oc-stat-pill__counts {
     display: none;
   }
 }

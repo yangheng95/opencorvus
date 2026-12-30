@@ -463,11 +463,31 @@ function ScheduledCalendarPicker(props: {
     const visibleMonth = picker().visibleRange.start.toString()
     void focused
     void visibleMonth
-    requestAnimationFrame(() => {
+    const revealCell = () => {
+      const grid = calendarGridRef
+      if (!grid?.isConnected) return
       const target =
-        calendarGridRef?.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-focus]') ??
-        calendarGridRef?.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-selected]')
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" })
+        grid.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-focus]') ??
+        grid.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-selected]')
+      if (!target) return
+      const gridRect = grid.getBoundingClientRect()
+      const headerHeight = grid.querySelector<HTMLElement>("thead")?.getBoundingClientRect().height ?? 0
+      const visibleTop = gridRect.top + headerHeight
+      const visibleBottom = gridRect.bottom
+      const cellRect = target.getBoundingClientRect()
+      if (cellRect.bottom > visibleBottom) {
+        grid.scrollTop += Math.ceil(cellRect.bottom - visibleBottom)
+      } else if (cellRect.top < visibleTop) {
+        grid.scrollTop -= Math.ceil(visibleTop - cellRect.top)
+      }
+    }
+    const raf = requestAnimationFrame(revealCell)
+    const grid = calendarGridRef
+    const observer = grid ? new ResizeObserver(() => revealCell()) : undefined
+    if (observer && grid) observer.observe(grid)
+    onCleanup(() => {
+      cancelAnimationFrame(raf)
+      observer?.disconnect()
     })
   })
 

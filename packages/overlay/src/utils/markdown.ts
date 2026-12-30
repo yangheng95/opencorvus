@@ -394,6 +394,7 @@ export function renderCodeBlock(
   content: string,
   lang: string,
   maxLines = CODE_BLOCK_RENDER_LINE_LIMIT,
+  copyText?: string,
 ): { html: string; truncated: boolean; totalLines: number } {
   const lines = content.split("\n")
   const requestedLineLimit = Number.isFinite(maxLines)
@@ -407,6 +408,10 @@ export function renderCodeBlock(
     truncated = true
   }
   const displayed = truncated ? `${clipped}${renderClipNotice()}` : clipped
-  const html = renderMarkdown("```" + lang + "\n" + displayed + "\n```")
+  let html = renderMarkdown("```" + lang + "\n" + displayed + "\n```")
+  if (copyText !== undefined) {
+    const escapedCopy = escapeAttr(copyText)
+    html = html.replace(/data-md-copy="[^"]*"/, () => `data-md-copy="${escapedCopy}"`)
+  }
   return { html, truncated, totalLines: lines.length }
 }

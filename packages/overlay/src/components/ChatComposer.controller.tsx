@@ -125,7 +125,18 @@ export function createChatComposerController(props: ChatComposerProps) {
   // ── Composer resize ──
 
   function textareaResizeBounds() {
-    return composerTextareaResizeBounds(currentUIScale())
+    const base = composerTextareaResizeBounds(currentUIScale())
+    const form = elements.formRef
+    const textarea = elements.textareaRef
+    if (!form || !textarea) return base
+    const formRect = form.getBoundingClientRect()
+    const textareaRect = textarea.getBoundingClientRect()
+    const chromeHeight = Math.max(0, Math.round(formRect.height - textareaRect.height))
+    const maxFittingWindow = Math.max(base.min, Math.floor(window.innerHeight * 0.52) - chromeHeight)
+    return {
+      ...base,
+      max: Math.max(base.min, Math.min(base.max, maxFittingWindow)),
+    }
   }
 
   function currentTextareaResizeHeight(): number {

@@ -157,7 +157,11 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     queueMicrotask(() => {
       if (disposed || !props.open || generation !== dialogGeneration) return
       const focusTarget = target?.isConnected ? target : refs.requestRef
-      if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true })
+      if (focusTarget?.isConnected) {
+        const revealTarget = focusTarget.closest<HTMLElement>(".oc-checkbox, .mission-create-field") ?? focusTarget
+        revealTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
+        focusTarget.focus({ preventScroll: true })
+      }
     })
   }
 

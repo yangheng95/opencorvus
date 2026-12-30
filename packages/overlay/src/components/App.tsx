@@ -123,12 +123,19 @@ export function App(props: AppProps) {
   }
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const openGoalForm = () => setGoalOpenRequest((value) => value + 1)
+  const goalOwnerItem = createMemo(() => {
+    if (props.homeActive) return undefined
+    const item = props.conversationItem()
+    if (!item) return undefined
+    if (item.kind === "mission" && Boolean(item.pendingPromptText)) return undefined
+    return item
+  })
   const composerGoalAction = createMemo<(() => void) | undefined>(() =>
-    !props.homeActive && props.conversationItem() ? openGoalForm : undefined,
+    goalOwnerItem() ? openGoalForm : undefined,
   )
-  const goalReadOnly = () => !props.homeActive && props.conversationItem()?.archived !== undefined
+  const goalReadOnly = () => goalOwnerItem()?.archived !== undefined
   const renderGoalHud = () => (
-    <Show when={!props.homeActive && props.conversationItem()}>
+    <Show when={goalOwnerItem()}>
       {(item) => (
         <ContinuousGoalControl
           presentation="hud"

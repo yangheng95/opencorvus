@@ -66,8 +66,8 @@
 }
 
 .subagent-progress-card__trigger:focus-visible {
-  outline: var(--oc-border-width) solid var(--border-strong);
-  outline-offset: calc(-1px * var(--ui-scale));
+  outline: calc(2px * var(--ui-scale)) solid var(--accent);
+  outline-offset: calc(2px * var(--ui-scale));
 }
 
 .subagent-progress-card__glyph {

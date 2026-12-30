@@ -45,6 +45,8 @@
   max-block-size: min(20dvh, calc(116px * var(--ui-scale)));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-snap-type: y proximity;
+  scrollbar-width: thin;
   box-sizing: border-box;
   padding: 0 var(--ui-gap-3xs);
 }
@@ -72,6 +74,7 @@
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
+  scroll-snap-align: start;
   background: color-mix(in srgb, var(--surface-inset) 78%, transparent);
   border: 0;
   border-radius: var(--oc-radius-soft);
