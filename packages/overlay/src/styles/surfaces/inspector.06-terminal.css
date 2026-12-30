@@ -552,8 +552,10 @@
   }
 
   .terminal-panel__search-bar {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-height: calc(34px * var(--ui-scale));
     padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     gap: var(--ui-gap-3xs);
     --oc-input-height: calc(22px * var(--ui-scale));

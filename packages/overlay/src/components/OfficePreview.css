@@ -142,6 +142,8 @@
 }
 
 .office-preview__stage {
+  position: relative;
+  isolation: isolate;
   flex: 1 0 calc(160px * var(--ui-scale));
   min-width: 0;
   min-height: calc(160px * var(--ui-scale));

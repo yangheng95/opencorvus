@@ -253,7 +253,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
-  :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"], .mission-board) {
+  :is(.rsi-dock[data-open="true"], .mission-board) {
   padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
   box-sizing: border-box;
 }

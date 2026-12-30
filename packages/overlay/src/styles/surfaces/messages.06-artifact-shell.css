@@ -517,7 +517,7 @@
 
   .msg-artifact-file__pdf-preview > .pdf-reading-layout {
     flex: 1 1 0;
-    min-height: calc(120px * var(--ui-scale));
+    min-height: 0;
   }
 }
 

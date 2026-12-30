@@ -483,23 +483,25 @@ export function ChatComposer(props: ChatComposerProps) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        <div
-          class="chat-resize-handle"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-controls={props.textareaID ?? "chatTextarea"}
-          aria-label={t("chat.resize_handle")}
-          aria-valuemin={Math.round(textareaResizeBounds().min)}
-          aria-valuemax={Math.round(textareaResizeBounds().max)}
-          aria-valuenow={currentTextareaResizeHeight()}
-          tabIndex={0}
-          title={t("chat.resize_handle")}
-          onPointerDown={handleResizePointerDown}
-          onPointerMove={handleResizePointerMove}
-          onPointerUp={handleResizePointerEnd}
-          onPointerCancel={handleResizePointerEnd}
-          onKeyDown={handleResizeKeyDown}
-        />
+        <Show when={composerEnabled() && !fileEditorReserved()}>
+          <div
+            class="chat-resize-handle"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-controls={props.textareaID ?? "chatTextarea"}
+            aria-label={t("chat.resize_handle")}
+            aria-valuemin={Math.round(textareaResizeBounds().min)}
+            aria-valuemax={Math.round(textareaResizeBounds().max)}
+            aria-valuenow={currentTextareaResizeHeight()}
+            tabIndex={0}
+            title={t("chat.resize_handle")}
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={handleResizePointerEnd}
+            onPointerCancel={handleResizePointerEnd}
+            onKeyDown={handleResizeKeyDown}
+          />
+        </Show>
 
         {/* Compose row: textarea only; all actions live in the bottom toolbar. */}
         <div class="chat-compose-row">

@@ -285,17 +285,8 @@ export function createPdfReading(props: {
       viewport.scrollLeft += rect.left - box.left + anchor.x * rect.width
       viewport.scrollTop += rect.top - box.top + anchor.y * rect.height
       const outer = viewport.closest<HTMLElement>(".msg-artifact-file__pdf-preview")
-      if (outer && outer.scrollHeight > outer.clientHeight) {
-        const outerRect = outer.getBoundingClientRect()
-        const vpRect = viewport.getBoundingClientRect()
-        const findBar = outer.querySelector<HTMLElement>(".msg-artifact-file__find")
-        const stickyBottom = outerRect.top + (findBar?.getBoundingClientRect().height ?? 0)
-        if (vpRect.bottom > outerRect.bottom + 1 && vpRect.top > stickyBottom + 1) {
-          const delta = Math.min(vpRect.top - stickyBottom, vpRect.bottom - outerRect.bottom)
-          outer.scrollTop = Math.min(outer.scrollHeight - outer.clientHeight, outer.scrollTop + delta)
-        } else if (vpRect.top < stickyBottom - 1) {
-          outer.scrollTop = Math.max(0, outer.scrollTop - (stickyBottom - vpRect.top))
-        }
+      if (outer && outer.scrollTop !== 0) {
+        outer.scrollTop = 0
       }
     }
     if (focus && (document.activeElement === focus || (!focus.isConnected && document.activeElement === document.body)))

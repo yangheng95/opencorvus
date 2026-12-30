@@ -517,7 +517,24 @@ export function CommandPalette(props: CommandPaletteProps) {
         renderOptionPrefix={(command) => (
           <>
             <Show when={command.groupStart}>
-              <span class="cmdk-group-label oc-section-heading">{command.group}</span>
+              <span
+                class="cmdk-group-label oc-section-heading"
+                role="presentation"
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+                onClick={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+              >
+                {command.group}
+              </span>
             </Show>
             <span class="cmdk-item-icon" aria-hidden="true">
               <Icon name={command.icon} size="medium" />

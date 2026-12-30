@@ -151,6 +151,11 @@ export function PaneToolbar(input: {
             >
               <Icon name="panel-right" size="compact" />
             </Button>
+            <Show when={copiedSelection()}>
+              <span class="terminal-panel__copy-status" role="status" aria-live="polite" data-ui="terminal-copy-status">
+                {t("common.copied")}
+              </span>
+            </Show>
             <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
               <DropdownMenu.Trigger
                 as={Button}
@@ -317,6 +322,11 @@ export function PaneToolbar(input: {
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
+            <Show when={copiedSelection()}>
+              <span class="terminal-panel__copy-status" role="status" aria-live="polite" data-ui="terminal-copy-status">
+                {t("common.copied")}
+              </span>
+            </Show>
             <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
               <DropdownMenu.Trigger
                 as={Button}
