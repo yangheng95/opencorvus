@@ -1,6 +1,25 @@
 import { $ } from "bun"
+import fs from "node:fs/promises"
+import path from "node:path"
 import tauri from "../packages/overlay/src-tauri/tauri.conf.json" with { type: "json" }
 import macOS from "../packages/overlay/src-tauri/tauri.macos.conf.json" with { type: "json" }
+
+export const MACOS_ENGINE_ENTITLEMENTS_PATH = path.resolve(import.meta.dir, "macos-engine-entitlements.plist")
+
+// Notarization-safe Hardened Runtime exceptions required only by the Bun and
+// Node.js engine hosts (JavaScriptCore/V8 JIT, SharedArrayBuffer, Koffi FFI
+// trampolines, and dlopen() of bundled native .node/.dylib addons).
+export const MACOS_ENGINE_ENTITLEMENTS = Object.freeze([
+  "com.apple.security.cs.allow-jit",
+  "com.apple.security.cs.allow-unsigned-executable-memory",
+  "com.apple.security.cs.disable-library-validation",
+] as const)
+
+export interface MacOSSignTarget {
+  path: string
+  entitlements?: string
+  requiredEntitlements?: readonly string[]
+}
 
 // Updater credentials belong to Tauri alone. Keep the native tools' environment local to this shell.
 export function macOSToolShell(env: NodeJS.ProcessEnv = process.env) {
@@ -66,11 +85,111 @@ export function machODeploymentTarget(loadCommands: string): string {
   return target
 }
 
+function decodeXmlEntities(text: string): string {
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&")
+}
+
+export function parseMacOSEntitlementsXml(xml: string): Map<string, boolean | null> {
+  const withoutComments = xml.replace(/<!--[\s\S]*?-->/g, "")
+  const plistMatch = /<plist\b[^>]*>([\s\S]*?)<\/plist\s*>/i.exec(withoutComments)
+  if (!plistMatch) throw new Error("Missing macOS entitlements plist")
+  const body = plistMatch[1]!
+  const entries = new Map<string, boolean | null>()
+  const tokenPattern = /<(\/?)([A-Za-z_][\w:.-]*)(?:\s+[^<>]*?)?(\/?)>/g
+  let rootDictEntered = false
+  let rootDictClosed = false
+  let depth = 0
+  let readingKeyStart: number | undefined
+  let currentKey: string | undefined
+
+  for (const match of body.matchAll(tokenPattern)) {
+    const isClosing = match[1] === "/"
+    const tag = match[2]!.toLowerCase()
+    const isSelfClosing = match[3] === "/"
+    const tokenStart = match.index!
+    const tokenEnd = tokenStart + match[0].length
+
+    if (!rootDictEntered) {
+      if (tag === "dict" && !isClosing) {
+        rootDictEntered = true
+        if (isSelfClosing) {
+          rootDictClosed = true
+          break
+        }
+        depth = 1
+      }
+      continue
+    }
+
+    if (readingKeyStart !== undefined) {
+      if (isClosing && tag === "key") {
+        currentKey = decodeXmlEntities(body.slice(readingKeyStart, tokenStart)).trim()
+        readingKeyStart = undefined
+      } else {
+        throw new Error("Malformed <key> entry in macOS entitlements plist")
+      }
+      continue
+    }
+
+    if (depth === 1) {
+      if (isClosing) {
+        if (tag === "dict") {
+          rootDictClosed = true
+          depth = 0
+          break
+        }
+        throw new Error(`Unexpected closing tag </${tag}> in macOS entitlements plist`)
+      }
+      if (tag === "key" && !isSelfClosing) {
+        readingKeyStart = tokenEnd
+        continue
+      }
+      if (currentKey !== undefined) {
+        if (tag === "true" && isSelfClosing) {
+          entries.set(currentKey, true)
+        } else if (tag === "false" && isSelfClosing) {
+          entries.set(currentKey, false)
+        } else {
+          entries.set(currentKey, null)
+          if (!isSelfClosing) depth += 1
+        }
+        currentKey = undefined
+        continue
+      }
+      if (!isSelfClosing) depth += 1
+    } else {
+      if (isClosing) depth -= 1
+      else if (!isSelfClosing) depth += 1
+    }
+  }
+
+  if (!rootDictEntered || !rootDictClosed) {
+    throw new Error("Invalid macOS entitlements plist dictionary")
+  }
+  return entries
+}
+
+export function verifyMachOEntitlements(xml: string, requiredKeys: readonly string[]): string[] {
+  const entries = parseMacOSEntitlementsXml(xml)
+  const missing = requiredKeys.filter((key) => entries.get(key) !== true)
+  if (missing.length > 0) {
+    throw new Error(`Missing required Mach-O entitlements: ${missing.join(", ")}`)
+  }
+  return [...requiredKeys]
+}
+
 export function verifyMachOSlice(input: {
   loadCommands: string
   signature: string
   policy: MacOSPolicy
   mainExecutable?: boolean
+  entitlements?: string
+  requiredEntitlements?: readonly string[]
 }) {
   const { signature, policy } = input
   const target = machODeploymentTarget(input.loadCommands)
@@ -92,10 +211,24 @@ export function verifyMachOSlice(input: {
       throw new Error(`Mach-O signing identity mismatch: expected ${policy.identity}, observed ${authority}`)
     if (!/^Timestamp=\S.*$/m.test(signature)) throw new Error("Missing Developer ID secure timestamp")
   }
-  return { target, identity: policy.identity, hardenedRuntime: true }
+  const verifiedEntitlements =
+    input.requiredEntitlements && input.requiredEntitlements.length > 0
+      ? verifyMachOEntitlements(input.entitlements ?? "", input.requiredEntitlements)
+      : []
+  return {
+    target,
+    identity: policy.identity,
+    hardenedRuntime: true,
+    ...(verifiedEntitlements.length > 0 ? { entitlements: verifiedEntitlements } : {}),
+  }
 }
 
-export async function verifyMachO(shell: $, file: string, policy: MacOSPolicy, mainExecutable = false) {
+export async function verifyMachO(
+  shell: $,
+  file: string,
+  policy: MacOSPolicy,
+  options: { mainExecutable?: boolean; requiredEntitlements?: readonly string[] } = {},
+) {
   // Require an Apple-issued Developer ID Application certificate as well as
   // matching the leaf authority's name. Ad-hoc signatures have no certificate.
   const requirement =
@@ -108,22 +241,31 @@ export async function verifyMachO(shell: $, file: string, policy: MacOSPolicy, m
     const loadCommands = await shell`otool -arch ${arch} -l ${file}`.text()
     // codesign writes display metadata to stderr, including on success.
     const display = await shell`codesign --display --verbose=4 --arch ${arch} ${file}`.quiet()
+    const entitlements = options.requiredEntitlements?.length
+      ? (await shell`codesign --display --entitlements - --xml --arch ${arch} ${file}`.quiet()).stdout.toString()
+      : undefined
     try {
-      verifyMachOSlice({ loadCommands, signature: display.stderr.toString(), policy, mainExecutable })
+      verifyMachOSlice({
+        loadCommands,
+        signature: display.stderr.toString(),
+        policy,
+        mainExecutable: options.mainExecutable,
+        entitlements,
+        requiredEntitlements: options.requiredEntitlements,
+      })
     } catch (error) {
       throw new Error(`${file} (${arch}): ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
   }
 }
 
-export async function signMacOSBinaries(
-  shell: $,
-  files: readonly { path: string; entitlements?: string }[],
-  policy: MacOSPolicy,
-) {
+export async function signMacOSBinaries(shell: $, files: readonly MacOSSignTarget[], policy: MacOSPolicy) {
   for (const file of files) {
+    if (file.entitlements) {
+      await fs.access(file.entitlements)
+    }
     const argv = macOSCodeSignCommand(file.path, { identity: policy.identity, entitlements: file.entitlements })
     await shell`${argv}`
-    await verifyMachO(shell, file.path, policy)
+    await verifyMachO(shell, file.path, policy, { requiredEntitlements: file.requiredEntitlements })
   }
 }

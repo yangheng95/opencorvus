@@ -1,6 +1,13 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import { macOSPolicy, macOSToolShell, signMacOSBinaries } from "../../../script/macos-codesign"
+import {
+  MACOS_ENGINE_ENTITLEMENTS,
+  MACOS_ENGINE_ENTITLEMENTS_PATH,
+  macOSPolicy,
+  macOSToolShell,
+  signMacOSBinaries,
+  type MacOSSignTarget,
+} from "../../../script/macos-codesign"
 import {
   artifactBrowserNodeExecutableName,
   artifactExecutableName,
@@ -21,6 +28,27 @@ interface WorkArtifactPackageInput {
   env?: NodeJS.ProcessEnv
 }
 
+export function macOSSignTargetsForWorkArtifact(input: {
+  root: string
+  os: string
+  files: readonly { path: string }[]
+}): MacOSSignTarget[] {
+  // Hardened Runtime JIT and native-addon loading exceptions belong only to the Bun and Node.js hosts.
+  const engines = new Set([
+    path.resolve(input.root, artifactExecutableName(input.os)),
+    path.resolve(input.root, "browser-runtime-node", artifactBrowserNodeExecutableName(input.os)),
+  ])
+  return input.files.map((file) =>
+    engines.has(path.resolve(file.path))
+      ? {
+          path: file.path,
+          entitlements: MACOS_ENGINE_ENTITLEMENTS_PATH,
+          requiredEntitlements: MACOS_ENGINE_ENTITLEMENTS,
+        }
+      : { path: file.path },
+  )
+}
+
 export async function signWorkArtifactBinaries(input: WorkArtifactPackageInput): Promise<void> {
   if (input.target.os !== "darwin") return
   const env = input.env ?? process.env
@@ -34,15 +62,7 @@ export async function signWorkArtifactBinaries(input: WorkArtifactPackageInput):
           .filter((file) => file.kind === "executable")
           .map((file) => ({ path: path.join(input.root, file.path) }))
       : await inspectArtifactExecutableClosure({ root: input.root, os: input.target.os })
-  // Just-in-time compilation exceptions belong only to the Bun and Node.js hosts.
-  const engines = new Set([
-    path.resolve(input.root, artifactExecutableName(input.target.os)),
-    path.resolve(input.root, "browser-runtime-node", artifactBrowserNodeExecutableName(input.target.os)),
-  ])
-  const files = closure.map((file) => ({
-    path: file.path,
-    entitlements: engines.has(path.resolve(file.path)) ? env.OPENCORVUS_MACOS_JIT_ENTITLEMENTS : undefined,
-  }))
+  const files = macOSSignTargetsForWorkArtifact({ root: input.root, os: input.target.os, files: closure })
   await signMacOSBinaries(macOSToolShell(env), files, policy)
 }
 

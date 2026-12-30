@@ -1,15 +1,19 @@
 #!/usr/bin/env bun
 
 import assert from "node:assert/strict"
+import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { setTimeout as sleep } from "node:timers/promises"
+import { promisify } from "node:util"
 import { verifyPackagedTask } from "../packages/script/src/packaged-task"
 import { CredentialRedactor } from "../packages/opencorvus/script/real-provider-audit"
 import { latestAuditSnapshotFiles } from "../packages/opencorvus/script/audit-snapshot"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+
+const execFileAsync = promisify(execFile)
 
 // Run as a separate process: the SDK launches with this process's environment.
 // Only host execution variables cross into the empty, credential-free runtime.
@@ -74,6 +78,7 @@ type PackagedFirstRunResult = Partial<NonNullable<Awaited<ReturnType<typeof veri
   taskID?: string
   taskDirectory?: string
   fileRoutes?: { status: "passed"; file: string; bytes: number }
+  browserRuntimeNode?: { status: "passed"; version: string; sharedArrayBufferBytes: number }
   pluginLoading?: { status: "passed"; physicalProcesses: number }
   preflight?: { status: "passed"; sessionID: string; model: string; actualModel: string; streaming: true }
   credentialCleanup?: "passed" | "failed"
@@ -118,6 +123,31 @@ try {
       OPENCORVUS_NATIVE_AUDIT_MODEL: "gpt-5.6-luna", OPENCORVUS_NATIVE_AUDIT_MAX_REQUESTS: String(maxRequests),
       OPENCORVUS_CONFIG_CONTENT: JSON.stringify({ model, small_model: model, permission_mode: "full_access", plugin: [...pluginProbes, pathToFileURL(auditPlugin).href] }) })
     console.log(`[native-real] evidence=${resultPath}`)
+  }
+  const browserNodeExecutable = path.join(
+    path.dirname(executable),
+    "browser-runtime-node",
+    process.platform === "win32" ? "node.exe" : "node",
+  )
+  const browserNodeOutput = await execFileAsync(
+    browserNodeExecutable,
+    [
+      "-e",
+      "const buf = new SharedArrayBuffer(16); console.log(JSON.stringify({ version: process.version, sharedArrayBufferBytes: buf.byteLength }))",
+    ],
+    { timeout: 30_000, windowsHide: true },
+  )
+  const browserNodeProbe = JSON.parse(browserNodeOutput.stdout.trim()) as {
+    version: string
+    sharedArrayBufferBytes: number
+  }
+  assert.equal(typeof browserNodeProbe.version, "string")
+  assert.ok(browserNodeProbe.version.startsWith("v"), `Unexpected browser runtime Node.js version: ${browserNodeProbe.version}`)
+  assert.equal(browserNodeProbe.sharedArrayBufferBytes, 16, "Browser runtime Node.js must expose SharedArrayBuffer")
+  result.browserRuntimeNode = {
+    status: "passed",
+    version: browserNodeProbe.version,
+    sharedArrayBufferBytes: browserNodeProbe.sharedArrayBufferBytes,
   }
   const { createOpenCorvusServer } = await import("../packages/sdk/js/src/server")
   for (let occurrence = 0; occurrence < 2; occurrence++) {

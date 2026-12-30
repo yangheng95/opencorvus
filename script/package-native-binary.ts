@@ -221,7 +221,8 @@ export function nativeBinarySmokeCommands(
       label: "Browser Runtime Node.js",
       argv: [
         path.join(artifact.bundleDir, "browser-runtime-node", artifactBrowserNodeExecutableName(platform)),
-        "--version",
+        "-e",
+        "if (new SharedArrayBuffer(16).byteLength !== 16) process.exit(1); console.log(process.version)",
       ],
     },
     ...(platform === "win32"
@@ -288,8 +289,8 @@ export async function verifyNativeBinaryArtifact(
 }
 
 export async function finalizeNativeBinaryArtifact(finalization: NativeBinaryFinalization): Promise<void> {
-  await finalization.smoke()
   await finalization.sign()
+  await finalization.smoke()
   await finalization.writeManifest()
   await finalization.writeStamp()
   await finalization.verify()
@@ -394,6 +395,7 @@ export async function verifyNativeBinaryArchive(
   artifact: NativeBinaryArtifact,
   platform: NodeJS.Platform,
   arch: NodeJS.Architecture,
+  expectedVersion: string,
 ): Promise<void> {
   const profileChecker = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -428,6 +430,16 @@ export async function verifyNativeBinaryArchive(
   try {
     const extraction = nativeBinaryArchiveExtractionCommand(artifact.archive, extracted)
     await $`${extraction.argv}`.cwd(extraction.cwd)
+    await verifyNativeBinaryRuntimeSmoke(
+      {
+        ...artifact,
+        bundleDir: extracted,
+        executable: path.join(extracted, artifactExecutableName(nativeBinaryPlatform(platform))),
+      },
+      platform,
+      arch,
+      expectedVersion,
+    )
     await $`${process.execPath} ${profileChecker} --profile office.presentation@1 --package-root ${extracted}`
   } finally {
     await fs.promises.rm(extracted, { recursive: true, force: true })
@@ -470,7 +482,7 @@ export async function packageNativeBinary(
       verify: () => verifyNativeBinaryArtifact(artifact, platform, arch),
     })
     await archiveNativeBinaryArtifact(artifact, platform)
-    await verifyNativeBinaryArchive(artifact, platform, arch)
+    await verifyNativeBinaryArchive(artifact, platform, arch, env.OPENCORVUS_VERSION!)
   }
   return artifacts
 }

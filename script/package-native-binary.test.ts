@@ -5,11 +5,16 @@ import {
   OVERLAY_PAYLOAD_STAMP_FILE,
   writeOverlayPayloadStamp,
 } from "../packages/opencorvus/script/build-overlay-payload-stamp"
+import { macOSSignTargetsForWorkArtifact } from "../packages/opencorvus/script/finalize-work-artifact-package"
 import {
+  MACOS_ENGINE_ENTITLEMENTS,
+  MACOS_ENGINE_ENTITLEMENTS_PATH,
   macOSCodeSignCommand,
   macOSPolicy,
   machOArchitectures,
   machODeploymentTarget,
+  parseMacOSEntitlementsXml,
+  verifyMachOEntitlements,
   verifyMachOSlice,
 } from "./macos-codesign"
 import fs from "node:fs/promises"
@@ -97,7 +102,7 @@ test("native binary build prepares the complete public package dependency chain 
   ])
 })
 
-test("native binary smoke applies the locked OfficeCLI non-resident update policy", () => {
+test("native binary smoke applies the locked OfficeCLI policy and verifies Node.js SharedArrayBuffer", async () => {
   const bundleDir = path.resolve("native-output", "opencorvus-linux-x64")
   const commands = nativeBinarySmokeCommands(
     {
@@ -114,6 +119,18 @@ test("native binary smoke applies the locked OfficeCLI non-resident update polic
     OFFICECLI_NO_AUTO_RESIDENT: "1",
     OFFICECLI_SKIP_UPDATE: "1",
   })
+
+  const browserNode = commands.find((command) => command.label === "Browser Runtime Node.js")!
+  expect(browserNode.argv).toEqual([
+    path.join(bundleDir, "browser-runtime-node", "node"),
+    "-e",
+    "if (new SharedArrayBuffer(16).byteLength !== 16) process.exit(1); console.log(process.version)",
+  ])
+  const observedVersion = await runNativeBinarySmokeCommand({
+    label: browserNode.label,
+    argv: [process.execPath, ...browserNode.argv.slice(1)],
+  })
+  expect(observedVersion).toBe(process.version)
 })
 
 test("native binary smoke executes with locked policy over the inherited environment", async () => {
@@ -285,7 +302,88 @@ test("Mach-O verification requires the chosen leaf authority, secure timestamp a
   )
 })
 
-test("native finalization captures signed bytes in the final manifest before stamping the payload", async () => {
+test("canonical macOS engine entitlements plist declares exact notarization-safe JS/FFI keys and scopes only to Bun and Node.js", async () => {
+  const rawPlist = await fs.readFile(MACOS_ENGINE_ENTITLEMENTS_PATH, "utf8")
+  const parsed = parseMacOSEntitlementsXml(rawPlist)
+  expect([...parsed.entries()]).toEqual([
+    ["com.apple.security.cs.allow-jit", true],
+    ["com.apple.security.cs.allow-unsigned-executable-memory", true],
+    ["com.apple.security.cs.disable-library-validation", true],
+  ])
+  expect(verifyMachOEntitlements(rawPlist, MACOS_ENGINE_ENTITLEMENTS)).toEqual([...MACOS_ENGINE_ENTITLEMENTS])
+
+  const bundleRoot = path.resolve("mac-bundle")
+  const bunHost = path.join(bundleRoot, "opencorvus")
+  const nodeHost = path.join(bundleRoot, "browser-runtime-node", "node")
+  const rg = path.join(bundleRoot, "bin", "rg")
+  const officecli = path.join(bundleRoot, "bin", "officecli")
+  const koffi = path.join(bundleRoot, "node_modules", "@koromix", "koffi-darwin-arm64", "darwin_arm64", "koffi.node")
+  const vips = path.join(bundleRoot, "node_modules", "@img", "sharp-libvips-darwin-arm64", "lib", "libvips-cpp.dylib")
+
+  expect(
+    macOSSignTargetsForWorkArtifact({
+      root: bundleRoot,
+      os: "darwin",
+      files: [bunHost, nodeHost, rg, officecli, koffi, vips].map((file) => ({ path: file })),
+    }),
+  ).toEqual([
+    { path: bunHost, entitlements: MACOS_ENGINE_ENTITLEMENTS_PATH, requiredEntitlements: MACOS_ENGINE_ENTITLEMENTS },
+    { path: nodeHost, entitlements: MACOS_ENGINE_ENTITLEMENTS_PATH, requiredEntitlements: MACOS_ENGINE_ENTITLEMENTS },
+    { path: rg },
+    { path: officecli },
+    { path: koffi },
+    { path: vips },
+  ])
+})
+
+test("Mach-O entitlement verification parses compact codesign XML and reports missing or false engine entitlements", () => {
+  const compactXml =
+    '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.application-identifier</key><string>AB12CDE345.ai.opencorvus</string><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>'
+  expect(
+    verifyMachOSlice({
+      loadCommands,
+      signature,
+      policy: macPolicy,
+      entitlements: compactXml,
+      requiredEntitlements: MACOS_ENGINE_ENTITLEMENTS,
+    }),
+  ).toEqual({
+    target: "13.0",
+    identity: developerID,
+    hardenedRuntime: true,
+    entitlements: [...MACOS_ENGINE_ENTITLEMENTS],
+  })
+
+  expect(() =>
+    verifyMachOSlice({
+      loadCommands,
+      signature,
+      policy: macPolicy,
+      entitlements: "",
+      requiredEntitlements: MACOS_ENGINE_ENTITLEMENTS,
+    }),
+  ).toThrow("Missing macOS entitlements plist")
+
+  expect(() => verifyMachOEntitlements('<plist version="1.0"><dict/></plist>', MACOS_ENGINE_ENTITLEMENTS)).toThrow(
+    "Missing required Mach-O entitlements: com.apple.security.cs.allow-jit, com.apple.security.cs.allow-unsigned-executable-memory, com.apple.security.cs.disable-library-validation",
+  )
+
+  const disabledJit = compactXml.replace(
+    "<key>com.apple.security.cs.allow-jit</key><true/>",
+    "<key>com.apple.security.cs.allow-jit</key><false/>",
+  )
+  expect(() => verifyMachOEntitlements(disabledJit, MACOS_ENGINE_ENTITLEMENTS)).toThrow(
+    "Missing required Mach-O entitlements: com.apple.security.cs.allow-jit",
+  )
+
+  const nestedOnly =
+    '<plist version="1.0"><dict><key>nested</key><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></dict></plist>'
+  expect(() => verifyMachOEntitlements(nestedOnly, ["com.apple.security.cs.allow-jit"])).toThrow(
+    "Missing required Mach-O entitlements: com.apple.security.cs.allow-jit",
+  )
+})
+
+test("native finalization signs before running runtime smoke and records signed bytes in the final manifest and stamp", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-native-finalization-"))
   const payload = path.join(root, "runtime.bin")
   const manifest = path.join(root, "manifest.json")
@@ -293,13 +391,13 @@ test("native finalization captures signed bytes in the final manifest before sta
   try {
     await fs.writeFile(payload, "staged")
     await finalizeNativeBinaryArtifact({
-      smoke: async () => {
-        events.push("smoke")
-        await fs.appendFile(payload, "-initialized")
-      },
       sign: async () => {
         events.push("sign")
         await fs.appendFile(payload, "-signed")
+      },
+      smoke: async () => {
+        events.push("smoke")
+        expect(await fs.readFile(payload, "utf8")).toBe("staged-signed")
       },
       writeManifest: async () => {
         events.push("manifest")
@@ -311,14 +409,14 @@ test("native finalization captures signed bytes in the final manifest before sta
       },
       verify: async () => {
         events.push("verify")
-        expect(await Bun.file(manifest).json()).toEqual({ payload: "staged-initialized-signed" })
+        expect(await Bun.file(manifest).json()).toEqual({ payload: "staged-signed" })
         expect(await Bun.file(path.join(root, OVERLAY_PAYLOAD_STAMP_FILE)).json()).toMatchObject({
           version: 2,
           files: 2,
         })
       },
     })
-    expect(events).toEqual(["smoke", "sign", "manifest", "stamp", "verify"])
+    expect(events).toEqual(["sign", "smoke", "manifest", "stamp", "verify"])
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }

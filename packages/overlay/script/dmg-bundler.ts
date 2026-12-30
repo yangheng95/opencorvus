@@ -91,7 +91,7 @@ async function verifyApplication(shell: $, app: string, configuration: DmgConfig
   const images = await discoverArtifactBinaryPaths(app)
   if (path.basename(executable) !== executable || !images.includes(main))
     throw new Error(`Missing main Mach-O executable in ${app}: ${executable}`)
-  for (const file of images) await verifyMachO(shell, file, policy, file === main)
+  for (const file of images) await verifyMachO(shell, file, policy, { mainExecutable: file === main })
 }
 
 /** One DMG producer; Tauri remains the app and signed updater-archive owner. */

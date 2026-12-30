@@ -37,6 +37,7 @@ import { writeWorkArtifactTargetPackageManifest } from "../src/work-artifact/run
 import { cleanBuildDist } from "./build-clean"
 import { buildWindowsSupervisorHelper } from "./build-process-supervisor"
 import { writeOverlayPayloadStamp } from "./build-overlay-payload-stamp"
+import { finalizeWorkArtifactPackage, signWorkArtifactBinaries } from "./finalize-work-artifact-package"
 import { generateOpencorvusGeneratedBuildArtifacts } from "./generate-build-artifacts"
 import { prepareEmbeddedOverlayUiPlugin } from "./embedded-overlay-ui-plugin"
 import { checkDatabaseMigrations } from "./check/database-migrations"
@@ -390,7 +391,26 @@ for (const item of targets) {
       version: Script.version,
     })
   })
-  if (item.os === process.platform && item.arch === process.arch && !item.abi) {
+  const nativeTarget = item.os === process.platform && item.arch === process.arch && !item.abi
+  if (nativeTarget) {
+    if (buildFlavor === "overlay-server") {
+      await runTimedStage(`${name} package finalization`, async () => {
+        await finalizeWorkArtifactPackage({
+          root: artifactDirectory,
+          target: {
+            os: item.os as "darwin" | "linux" | "win32",
+            arch: item.arch as "arm64" | "x64",
+          },
+        })
+      })
+    } else if (item.os === "darwin") {
+      await runTimedStage(`${name} macOS Hardened Runtime signing`, async () => {
+        await signWorkArtifactBinaries({
+          root: artifactDirectory,
+          target: { os: item.os, arch: item.arch },
+        })
+      })
+    }
     await runTimedStage(`${name} first-run conversation check`, async () => {
       await $`${process.execPath} ${path.join(repoRoot, "script/check-packaged-first-run.ts")} ${path.join(dir, "dist", name, artifactExecutableName(item.os))}`
     })

@@ -322,6 +322,7 @@ export async function packageLinuxBinary(
       },
       "linux",
       "x64",
+      env.OPENCORVUS_VERSION!,
     )
   }
 

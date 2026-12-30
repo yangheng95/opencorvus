@@ -6,8 +6,8 @@ import path from "path"
 import { fileURLToPath } from "url"
 import { copyReleaseFile } from "../../../script/copy-release-file"
 import { runTimedStage } from "../../../script/timed-stage"
-import { writeOverlayPayloadStamp } from "../../opencorvus/script/build-overlay-payload-stamp"
-import { finalizeWorkArtifactPackage } from "../../opencorvus/script/finalize-work-artifact-package"
+import { WORK_ARTIFACT_RUNTIME_LOCK } from "../../opencorvus/script/work-artifact-runtime-lock"
+import { verifyWorkArtifactTargetPackageManifest } from "../../opencorvus/src/work-artifact/runtime/package-manifest"
 import { parseOverlayReleaseBuildArgs } from "./release-build-options"
 import { installerBundler } from "./installer-bundler"
 import { prepareDmgBundler, type DmgConfiguration } from "./dmg-bundler"
@@ -120,14 +120,14 @@ if (options.compile) {
   if (!(await exists(distServer))) {
     throw new Error(`Bundled opencorvus binary not found at ${distServer}`)
   }
-  await finalizeWorkArtifactPackage({
+  await verifyWorkArtifactTargetPackageManifest({
     root: distServerDir,
     target: {
       os: hostPlatform === "windows" ? "win32" : hostPlatform,
       arch: hostArch,
     },
+    lock: WORK_ARTIFACT_RUNTIME_LOCK,
   })
-  await writeOverlayPayloadStamp(distServerDir)
 
   await cleanBuildResidue()
 
