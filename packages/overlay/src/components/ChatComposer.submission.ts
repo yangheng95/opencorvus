@@ -76,6 +76,7 @@ export function createComposerSubmission(
   let pendingSubmitLane: SessionInboxLane | undefined
 
   const [submissionError, setSubmissionError] = createSignal<ComposerSubmissionError>()
+  const [draftClearPending, setDraftClearPending] = createSignal(false)
   createEffect(() => {
     const failure = submissionError()
     if (!failure) return
@@ -268,9 +269,14 @@ export function createComposerSubmission(
     let revision: ComposerDraftRevision | undefined
     const ownsScope = () => owns() && normalizeComposerDraftKey(props.draftKey) === scope.key && boardStore.selectEpoch === scope.epoch
     setSubmissionError(undefined)
+    if (!props.conversationActive) setDraftClearPending(true)
     setActiveSubmission({ generation, key: scope.key, epoch: scope.epoch })
     const clearOwnActiveSubmission = () => {
-      setActiveSubmission((current) => (current?.generation === generation ? undefined : current))
+      setActiveSubmission((current) => {
+        if (current?.generation !== generation) return current
+        setDraftClearPending(false)
+        return undefined
+      })
     }
     const syncOwnActiveSubmission = () => {
       setActiveSubmission((current) =>
@@ -399,6 +405,7 @@ export function createComposerSubmission(
           dispatched = true
           if (!clearedAtDispatch && ownsScope()) {
             clearedAtDispatch = true
+            setDraftClearPending(false)
             writeText("")
             setCaretPosition(0)
             resetMentionInteraction()
@@ -596,7 +603,7 @@ export function createComposerSubmission(
   const primaryAction = createMemo(() =>
     composerPrimaryAction({
       activeWork: busy(),
-      hasDraft: hasDraft(),
+      hasDraft: hasDraft() && !(submitting() && draftClearPending()),
     }),
   )
   const stopMode = createMemo(() => primaryAction() === "stop")

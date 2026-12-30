@@ -39,6 +39,27 @@ describe("resolveTurnProcessFold", () => {
     expect(result.answerGroups[0]?.runs.map((run) => run.messageID)).toEqual(["msg_final"])
   })
 
+  test("folds live turns settled via lifecycle idle status above the final visible answer", () => {
+    const parts = [
+      { id: "prt_1", messageID: "msg_step_1", type: "text", text: "Checking format.ts and running bun test." },
+      { id: "prt_2", messageID: "msg_step_1", type: "tool", tool: "bash", callID: "call_1", state: { status: "completed", input: {}, output: "8 pass" } },
+      boundary("msg_final"),
+      { id: "prt_3", messageID: "msg_final", type: "text", text: "All 8 tests pass." },
+    ] as unknown as CardPart[]
+
+    const result = resolveTurnProcessFold({
+      cardID: "assistant:session:ses_1:message:msg_step_1",
+      status: "idle",
+      collapseWorkDetails: true,
+      parts,
+    })
+
+    expect(result.foldable).toBe(true)
+    expect(result.stepCount).toBe(1)
+    expect(result.toolCallCount).toBe(1)
+    expect(result.answerGroups[0]?.runs.map((run) => run.messageID)).toEqual(["msg_final"])
+  })
+
   test("keeps pure multi-message text replies unfolded in answerGroups", () => {
     const parts = [
       { id: "prt_1", messageID: "msg_a", type: "text", text: "Part one of explanation." },

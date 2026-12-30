@@ -189,7 +189,7 @@ export function resolveTurnProcessFold(input: TurnProcessFoldInput): TurnProcess
   })
 
   if (input.isUser || !input.collapseWorkDetails || groups.length < 2) return unfolded()
-  if (input.status !== "completed" || input.terminalReason === "aborted") return unfolded()
+  if ((input.status !== "completed" && input.status !== "idle") || input.terminalReason === "aborted") return unfolded()
   if ((input.messageFailures?.length ?? 0) > 0) return unfolded()
   if (groups.some(groupHasPendingInteraction)) return unfolded()
 

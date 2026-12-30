@@ -333,8 +333,13 @@ export function formatSessionRewindPreviewMessage(
         files: formatNumber(restorableFiles.length),
       }),
     )
+    const deleteClause = ` (${deleteLabel}: ${formatNumber(deleteCount)})`
     const summaryLine =
-      deleteCount > 0 ? `${summaryBase} (${deleteLabel}: ${formatNumber(deleteCount)})` : summaryBase
+      deleteCount > 0
+        ? /[:：]$/.test(summaryBase)
+          ? summaryBase.replace(/([:：])$/, `${deleteClause}$1`)
+          : `${summaryBase}${deleteClause}`
+        : summaryBase
     const visible = restorableFiles.slice(0, 10)
     const remaining = restorableFiles.length - visible.length
     const lines = [

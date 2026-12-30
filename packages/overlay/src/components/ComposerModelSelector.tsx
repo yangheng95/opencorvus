@@ -6,6 +6,7 @@ import { Tooltip } from "./ui/Tooltip"
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { boardStore, activeTaskID } from "../store/board"
+import { settingsStore } from "../store/settings"
 import { Icon } from "./ui/Icon"
 import type { Disclosure } from "../solid/disclosure"
 import { loadProviderInfo } from "../services/config-load"
@@ -300,6 +301,21 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
     runModelSelectorAction("configure-provider", () => openConfigDialog("providers"))
   }
 
+  const popoverOverflowPadding = createMemo(() => {
+    void disclosure.open()
+    const scale =
+      (typeof document !== "undefined"
+        ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale"))
+        : 0) ||
+      settingsStore.zoom ||
+      1
+    const titlebarBottom =
+      typeof document !== "undefined"
+        ? (document.querySelector<HTMLElement>(".titlebar")?.getBoundingClientRect().bottom ?? 0)
+        : 0
+    return Math.max(Math.ceil(44 * scale), Math.ceil(titlebarBottom + 8 * scale))
+  })
+
   return (
     <Popover.Root
       open={disclosure.open()}
@@ -314,7 +330,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       anchorRef={slotRef}
       placement="top-start"
       gutter={6}
-      overflowPadding={44}
+      overflowPadding={popoverOverflowPadding()}
       slide={false}
       fitViewport
     >

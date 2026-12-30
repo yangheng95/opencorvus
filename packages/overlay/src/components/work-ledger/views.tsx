@@ -58,7 +58,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
       itemTitleParts={(row) =>
         row.kind === "task" || row.kind === "mission"
           ? itemDisplayTitleParts().get(`${row.kind}:${row.id}`)
-          : row.kind === "chat"
+          : row.kind === "chat" && !conversationOrdinals().has(row.id)
             ? formatLocalizedSessionTitleParts(row.title, {
                 experience: row.experience,
                 pendingDefaultTitle: isPendingDefaultConversationTitle(row),

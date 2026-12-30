@@ -92,6 +92,8 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
 
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
     const anchorRect = anchor.getBoundingClientRect()
+    const verticalAnchor = anchor.closest<HTMLElement>(".chat-input-shell, #chatForm, .side-chat-form") ?? anchor
+    const verticalRect = verticalAnchor.getBoundingClientRect()
     const gap = Math.round(8 * scale)
     const margin = Math.round(12 * scale)
     const titlebarBottom = document.querySelector<HTMLElement>(".titlebar")?.getBoundingClientRect().bottom ?? 0
@@ -108,8 +110,8 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     const minUsableListboxHeight = listbox
       ? Math.ceil(stickyHeaderHeight + Math.max(firstOptionHeight, 48 * scale) + 8)
       : 0
-    const spaceAbove = Math.max(0, Math.floor(anchorRect.top - gap - topInset))
-    const spaceBelow = Math.max(0, Math.floor(window.innerHeight - anchorRect.bottom - gap - margin))
+    const spaceAbove = Math.max(0, Math.floor(verticalRect.top - gap - topInset))
+    const spaceBelow = Math.max(0, Math.floor(window.innerHeight - verticalRect.bottom - gap - margin))
     const openBelow = spaceAbove < menuChromeHeight + minUsableListboxHeight && spaceBelow > spaceAbove
 
     menuElement.style.position = "fixed"
@@ -117,11 +119,11 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     menuElement.style.width = `${Math.round(width)}px`
     menuElement.style.zIndex = "var(--ui-z-popover)"
     if (openBelow) {
-      menuElement.style.top = `${Math.round(anchorRect.bottom + gap)}px`
+      menuElement.style.top = `${Math.round(verticalRect.bottom + gap)}px`
       menuElement.style.bottom = "auto"
     } else {
       menuElement.style.top = "auto"
-      menuElement.style.bottom = `${Math.max(margin, Math.round(window.innerHeight - anchorRect.top + gap))}px`
+      menuElement.style.bottom = `${Math.max(margin, Math.round(window.innerHeight - verticalRect.top + gap))}px`
     }
 
     const availableMenuHeight = openBelow ? spaceBelow : spaceAbove

@@ -115,6 +115,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   max-block-size: calc(200px * var(--ui-scale, 1));
   user-select: text;
 }
@@ -442,7 +445,7 @@
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
-  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
+  padding: min(var(--ui-gap-xl), 16px) var(--ui-gap-2xl);
   background:
     linear-gradient(var(--dialog-bg) 30%, transparent) top,
     linear-gradient(transparent, var(--dialog-bg) 70%) bottom,
@@ -527,13 +530,17 @@
   outline-offset: calc(-2px * var(--ui-scale));
 }
 
+.interaction-dialog-form .permission-request pre {
+  max-block-size: min(calc(200px * var(--ui-scale, 1)), 24dvh);
+}
+
 .interaction-dialog-form .interaction-card__actions {
   flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: var(--ui-gap-md);
   margin: 0;
-  padding: var(--ui-gap-xl) var(--ui-gap-3xl);
+  padding: min(var(--ui-gap-lg), 14px) var(--ui-gap-2xl);
   border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 74%, transparent);
   background: var(--dialog-bg);
 }

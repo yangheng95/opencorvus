@@ -251,10 +251,32 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     }
     return tc("tool.read_batch_count", batchCount, { count: batchCount.toLocaleString(localeTag()) })
   }
-  if (n === "applypatch" && safeState.status === "completed") {
+  if (n === "applypatch") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
-    if (identity?.kind === "patch" && identity.path) return shortRelativePath(identity.path, base)
-    return identity?.kind === "patch" ? tc("tool.changed_file_count", identity.count) : toolStatusLabel("completed")
+    if (identity?.kind === "patch") {
+      return identity.path ? shortRelativePath(identity.path, base) : tc("tool.changed_file_count", identity.count)
+    }
+    const patchText = typeof safeInput.patchText === "string" ? safeInput.patchText : ""
+    if (patchText) {
+      const paths = new Set<string>()
+      let pendingPath: string | undefined
+      for (const rawLine of patchText.split(/\r?\n/)) {
+        const fileMatch = /^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+)$/.exec(rawLine.trim())
+        if (fileMatch?.[1]?.trim()) {
+          if (pendingPath) paths.add(pendingPath)
+          pendingPath = fileMatch[1].trim()
+          continue
+        }
+        const moveMatch = /^\*\*\*\s+Move to:\s*(.+)$/.exec(rawLine.trim())
+        if (moveMatch?.[1]?.trim()) {
+          pendingPath = moveMatch[1].trim()
+        }
+      }
+      if (pendingPath) paths.add(pendingPath)
+      if (paths.size === 1) return shortRelativePath([...paths][0]!, base)
+      if (paths.size > 1) return tc("tool.changed_file_count", paths.size)
+    }
+    return statusLabel
   }
   if (n === "workartifactdeliver") return firstNonEmptyString(safeInput.title)
   if (n === "artifactselect") return firstNonEmptyString(safeInput.purpose) || statusLabel
