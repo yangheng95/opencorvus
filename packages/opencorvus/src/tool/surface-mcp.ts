@@ -135,7 +135,7 @@ export function createMcpSurface(
               const hookOutput = await Plugin.trigger("tool.execute.after", {
                 tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs, abortSignal: opts.abortSignal,
               }, {
-                title: "",
+                title: key,
                 metadata: {
                   ...materialized.metadata,
                   truncated: truncated.truncated,

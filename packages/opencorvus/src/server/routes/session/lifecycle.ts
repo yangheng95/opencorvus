@@ -20,7 +20,12 @@ import {
   SessionForkConflict,
   WorktreeNotGitResponse,
 } from "@/server/error"
-import { resolveIdempotentRequestID, requestID as resolveRequestID } from "@/server/error-handler"
+import {
+  requiredRequestIdentityOperationMetadata,
+  requireIdempotentRequestID,
+  resolveIdempotentRequestID,
+  requestID as resolveRequestID,
+} from "@/server/error-handler"
 import { sessionAbortPeer } from "@/server/native-control-peer"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -215,29 +220,7 @@ export function SessionLifecycleRoutes() {
         description:
           "Replay the same project request ID (via `body.requestID`, `Idempotency-Key`, `X-Request-Id`, or `x-opencorvus-request-id`) to recover the committed session and its worktree directory.",
         operationId: "session.provision",
-        parameters: [
-          {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            description: "Optional standard idempotency key for safely retrying session worktree provisioning.",
-            schema: { type: "string", minLength: 1 },
-          },
-          {
-            name: "X-Request-Id",
-            in: "header",
-            required: false,
-            description: "Optional standard request ID header for safely retrying session worktree provisioning.",
-            schema: { type: "string", minLength: 1 },
-          },
-          {
-            name: "x-opencorvus-request-id",
-            in: "header",
-            required: false,
-            description: "Optional OpenCorvus request ID header for safely retrying session worktree provisioning.",
-            schema: { type: "string", minLength: 1 },
-          },
-        ],
+        ...requiredRequestIdentityOperationMetadata,
         responses: {
           200: { description: "Provisioned session", content: { "application/json": { schema: resolver(Session.Info) } } },
           ...errors(400),
@@ -265,13 +248,7 @@ export function SessionLifecycleRoutes() {
       ),
       async (c) => {
         const body = c.req.valid("json")
-        const requestID = resolveIdempotentRequestID(c, body?.requestID)
-        if (!requestID) {
-          return c.json(
-            badRequestBody("requestID is required via body.requestID, Idempotency-Key, X-Request-Id, or x-opencorvus-request-id"),
-            400,
-          )
-        }
+        const requestID = requireIdempotentRequestID(c, body?.requestID)
         if (Project.isGitRepo(Instance.directory)) {
           await Instance.ensureRegistered()
         }

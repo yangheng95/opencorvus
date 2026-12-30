@@ -20,6 +20,7 @@ import {
 } from "./instance-context"
 import { SchedulerTaskOwner } from "../scheduler/task-owner"
 import { lifecycleError } from "./lifecycle-error"
+import { NotFoundError } from "@/storage/db"
 import { sleepAbortable, awaitWithAbort } from "@/util/abort"
 
 import {
@@ -369,6 +370,7 @@ export function createInstanceAdmission(
       directory: string
       replayRunID?: string
       persistRegistration?: boolean
+      requireRegistered?: boolean
       init?: InstanceInit
       signal?: AbortSignal
       fn: () => R
@@ -440,6 +442,14 @@ export function createInstanceAdmission(
         // replacement here would otherwise rebuild the same entry forever.
         const initial = await awaitWithAbort(entry.context, input.signal)
         if (cache.get(key) !== entry) continue
+        if (input.requireRegistered && entry.persisted === false) {
+          if (entry.activeLeases.size === 0 && cache.get(key) === entry) {
+            await disposeInvalidDirectory(key, entry).catch((cause) => {
+              Log.Default.warn("ephemeral project instance disposal failed", { directory, cause })
+            })
+          }
+          throw new NotFoundError({ message: `Project not found: ${directory}` })
+        }
         assertReplayOwner(initial.project.worktree, entry.occurrence?.replayRunID, input.replayRunID)
         assertProjectAdmissionOpen(initial)
         if (input.init) {

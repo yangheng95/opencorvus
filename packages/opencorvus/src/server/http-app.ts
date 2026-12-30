@@ -34,7 +34,11 @@ import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { isAllowedRequestOrigin } from "./cors"
 import { resolveRequestProjectDirectory, selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
-import { projectRouteAllowsRegistration, projectRouteContextKind } from "./project-route-context"
+import {
+  projectRouteAllowsRegistration,
+  projectRouteContextKind,
+  projectRouteRequiresRegisteredProject,
+} from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { withAttachmentAdmissions } from "@/storage/attachment-retention"
 
@@ -258,6 +262,10 @@ function runtimeProjectRouter(routes: Hono) {
       if (projectContext === "persisted") {
         return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
       }
+      const requireRegistered = projectRouteRequiresRegisteredProject(c.req.path, c.req.method)
+      if (requireRegistered) {
+        PersistedProjectContext.requireRegistered(directory)
+      }
       const allowRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
       const normalizedPath = c.req.path.replace(/\/+$/, "") || "/"
       const upperMethod = c.req.method.toUpperCase()
@@ -282,6 +290,7 @@ function runtimeProjectRouter(routes: Hono) {
           directory,
           init: InstanceBootstrap,
           persistRegistration,
+          requireRegistered,
           signal: c.req.raw.signal,
           fn: runRoute,
         }),

@@ -31,6 +31,7 @@ export type InstanceApi = {
     directory: string
     replayRunID?: string
     persistRegistration?: boolean
+    requireRegistered?: boolean
     init?: InstanceInit
     signal?: AbortSignal
     fn: () => R

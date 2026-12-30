@@ -209,19 +209,78 @@ export const RsiPromoteRequestSchema = mutationSchema({
   stagedOperationID: NonBlankOpaqueRefSchema,
   candidateCommit: z.string().regex(/^[a-f0-9]{40}$/),
 })
-const microUsdPerDollar = 1_000_000
+export const RSI_BUDGET_MICRO_PER_USD = 1_000_000
+export const RSI_BUDGET_MIN_USD = 0
+export const RSI_BUDGET_MAX_USD = 100_000
+export const RSI_BUDGET_LIMIT_KEYS: ReadonlySet<string> = new Set([
+  "dailyBudgetUsd",
+  "operationLimitUsd",
+  "planLimitUsd",
+  "gatewayDailyLimitUsd",
+])
+
+export type RsiBudgetValidationResult =
+  | { ok: true; microUsd: number }
+  | { ok: false; reason: "invalid" | "negative" | "above_max" | "precision"; message: string }
+
+/**
+ * Single exact-decimal validator for RSI USD budget limits.
+ * Accepts either a raw JSON numeric literal (before float rounding) or a finite JS number,
+ * returning distinct diagnostics for out-of-range amounts vs sub-microdollar precision.
+ */
+export function validateExactRsiBudgetUsd(value: string | number): RsiBudgetValidationResult {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return { ok: false, reason: "invalid", message: "Budget limits must be a valid finite USD amount" }
+  }
+  const raw = typeof value === "string" ? value.trim() : String(value)
+  if (!raw) {
+    return { ok: false, reason: "invalid", message: "Budget limits must be a valid finite USD amount" }
+  }
+  let amount: Decimal
+  try {
+    const ExactDecimal = Decimal.clone({ precision: Math.max(64, raw.length + 12) })
+    amount = new ExactDecimal(raw)
+  } catch {
+    return { ok: false, reason: "invalid", message: "Budget limits must be a valid finite USD amount" }
+  }
+  if (!amount.isFinite()) {
+    return { ok: false, reason: "invalid", message: "Budget limits must be a valid finite USD amount" }
+  }
+  if (amount.lt(RSI_BUDGET_MIN_USD)) {
+    return {
+      ok: false,
+      reason: "negative",
+      message: `Budget limits must be at least ${RSI_BUDGET_MIN_USD} USD`,
+    }
+  }
+  if (amount.gt(RSI_BUDGET_MAX_USD)) {
+    return {
+      ok: false,
+      reason: "above_max",
+      message: `Budget limits must be at most ${RSI_BUDGET_MAX_USD} USD`,
+    }
+  }
+  const micro = amount.mul(RSI_BUDGET_MICRO_PER_USD)
+  if (!micro.isInteger() || micro.gt(Number.MAX_SAFE_INTEGER)) {
+    return {
+      ok: false,
+      reason: "precision",
+      message: "Budget limits must be whole microdollars",
+    }
+  }
+  return { ok: true, microUsd: micro.toNumber() }
+}
 
 export function exactMicroUsdLimit(usd: number): number | undefined {
-  if (!Number.isFinite(usd) || usd < 0) return
-  const micro = new Decimal(usd).mul(microUsdPerDollar)
-  if (micro.isInteger() && micro.lte(Number.MAX_SAFE_INTEGER)) return micro.toNumber()
+  const result = validateExactRsiBudgetUsd(usd)
+  return result.ok ? result.microUsd : undefined
 }
 
 const limit = z.number()
-  .min(0)
-  .max(100000)
-  .refine((usd) => exactMicroUsdLimit(usd) !== undefined, "Budget limits must be whole microdollars")
-  .meta({ multipleOf: 1 / microUsdPerDollar })
+  .min(RSI_BUDGET_MIN_USD, `Budget limits must be at least ${RSI_BUDGET_MIN_USD} USD`)
+  .max(RSI_BUDGET_MAX_USD, `Budget limits must be at most ${RSI_BUDGET_MAX_USD} USD`)
+  .refine((usd) => validateExactRsiBudgetUsd(usd).ok, "Budget limits must be whole microdollars")
+  .meta({ multipleOf: 1 / RSI_BUDGET_MICRO_PER_USD })
 const POLICY_UPDATE_FIELDS = [
   "allowedModules",
   "minEvidence",

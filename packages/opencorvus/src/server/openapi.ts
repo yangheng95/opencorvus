@@ -13,7 +13,7 @@ import {
   ResetFailedError as WorktreeResetFailedError,
   WorktreeUnmergedError,
 } from "@/worktree/contracts"
-import { projectRouteContextKind } from "./project-route-context"
+import { projectRouteContextKind, projectRouteRequiresRegisteredProject } from "./project-route-context"
 import { STORED_CONFIG_CONFLICT_ERROR_NAMES, StoredConfigConflictResponse } from "./error"
 import { jsonBodyRequired } from "./validator"
 import { OverlayUI } from "./overlay-ui"
@@ -462,7 +462,7 @@ function mergeBadRequestSchemaBranch(
   mergeResponseSchemaBranch("400", operation, spec, branch)
 }
 
-function projectOperationContexts(routePath: string, method: string, operation: OpenAPIOperation) {
+function expandedProjectOperationPaths(routePath: string, operation: OpenAPIOperation) {
   // The runtime classifier sees concrete path segments, e.g. chat, task or
   // mission for a continuous goal. A literal {kind} would miss its identity route.
   let paths = [routePath]
@@ -473,7 +473,17 @@ function projectOperationContexts(routePath: string, method: string, operation: 
     const segment = `{${parameter.name}}`
     paths = paths.flatMap(path => values.map(value => path.replace(segment, encodeURIComponent(String(value)))))
   }
-  return new Set(paths.map(path => projectRouteContextKind(path, method)))
+  return paths
+}
+
+function projectOperationContexts(routePath: string, method: string, operation: OpenAPIOperation) {
+  return new Set(expandedProjectOperationPaths(routePath, operation).map(path => projectRouteContextKind(path, method)))
+}
+
+function projectOperationRequiresRegisteredProject(routePath: string, method: string, operation: OpenAPIOperation) {
+  return expandedProjectOperationPaths(routePath, operation).some(path =>
+    projectRouteRequiresRegisteredProject(path, method),
+  )
 }
 
 function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
@@ -520,7 +530,7 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
         })
         mergeResponseSchemaBranch("503", operation, spec, pluginInitializationUnavailable)
         const contexts = projectOperationContexts(routePath, method, operation)
-        if (contexts.has("persisted")) {
+        if (contexts.has("persisted") || projectOperationRequiresRegisteredProject(routePath, method, operation)) {
           mergeResponseSchemaBranch("404", operation, spec, persistedProjectNotFound)
         }
         if (contexts.has("runtime") || id === "mcp.status" || id === "expertSquad.catalog") {

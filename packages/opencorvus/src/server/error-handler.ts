@@ -80,6 +80,12 @@ export function readExplicitRequestIDHeader(
   return trimmed
 }
 
+export const REQUIRED_REQUEST_IDENTITY_EXTENSION = "x-opencorvus-required-request-identity"
+export const requiredRequestIdentityOperationMetadata = {
+  parameters: requestIdentityParameters,
+  [REQUIRED_REQUEST_IDENTITY_EXTENSION]: true as const,
+}
+
 export function resolveIdempotentRequestID(
   c: { req: { header(name: string): string | undefined } },
   bodyRequestID?: string,
@@ -110,6 +116,18 @@ export function resolveIdempotentRequestID(
     }
   }
   return first.value
+}
+
+export function requireIdempotentRequestID(
+  c: { req: { header(name: string): string | undefined } },
+  bodyRequestID?: string,
+  sourceLabel = "requestID body",
+): string {
+  const resolved = resolveIdempotentRequestID(c, bodyRequestID, sourceLabel)
+  if (resolved) return resolved
+  throw new HTTPException(400, {
+    message: `Missing required request identity: provide ${requestIdentitySources}`,
+  })
 }
 
 export function requestID(c: { req: { header(name: string): string | undefined }; res: Response }) {

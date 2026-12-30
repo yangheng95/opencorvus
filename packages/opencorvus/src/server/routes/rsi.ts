@@ -5,7 +5,6 @@ import { RsiEventFeed } from "@/rsi/event-feed"
 import { Hono, type Context, type MiddlewareHandler, type Next } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { Decimal } from "decimal.js"
 import { visit as visitJson } from "jsonc-parser"
 import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
 import { attachJsonBodyRequiredMetadata, wrapQueryValidatorWithReservedKeys } from "../validator"
@@ -41,6 +40,8 @@ import {
   RsiGenerationItemSchema,
   RsiOverviewResponseSchema,
   RsiPolicyUpdateRequestSchema,
+  RSI_BUDGET_LIMIT_KEYS,
+  validateExactRsiBudgetUsd,
   RsiPromoteRequestSchema,
   RsiRollbackRequestSchema,
   RsiScopeSchema,
@@ -138,17 +139,11 @@ const errors = Object.fromEntries(
   ]),
 )
 const rsiFatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
-const RSI_BUDGET_LIMIT_KEYS = new Set([
-  "dailyBudgetUsd",
-  "operationLimitUsd",
-  "planLimitUsd",
-  "gatewayDailyLimitUsd",
-])
 
-function findInvalidRsiBudgetLiteral(text: string): string | undefined {
+function findInvalidRsiBudgetLiteral(text: string): { key: string; message: string } | undefined {
   let depth = 0
   let currentKey: string | undefined
-  let invalidKey: string | undefined
+  let invalid: { key: string; message: string } | undefined
   visitJson(text, {
     onObjectBegin() {
       depth++
@@ -161,25 +156,16 @@ function findInvalidRsiBudgetLiteral(text: string): string | undefined {
       if (depth === 1) currentKey = property
     },
     onLiteralValue(value, offset, length) {
-      if (invalidKey !== undefined || depth !== 1 || !currentKey || !RSI_BUDGET_LIMIT_KEYS.has(currentKey)) return
+      if (invalid !== undefined || depth !== 1 || !currentKey || !RSI_BUDGET_LIMIT_KEYS.has(currentKey)) return
       if (typeof value !== "number") return
       const raw = text.slice(offset, offset + length).trim()
-      if (raw.startsWith("-")) {
-        invalidKey = currentKey
-        return
-      }
-      try {
-        const ExactDecimal = Decimal.clone({ precision: Math.max(64, raw.length + 12) })
-        const micro = new ExactDecimal(raw).mul(1_000_000)
-        if (!micro.isInteger() || micro.isNegative() || micro.gt(100_000 * 1_000_000)) {
-          invalidKey = currentKey
-        }
-      } catch {
-        invalidKey = currentKey
+      const validation = validateExactRsiBudgetUsd(raw)
+      if (!validation.ok) {
+        invalid = { key: currentKey, message: validation.message }
       }
     },
   })
-  return invalidKey
+  return invalid
 }
 
 function validator<T extends "json" | "query" | "param", S extends z.ZodType>(target: T, schema: S) {
@@ -228,11 +214,11 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
         new RsiDomainError("invalid_request", {}, `Duplicate JSON object key at "${duplicateKey}"`),
       )
     }
-    const invalidBudgetKey = text ? findInvalidRsiBudgetLiteral(text) : undefined
-    if (invalidBudgetKey !== undefined) {
+    const invalidBudget = text ? findInvalidRsiBudgetLiteral(text) : undefined
+    if (invalidBudget !== undefined) {
       return handleRsiDomainError(
         c,
-        new RsiDomainError("invalid_request", {}, `${invalidBudgetKey}: Budget limits must be whole microdollars`),
+        new RsiDomainError("invalid_request", {}, `${invalidBudget.key}: ${invalidBudget.message}`),
       )
     }
     return inner(c, next)

@@ -113,6 +113,7 @@ describe("Round 13 Astra Slices AU & AV backend and SDK contract remediation", (
     await using project = await memoryProject()
     const app = Server.App()
     const dir = encodeURIComponent(project.path)
+    expect((await app.request(`http://localhost/project/current?directory=${dir}`)).status).toBe(200)
 
     for (const key of ["toString", "constructor", "valueOf", "hasOwnProperty"]) {
       const authRes = await app.request(`http://localhost/mcp/auth?directory=${dir}`, {

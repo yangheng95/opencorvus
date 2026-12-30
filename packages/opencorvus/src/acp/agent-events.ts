@@ -18,6 +18,7 @@ import { Filesystem } from "@/util/filesystem"
 import { z } from "zod"
 import type { Event, OpenCorvusClient, PermissionRequest, SessionMessageResponse, ToolPart } from "@opencorvus-ai/sdk"
 import { renderToolFailureCause } from "@/session/tool-failure-cause"
+import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { decodeDataUrlBase64, decodeRawBase64Payload } from "@/session/text-mime"
 import { durablePendingPermissionsForSession } from "@/permission/pending-projection"
@@ -606,16 +607,18 @@ export class AcpEvents {
           }
         }
 
+        const executionStatus = toolExecutionStatus(part.state, part.tool)
+        const acpStatus = executionStatus === "completed" ? "completed" : "failed"
         await this.connection.sessionUpdate({
           sessionId,
           update: {
             sessionUpdate: "tool_call_update",
             toolCallId,
-            status: "completed",
+            status: acpStatus,
             kind,
             locations,
             content,
-            title: part.state.title,
+            title: part.state.title || part.tool,
             rawInput: part.state.input,
             rawOutput: {
               output: part.state.output,

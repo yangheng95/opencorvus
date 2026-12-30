@@ -192,6 +192,23 @@ const PROJECT_REGISTRATION_ROUTE_PATTERNS = [
   /^POST \/gateway\/channel\/[^/]+\/message$/,
 ]
 
+/**
+ * Stateful runtime-control routes that mutate live in-memory project state
+ * (such as MCP connections or OAuth flows) without registering a new project.
+ * Running them on an ephemeral unregistered instance would succeed and then
+ * immediately dispose the instance when the request lease closes. Require an
+ * already-registered project up front so callers receive 404 NotFoundError
+ * without reviving removed projects.
+ */
+const PROJECT_REGISTERED_RUNTIME_ROUTE_KEYS = new Set([
+  "POST /mcp/connect",
+  "POST /mcp/disconnect",
+  "POST /mcp/auth",
+  "POST /mcp/auth/callback",
+  "POST /mcp/auth/authenticate",
+  "DELETE /mcp/auth",
+])
+
 /** Selects the least-capable Project authority required by the exact route. */
 export type ProjectRouteContextKind = "persisted" | "identity" | "runtime"
 
@@ -212,6 +229,20 @@ export function projectRouteContextKind(routePath: string, method?: string): Pro
 }
 
 /**
+ * True when the route requires an already-registered project in the Project
+ * registry (either persisted-only routes or stateful runtime-control routes
+ * that retain in-memory project resources beyond the request).
+ */
+export function projectRouteRequiresRegisteredProject(routePath: string, method?: string): boolean {
+  const routeMethod = String(method || "GET").toUpperCase()
+  const routeKey = `${routeMethod} ${normalizedServerRoutePath(routePath)}`
+  if (PROJECT_PERSISTED_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))) {
+    return true
+  }
+  return PROJECT_REGISTERED_RUNTIME_ROUTE_KEYS.has(routeKey)
+}
+
+/**
  * True only when the exact route is an explicit project open/init/create entry
  * point allowed to register a previously unregistered directory.
  */
@@ -219,6 +250,9 @@ export function projectRouteAllowsRegistration(routePath: string, method?: strin
   const routeMethod = String(method || "GET").toUpperCase()
   const routeKey = `${routeMethod} ${normalizedServerRoutePath(routePath)}`
   if (PROJECT_PERSISTED_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))) {
+    return false
+  }
+  if (PROJECT_REGISTERED_RUNTIME_ROUTE_KEYS.has(routeKey)) {
     return false
   }
   return (

@@ -1,5 +1,4 @@
 import { Hono } from "hono"
-import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { validator } from "@/server/validator"
@@ -18,7 +17,11 @@ import {
   resolveGoalOwner,
 } from "@/continuous-goal/store"
 import { errors, namedErrorResponse } from "@/server/error"
-import { resolveIdempotentRequestID } from "@/server/error-handler"
+import {
+  requestIdentitySources,
+  requiredRequestIdentityOperationMetadata,
+  requireIdempotentRequestID,
+} from "@/server/error-handler"
 import { HttpEmptyQuery } from "@/server/query-schema"
 
 const ContinuousGoalCreateHttp = ContinuousGoalCreate.extend({
@@ -28,14 +31,6 @@ const ContinuousGoalCreateHttp = ContinuousGoalCreate.extend({
 const ContinuousGoalUpdateHttp = ContinuousGoalUpdate.extend({
   requestID: ContinuousGoalUpdate.shape.requestID.optional(),
 })
-
-function requireContinuousGoalRequestID(c: Parameters<typeof resolveIdempotentRequestID>[0], bodyRequestID?: string): string {
-  const resolved = resolveIdempotentRequestID(c, bodyRequestID)
-  if (resolved) return resolved
-  throw new HTTPException(400, {
-    message: "requestID is required in the JSON body or via Idempotency-Key / X-Request-Id header",
-  })
-}
 
 const OwnerParams = z.object({
   kind: z.enum(["chat", "task", "mission"]).describe("Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session."),
@@ -90,7 +85,8 @@ export function ContinuousGoalRoutes() {
         description:
           "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. " +
           "The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. " +
-          "Token usage includes descendants. " + continuation + " Only one unresolved goal is allowed per execution scope. Reuse requestID (in JSON body or Idempotency-Key / X-Request-Id header) for idempotent retries.",
+          "Token usage includes descendants. " + continuation + ` Only one unresolved goal is allowed per execution scope. Reuse ${requestIdentitySources} for idempotent retries.`,
+        ...requiredRequestIdentityOperationMetadata,
         responses: {
           200: response,
           409: namedErrorResponse("Goal owner or request conflict.", "ContinuousGoalError"),
@@ -103,7 +99,7 @@ export function ContinuousGoalRoutes() {
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
         const input = c.req.valid("json")
-        const requestID = requireContinuousGoalRequestID(c, input.requestID)
+        const requestID = requireIdempotentRequestID(c, input.requestID)
         return c.json(createContinuousGoal({ kind, id }, { ...input, requestID }, "user"))
       },
     )
@@ -113,7 +109,8 @@ export function ContinuousGoalRoutes() {
         summary: "Update continuous goal",
         operationId: "continuousGoal.update",
         description:
-          "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in JSON body or via Idempotency-Key / X-Request-Id header. " + continuation,
+          `Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply ${requestIdentitySources}. ` + continuation,
+        ...requiredRequestIdentityOperationMetadata,
         responses: {
           200: response,
           409: namedErrorResponse("Goal owner, state or revision conflict.", "ContinuousGoalError"),
@@ -126,7 +123,7 @@ export function ContinuousGoalRoutes() {
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
         const input = c.req.valid("json")
-        const requestID = requireContinuousGoalRequestID(c, input.requestID)
+        const requestID = requireIdempotentRequestID(c, input.requestID)
         return c.json(updateContinuousGoal({ kind, id }, { ...input, requestID }, "user"))
       },
     )

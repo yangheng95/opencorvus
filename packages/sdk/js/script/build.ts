@@ -94,9 +94,11 @@ async function waitForGeneratedClient(root: string) {
 
 type OpenApiOperation = {
   operationId?: string
+  "x-opencorvus-required-request-identity"?: boolean
+  parameters?: Array<{ name?: string; in?: string }>
   requestBody?: {
     required?: boolean
-    content?: Record<string, { schema?: { required?: unknown } }>
+    content?: Record<string, { schema?: { required?: unknown; properties?: Record<string, unknown> } }>
   }
 }
 
@@ -180,6 +182,86 @@ async function requireFlatSdkBodyFieldsFromOpenApi(input: { openapiPath: string;
           source = `${source.slice(0, start)}${block}${source.slice(end)}`
         }
         break
+      }
+    }
+  }
+
+  await writeFileWithRetry(sdkPath, source)
+}
+
+function sdkBindingKeyForIdentityCarrier(block: string, location: "body" | "headers", name: string): string | undefined {
+  const bindingPattern = /\{\s*in:\s*"(body|headers)",\s*key:\s*"([^"]+)"(?:,\s*map:\s*"([^"]+)")?\s*,?\s*\}/gs
+  let match: RegExpExecArray | null
+  while ((match = bindingPattern.exec(block))) {
+    if (match[1] !== location) continue
+    const key = match[2]
+    const mapped = match[3]
+    if (key === name || mapped === name) return key
+  }
+  return undefined
+}
+
+export async function requireFlatSdkRequestIdentityFromOpenApi(input: { openapiPath: string; sdkPath: string }) {
+  const spec = (await Bun.file(input.openapiPath).json()) as OpenApiSpec
+  const sdkPath = input.sdkPath
+  let source = await Bun.file(sdkPath).text()
+
+  for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
+    for (const [httpMethod, operation] of Object.entries(pathItem)) {
+      const operationID = operation.operationId
+      if (!operationID || operation["x-opencorvus-required-request-identity"] !== true) continue
+
+      const methodName = methodNameFromOperationID(operationID)
+      const methodPattern = new RegExp(`\\n  public ${escapeRegex(methodName)}<`, "g")
+      let match: RegExpExecArray | null
+      let applied = false
+      while ((match = methodPattern.exec(source))) {
+        const start = match.index
+        const rest = source.slice(start + 1)
+        const nextMethod = rest.search(/\n  public \w+</)
+        const nextClass = rest.search(/\n}\n\nexport class /)
+        const endCandidates = [nextMethod, nextClass].filter((value) => value > 0)
+        const end = endCandidates.length ? start + 1 + Math.min(...endCandidates) : source.length
+        let block = source.slice(start, end)
+        if (!block.includes(`url: "${routePath}"`) || !block.includes(`.${httpMethod.toLowerCase()}<`)) continue
+
+        const carrierKeys: string[] = []
+        const bodyProps = operation.requestBody?.content?.["application/json"]?.schema?.properties
+        if (bodyProps && "requestID" in bodyProps) {
+          const bodyKey = sdkBindingKeyForIdentityCarrier(block, "body", "requestID")
+          if (bodyKey) carrierKeys.push(bodyKey)
+        }
+        for (const parameter of operation.parameters ?? []) {
+          if (parameter.in !== "header" || !parameter.name) continue
+          if (
+            parameter.name !== "Idempotency-Key" &&
+            parameter.name !== "X-Request-Id" &&
+            parameter.name !== "x-opencorvus-request-id"
+          )
+            continue
+          const headerKey = sdkBindingKeyForIdentityCarrier(block, "headers", parameter.name)
+          if (headerKey && !carrierKeys.includes(headerKey)) carrierKeys.push(headerKey)
+        }
+        if (carrierKeys.length === 0) {
+          throw new Error(`No SDK identity carriers found for ${operationID} (${httpMethod.toUpperCase()} ${routePath})`)
+        }
+        const union = carrierKeys
+          .map((key) => `{ ${/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key)}: string }`)
+          .join(" | ")
+        const updated = block.replace(
+          /(\n\s*parameters)\??:\s*(\{[\s\S]*?\n\s*\})(,\n\s*options\?:)/,
+          (_whole, paramHead: string, paramObject: string, tail: string) =>
+            `${paramHead}: (${paramObject}) & (${union})${tail}`,
+        )
+        if (updated === block) {
+          throw new Error(`Failed to tighten required request identity parameters for ${operationID}`)
+        }
+        source = `${source.slice(0, start)}${updated}${source.slice(end)}`
+        applied = true
+        break
+      }
+      if (!applied) {
+        throw new Error(`Could not locate SDK method ${methodName} for ${operationID} (${routePath})`)
       }
     }
   }
@@ -830,6 +912,10 @@ if (import.meta.main) {
           }
         }
         await requireFlatSdkBodyFieldsFromOpenApi({
+          openapiPath: transactionOpenapi,
+          sdkPath: path.join(transactionGen, "sdk.gen.ts"),
+        })
+        await requireFlatSdkRequestIdentityFromOpenApi({
           openapiPath: transactionOpenapi,
           sdkPath: path.join(transactionGen, "sdk.gen.ts"),
         })
