@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [GitHub Issues #64 与 #63 解决记录与方案](records/2026-12/2026-12-30-github-issues-63-64-resolution.md)
 - [OpenCorvus 0.3.18 正式版发布](records/2026-12/2026-12-30-release-0.3.18.md)
 - [Mission 子任务 500 修复、隐藏 Delegated Message / Control Context 与任务完成态状态栏收敛方案](records/2026-12/2026-12-30-mission-subtask-500-and-transcript-chrome-cleanup.md)
 - [创建新 Chat 多秒卡顿根因分析与全链路延迟优化方案](records/2026-12/2026-12-30-new-chat-creation-latency-optimization.md)

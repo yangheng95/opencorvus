@@ -169,6 +169,46 @@ search. Check both tool results for useful content; a connected status alone
 does not verify search and page fetching. Keep this server unconfigured when
 you do not want to use it, or set its `enabled` field to `false`.
 
+### You.com Search (optional, no API key)
+
+[You.com MCP Server](https://github.com/youdotcom-oss/mcp) provides a hosted
+keyless endpoint with `you-search` for web search, `you-extract` for extracting
+public webpage content as Markdown, and `you-discover` for agent resource
+discovery. To opt in, merge this entry into the `mcp` object in your project's
+`.opencorvus/opencorvus.jsonc`, keeping your other entries:
+
+```jsonc
+{
+  "mcp": {
+    "youcom": {
+      "type": "remote",
+      "transport": "streamable-http",
+      "url": "https://api.you.com/mcp/free",
+      "oauth": false,
+      "enabled": true,
+    },
+  },
+}
+```
+
+This endpoint supports anonymous access without a You.com account or API key.
+`oauth: false` disables OAuth discovery for this connection. The free tier is
+constrained compared to authenticated access—PDF extraction, additional tools,
+and higher rate limits require connecting to `https://api.you.com/mcp` with
+OAuth or an API key; see the
+[You.com MCP Server documentation](https://github.com/youdotcom-oss/mcp) for
+current limits and authentication options. If the service reports a free-tier
+rate limit, wait before retrying rather than repeatedly reconnecting. Adding
+this server does not replace the built-in search tools or other configured
+servers.
+
+From that project, run `opencorvus mcp list` and check that `youcom` is connected.
+In a new conversation, ask the agent to search for a public topic with the
+You.com `you-search` tool, then use `you-extract` to read a URL returned by
+that search. Check both tool results for useful content; a connected status
+alone does not verify search and page extraction. Keep this server unconfigured
+when you do not want to use it, or set its `enabled` field to `false`.
+
 ## Connection status
 
 | Status                      | Meaning                                     |

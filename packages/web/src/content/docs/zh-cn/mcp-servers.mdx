@@ -196,6 +196,28 @@ opencorvus mcp logout <server-name>
 搜索结果中的一个 URL。检查两个工具是否都返回有用内容；仅显示已连接不能证明搜索与
 网页抓取均可用。不需要此服务时不添加该配置，或将其 `enabled` 设为 `false`。
 
+### You.com Search（可选，无需 API 密钥）
+
+[You.com MCP Server](https://github.com/youdotcom-oss/mcp) 提供无需密钥的托管端点，暴露用于网页搜索的 `you-search`、提取公开网页为 Markdown 的 `you-extract` 以及用于检索代理资源的 `you-discover`。需要时，将下面的条目合并到项目 `.opencorvus/opencorvus.jsonc` 的 `mcp` 对象中，保留其他已有条目：
+
+```jsonc
+{
+  "mcp": {
+    "youcom": {
+      "type": "remote",
+      "transport": "streamable-http",
+      "url": "https://api.you.com/mcp/free",
+      "oauth": false,
+      "enabled": true,
+    },
+  },
+}
+```
+
+该端点支持匿名访问，无需 You.com 账户或 API 密钥。`oauth: false` 关闭此连接的 OAuth 探测。免费无密钥档相比认证访问有更严格的能力与限流约束——PDF（Portable Document Format，便携式文档格式）提取、扩展工具和更高额度需要改用 `https://api.you.com/mcp` 并通过 OAuth 或 API 密钥认证；具体限制与认证选项以 [You.com MCP Server 文档](https://github.com/youdotcom-oss/mcp) 为准。若服务提示免费档限流，请等待后再试，避免反复重连。添加此服务不会替换内置搜索工具或其他已配置的服务器。
+
+在该项目目录运行 `opencorvus mcp list`，确认 `youcom` 已连接。然后在新会话中，要求 agent 使用 You.com 的 `you-search` 搜索一个公开主题，再用 `you-extract` 读取搜索结果中的一个 URL。检查两个工具是否都返回有用内容；仅显示已连接不能证明搜索与网页提取均可用。不需要此服务时不添加该配置，或将其 `enabled` 设为 `false`。
+
 ## 6. 连接状态
 
 | 状态                        | 含义                                    |
