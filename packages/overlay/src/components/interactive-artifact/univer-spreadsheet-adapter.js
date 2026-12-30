@@ -9,7 +9,7 @@ import {
   ThemeService,
   mergeLocales,
 } from "@univerjs/core"
-import { UniverSheetsCorePreset } from "@univerjs/preset-sheets-core"
+import { IContextMenuService, UniverSheetsCorePreset } from "@univerjs/preset-sheets-core"
 import enUS from "@univerjs/preset-sheets-core/locales/en-US"
 import zhCN from "@univerjs/preset-sheets-core/locales/zh-CN"
 import "@univerjs/preset-sheets-core/lib/index.css"
@@ -112,6 +112,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   let initializing = true
   let userActivated = false
   let univer
+  let contextMenuService
   const initialFocus = doc.activeElement
   let lastOutsideFocus =
     initialFocus instanceof HTMLElement &&
@@ -441,8 +442,30 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     if (!isExternalElement(next) || isUniverPortalElement(next)) return
     deactivate()
   }
+  const dismissTransientMenus = () => {
+    try {
+      if (contextMenuService?.visible) contextMenuService.hideContextMenu()
+    } catch {
+      // Best-effort context menu cleanup during teardown or Escape.
+    }
+  }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
+    if (contextMenuService?.visible) {
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      dismissTransientMenus()
+      portalFocusActive = false
+      userActivated = true
+      activeSpreadsheetHosts.add(host)
+      const restoreTarget =
+        lastHostTrigger instanceof HTMLElement && lastHostTrigger.isConnected && host.contains(lastHostTrigger)
+          ? lastHostTrigger
+          : host
+      if (restoreTarget.isConnected) restoreTarget.focus({ preventScroll: true })
+      return
+    }
     const active = doc.activeElement
     const hasPortalOrDismissedFocus =
       portalFocusActive ||
@@ -646,6 +669,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     doc.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
     doc.removeEventListener("keydown", handleEscape, true)
+    dismissTransientMenus()
     univer?.dispose()
   }
   let lifecycleSub
@@ -707,6 +731,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     const themeService = univer.__getInjector().get(ThemeService)
     const undoRedoService = univer.__getInjector().get(IUndoRedoService)
     const lifecycleService = univer.__getInjector().get(LifecycleService)
+    try {
+      contextMenuService = univer.__getInjector().get(IContextMenuService)
+    } catch {
+      contextMenuService = undefined
+    }
     const waitForRenderedStage = () => {
       if (retired || lifecycleService.stage >= LifecycleStages.Rendered) {
         return Promise.resolve()
@@ -764,6 +793,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         }
       },
       dispose,
+      dismissTransientMenus,
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
       flushEditing: () => {

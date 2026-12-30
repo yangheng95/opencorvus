@@ -119,6 +119,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     portalInertObserver?.disconnect()
     portalInertObserver = undefined
     if (!frameElement || !frameElement.matches(":popover-open")) {
+      runtime()?.dismissTransientMenus()
       preOpenInteractivePortals = new WeakSet<HTMLElement>()
       return
     }

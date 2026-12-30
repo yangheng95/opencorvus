@@ -2,8 +2,10 @@ import { For, Show } from "solid-js"
 import { ApiError } from "../services/api"
 import type { ContinuousGoal } from "../services/continuous-goal"
 import { localeTag, t } from "../utils/i18n"
-import { formatCompactTokens } from "../utils/floating-status-telemetry"
-import type { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
+import {
+  formatGoalHudBudgetProgress,
+  type summarizeContinuousGoalHud,
+} from "../utils/continuous-goal-presentation"
 import type { BadgeTone } from "./ui/Badge"
 import { Disclosure } from "./ui/Disclosure"
 export type { GoalCreationDraft } from "./goal-editor-draft"
@@ -76,11 +78,5 @@ export function GoalIntroduction(props: { readOnly?: boolean }) {
 export const goalNumber = (value: number) => new Intl.NumberFormat(localeTag()).format(value)
 
 export function goalHudBudgetText(progress: ReturnType<typeof summarizeContinuousGoalHud>["budgetProgress"]) {
-  if (!progress) return null
-  return progress.kind === "turns"
-    ? t("floating_hud.goal_turns_progress", { used: goalNumber(progress.used), limit: goalNumber(progress.limit) })
-    : t("floating_hud.goal_tokens_progress", {
-        used: formatCompactTokens(progress.used, localeTag()),
-        limit: formatCompactTokens(progress.limit, localeTag()),
-      })
+  return formatGoalHudBudgetProgress(progress)
 }

@@ -1,5 +1,6 @@
 import type { ContinuousGoal } from "../services/continuous-goal"
-import { t } from "./i18n"
+import { localeTag, t, tc } from "./i18n"
+import { formatCompactTokens } from "./floating-status-telemetry"
 
 const systemReasons = new Set([
   "owner_unavailable",
@@ -109,6 +110,22 @@ export function summarizeContinuousGoalHud(
     objectivePreview: compactGoalObjectivePreview(goal.objective),
     budgetProgress,
   }
+}
+
+export function formatGoalHudBudgetProgress(
+  progress: ContinuousGoalBudgetProgress | null | undefined,
+): string | null {
+  if (!progress) return null
+  const locale = localeTag()
+  return progress.kind === "turns"
+    ? tc("floating_hud.goal_turns_progress", progress.limit, {
+        used: new Intl.NumberFormat(locale).format(progress.used),
+        limit: new Intl.NumberFormat(locale).format(progress.limit),
+      })
+    : tc("floating_hud.goal_tokens_progress", progress.limit, {
+        used: formatCompactTokens(progress.used, locale),
+        limit: formatCompactTokens(progress.limit, locale),
+      })
 }
 
 const PROVIDER_REQUEST_REJECTED_PREFIX = "provider_request_rejected:"

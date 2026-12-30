@@ -4880,8 +4880,14 @@
   "floating_hud.goal_aria_active": "持续目标（{{status}}）：{{objective}}",
   "floating_hud.goal_error": "目标读取异常",
   "floating_hud.goal_back": "返回",
-  "floating_hud.goal_turns_progress": "{{used}}/{{limit}} 轮",
-  "floating_hud.goal_tokens_progress": "{{used}}/{{limit}} 词元",
+  "floating_hud.goal_turns_progress": {
+    "one": "{{used}}/{{limit}} 轮",
+    "other": "{{used}}/{{limit}} 轮"
+  },
+  "floating_hud.goal_tokens_progress": {
+    "one": "{{used}}/{{limit}} 词元",
+    "other": "{{used}}/{{limit}} 词元"
+  },
   "floating_hud.turns_count": {
     "one": "{{count}} 轮",
     "other": "{{count}} 轮"

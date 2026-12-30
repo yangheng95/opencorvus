@@ -159,7 +159,7 @@ function swallowBackdropClickSequence(doc: Document): void {
 
 /** Selector covering mounted dialog and expanded modal menu/select overlays. */
 const BLOCKING_MODAL_LAYER_SELECTOR =
-  '.dialog, [role="alertdialog"], .oc-menu[role="menu"][data-expanded], .oc-select-content[data-expanded]'
+  '.dialog, [role="alertdialog"], .oc-menu[role="menu"][data-expanded], .oc-select-content[data-expanded], section.univer-popup:is(.univer-popup-enter, .univer-popup-enter-active, .univer-popup-enter-done), [data-u-context-menu-submenu], [data-u-comp="rect-popup"]:not(.univer-hidden), [data-radix-popper-content-wrapper]:has([role="menu"], [role="listbox"])'
 
 const ARTIFACT_WORKSPACE_LAYER_SELECTOR = "[data-artifact-workspace]:popover-open"
 

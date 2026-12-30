@@ -49,12 +49,15 @@
 }
 
 .git-commit-review {
+  flex: 1 0 auto;
   gap: var(--ui-gap-xs);
+  overflow: visible;
 }
 
 .git-commit-review > .file-changes-view {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: calc(240px * var(--ui-scale));
+  overflow: visible;
 }
 
 .file-changes-view__heading {

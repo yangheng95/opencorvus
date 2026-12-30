@@ -7,6 +7,7 @@ import { Tab, TabList, TabPanel, Tabs } from "./ui/Tabs"
 import {
   closeConfigDialog,
   consumePendingConfigReturnFocus,
+  consumeSuppressConfigReturnFocus,
   setConfigSidebarWidth,
   switchConfigTab,
 } from "../services/config-dialog-control"
@@ -294,8 +295,10 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
           })
           return
         }
+        const suppressReturnFocus = consumeSuppressConfigReturnFocus()
         if (
           previous &&
+          !suppressReturnFocus &&
           (document.activeElement === document.body || page?.contains(document.activeElement))
         ) {
           if (isFocusableReturnTarget(returnFocus)) {

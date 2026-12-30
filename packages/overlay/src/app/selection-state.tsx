@@ -49,7 +49,7 @@ import { setTurnForkEnabled } from "../services/session-fork"
 import { dialogStore } from "../store/dialog"
 import { archiveRowKey } from "../services/archive-row-key"
 import type { WorkspaceSettingsDismissal } from "./navigation"
-import { closeConfigDialog } from "../services/config-dialog-control"
+import { closeConfigDialog, closeConfigDialogWithoutReturnFocus } from "../services/config-dialog-control"
 import { closeArtifactWorkspace } from "../utils/top-layer"
 import { runUserNavigation, runMainAsync } from "./diagnostics"
 import { selectWorkLedgerTask, openWorkLedgerMission, openWorkLedgerChat } from "./work-ledger-actions"
@@ -362,15 +362,23 @@ export function createSelectionState() {
     directory: string
     epoch: number
     authority: ApiAuthority
-    owner: Element
+    trigger: Element
   }
   const [archiveFocus, setArchiveFocus] = createSignal<ArchiveFocusIntent>()
+  const isTransientArchiveFocusOwner = (active: Element | null, trigger: Element): boolean =>
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    active === trigger ||
+    !active.isConnected ||
+    active.id === "chatScroll" ||
+    active.id === "archivedWorkNotice"
   const ownsArchiveFocus = (intent: ArchiveFocusIntent) =>
     ownsWorkspaceSelection(intent.epoch) &&
     isApiAuthorityCurrent(intent.authority) &&
     appStore.connected &&
     !dialogStore.config.open &&
-    document.activeElement === intent.owner
+    isTransientArchiveFocusOwner(document.activeElement, intent.trigger)
 
   createEffect(() => {
     const intent = archiveFocus()
@@ -388,48 +396,96 @@ export function createSelectionState() {
       clear()
       return
     }
-    const current = selectedItem()
-    if (current && archiveRowKey(current) === intent.key && primaryWorkspaceSurface() === "conversation") {
-      queueMicrotask(() => {
-        if (archiveFocus() !== intent) return
-        clear()
-        if (!ownsArchiveFocus(intent) || current.archived === undefined || selectedItem() !== current) return
-        const notice = document.getElementById("archivedWorkNotice")
-        if (notice?.getClientRects().length && !notice.closest('[inert], [hidden], [aria-hidden="true"]')) {
-          notice.focus({ preventScroll: true })
-        }
-      })
-      return
-    }
     const onFocus = (event: FocusEvent) => {
-      if (event.target !== intent.owner) clear()
+      const target = event.target instanceof Element ? event.target : null
+      if (!isTransientArchiveFocusOwner(target, intent.trigger)) clear()
     }
     document.addEventListener("focusin", onFocus, true)
     onCleanup(() => document.removeEventListener("focusin", onFocus, true))
+
+    const current = selectedItem()
+    if (
+      current &&
+      archiveRowKey(current) === intent.key &&
+      current.archived !== undefined &&
+      primaryWorkspaceSurface() === "conversation"
+    ) {
+      let stopped = false
+      let frame: number | undefined
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let observer: MutationObserver | undefined
+      const stop = () => {
+        if (stopped) return
+        stopped = true
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        frame = undefined
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
+        observer?.disconnect()
+        observer = undefined
+      }
+      const attempt = (): boolean => {
+        if (stopped || archiveFocus() !== intent) {
+          stop()
+          return true
+        }
+        if (!ownsArchiveFocus(intent) || selectedItem() !== current || current.archived === undefined) {
+          stop()
+          clear()
+          return true
+        }
+        const notice = document.getElementById("archivedWorkNotice")
+        if (notice?.getClientRects().length && !notice.closest('[inert], [hidden], [aria-hidden="true"]')) {
+          notice.focus({ preventScroll: true })
+          stop()
+          clear()
+          return true
+        }
+        return false
+      }
+      const schedule = () => {
+        if (stopped || frame !== undefined) return
+        frame = requestAnimationFrame(() => {
+          frame = undefined
+          attempt()
+        })
+      }
+      queueMicrotask(() => {
+        if (attempt()) return
+        schedule()
+        const root = document.getElementById("chatMessagePane") ?? document.body
+        observer = new MutationObserver(() => {
+          if (!attempt()) schedule()
+        })
+        observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "inert"] })
+        timer = setTimeout(() => {
+          attempt()
+          stop()
+          clear()
+        }, 1500)
+      })
+      onCleanup(stop)
+      return
+    }
   })
 
   const openArchivedItem = (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => {
     setArchiveFocus(undefined)
     let intent: ArchiveFocusIntent | undefined
     const dismissSettings: WorkspaceSettingsDismissal = (epoch) => {
-      const handoff = dialogStore.config.open && document.activeElement === trigger
+      const handoff = dialogStore.config.open
       const authority = captureApiAuthority()
-      const closing = closeConfigDialog()
-      if (handoff) {
-        queueMicrotask(() => {
-          const owner = document.activeElement
-          if (!owner || !ownsWorkspaceSelection(epoch) || !isApiAuthorityCurrent(authority) || dialogStore.config.open)
-            return
-          intent = {
-            key: archiveRowKey(row),
-            selectionID: row.kind === "task" ? row.id : row.sessionID,
-            directory: projectDirectoryKey(row.directory),
-            epoch,
-            authority,
-            owner,
-          }
-          setArchiveFocus(intent)
-        })
+      const closing = handoff ? closeConfigDialogWithoutReturnFocus() : closeConfigDialog()
+      if (handoff && ownsWorkspaceSelection(epoch) && isApiAuthorityCurrent(authority)) {
+        intent = {
+          key: archiveRowKey(row),
+          selectionID: row.kind === "task" ? row.id : row.sessionID,
+          directory: projectDirectoryKey(row.directory),
+          epoch,
+          authority,
+          trigger,
+        }
+        setArchiveFocus(intent)
       }
       return closing
     }

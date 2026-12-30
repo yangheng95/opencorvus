@@ -4880,8 +4880,14 @@
   "floating_hud.goal_aria_active": "Continuous goal ({{status}}): {{objective}}",
   "floating_hud.goal_error": "Goal error",
   "floating_hud.goal_back": "Back",
-  "floating_hud.goal_turns_progress": "{{used}}/{{limit}} turns",
-  "floating_hud.goal_tokens_progress": "{{used}}/{{limit}} tokens",
+  "floating_hud.goal_turns_progress": {
+    "one": "{{used}}/{{limit}} turn",
+    "other": "{{used}}/{{limit}} turns"
+  },
+  "floating_hud.goal_tokens_progress": {
+    "one": "{{used}}/{{limit}} token",
+    "other": "{{used}}/{{limit}} tokens"
+  },
   "floating_hud.turns_count": {
     "one": "{{count}} turn",
     "other": "{{count}} turns"

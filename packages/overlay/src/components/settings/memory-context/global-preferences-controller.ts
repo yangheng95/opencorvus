@@ -254,23 +254,49 @@ export function createGlobalPreferencesController(props: {
     })
   }
 
+  let discardConfirmOpen = false
+
   function collapseEditGlobal() {
-    if (disposed || savingGlobalEdit()) return
+    if (disposed || savingGlobalEdit() || discardConfirmOpen) return
     if (globalEditDirty()) {
-      void showAppDialog({
-        kind: "confirm",
-        title: t("mission_board.unsaved.title"),
-        message: t("mission_board.unsaved.message"),
-        okLabel: t("mission_board.unsaved.discard"),
-        cancelLabel: t("mission_board.unsaved.keep"),
-      }).then((confirmed) => {
-        if (confirmed && !disposed) {
-          cancelEditGlobal()
+      const authority = captureApiAuthority()
+      const owns = () => !disposed && isApiAuthorityCurrent(authority) && editingGlobal()
+      const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+      discardConfirmOpen = true
+      let confirmed = false
+      void (async () => {
+        try {
+          const result = await showAppDialog({
+            kind: "warning",
+            title: t("mission_board.unsaved.title"),
+            message: t("mission_board.unsaved.message"),
+            cancel: true,
+            cancelLabel: t("mission_board.unsaved.keep"),
+            okLabel: t("mission_board.unsaved.discard"),
+            okTone: "danger",
+            openingGuard: owns,
+            returnFocusTarget: () => {
+              if (confirmed || !owns()) return null
+              if (trigger?.isConnected && editGlobalFormRef?.contains(trigger)) return trigger
+              return editGlobalTextareaRef?.isConnected ? editGlobalTextareaRef : null
+            },
+          })
+          confirmed = result.confirmed && owns()
+        } finally {
+          discardConfirmOpen = false
         }
-      })
+        if (confirmed && owns()) {
+          closeGlobalEditor(true)
+        }
+      })()
       return
     }
-    const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
+    closeGlobalEditor(false)
+  }
+
+  function closeGlobalEditor(restoreToEditButton: boolean) {
+    if (disposed || savingGlobalEdit()) return
+    const restoreFocus = restoreToEditButton || Boolean(editGlobalFormRef?.contains(document.activeElement))
     setGlobalEditError(undefined)
     setRetainedGlobalEdit(undefined)
     setEditingGlobal(false)
@@ -284,18 +310,7 @@ export function createGlobalPreferencesController(props: {
   }
 
   function cancelEditGlobal() {
-    if (disposed || savingGlobalEdit()) return
-    const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
-    setGlobalEditError(undefined)
-    setRetainedGlobalEdit(undefined)
-    setEditingGlobal(false)
-    if (restoreFocus) {
-      queueMicrotask(() => {
-        if (!disposed && !editingGlobal() && editGlobalButtonRef?.isConnected) {
-          editGlobalButtonRef.focus({ preventScroll: true })
-        }
-      })
-    }
+    closeGlobalEditor(false)
   }
 
   async function handleSaveGlobalEdit(event?: Event) {

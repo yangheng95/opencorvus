@@ -13,11 +13,18 @@ const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?:
 
 let configSectionFocusFrame = 0
 let pendingConfigReturnFocus: HTMLElement | null | undefined
+let suppressNextConfigReturnFocus = false
 
 export function consumePendingConfigReturnFocus(): HTMLElement | null | undefined {
   const target = pendingConfigReturnFocus
   pendingConfigReturnFocus = undefined
   return target
+}
+
+export function consumeSuppressConfigReturnFocus(): boolean {
+  const suppressed = suppressNextConfigReturnFocus
+  suppressNextConfigReturnFocus = false
+  return suppressed
 }
 
 function normalizeConfigTab(tabName: string): ConfigDialogTab {
@@ -81,6 +88,7 @@ export function openConfigDialog(
   options?: { returnFocus?: HTMLElement | null },
 ): Promise<void> {
   pendingConfigReturnFocus = options?.returnFocus
+  suppressNextConfigReturnFocus = false
   dismissOpenFloatingLayers()
   return occludeNativeSurfaces("config-dialog").then(() => {
     dismissOpenFloatingLayers()
@@ -92,8 +100,9 @@ export function openConfigDialog(
   })
 }
 
-export async function closeConfigDialog(): Promise<void> {
+async function dismissConfigDialog(suppressReturnFocus: boolean): Promise<void> {
   pendingConfigReturnFocus = undefined
+  suppressNextConfigReturnFocus = suppressReturnFocus
   cancelConfigSectionFocusFrame()
   setDialogStore("config", { search: "", open: false, pendingSection: undefined })
   try {
@@ -102,6 +111,14 @@ export async function closeConfigDialog(): Promise<void> {
     try { await retryNativeSurfaceRestoration() }
     catch (second) { throw new AggregateError([first, second], "Config dialog surface restoration failed") }
   }
+}
+
+export function closeConfigDialog(): Promise<void> {
+  return dismissConfigDialog(false)
+}
+
+export function closeConfigDialogWithoutReturnFocus(): Promise<void> {
+  return dismissConfigDialog(true)
 }
 
 export function setConfigSidebarWidth(width: number, containerWidth?: number): void {
