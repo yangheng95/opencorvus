@@ -66,6 +66,7 @@ export interface AppProps extends AppSidebarProps {
   rightDock: JSX.Element
   logViewer: JSX.Element
   onOpenRightDockPanel: (panel: RightDockPanel) => void
+  onPresentRightDockPanel?: (panel: RightDockPanel) => void
   onOpenProjectFiles: () => void
   onOpenTerminal: () => void
   onOpenWorkspaceSearch: () => void
@@ -221,12 +222,15 @@ export function App(props: AppProps) {
                           <ConversationAgentRail onOpenSubagentConversation={props.onOpenSubagentConversation} />
                         </div>
                         <div class="center-workbench-activity chat-conversation-activity">
-                          <BrowserSessionScope sessionID={
-                            appStore.connected && props.primarySurface() === "conversation" &&
-                            !props.homeActive && !boardStore.taskSwitching
-                              ? activeSessionID() || rootTaskSessionID()
-                              : ""
-                          }>
+                          <BrowserSessionScope
+                            sessionID={
+                              appStore.connected && props.primarySurface() === "conversation" &&
+                              !props.homeActive && !boardStore.taskSwitching
+                                ? activeSessionID() || rootTaskSessionID()
+                                : ""
+                            }
+                            onAgentSessionOpened={() => props.onPresentRightDockPanel?.("browser")}
+                          >
                           <section
                             class="chat"
                             id="chatSection"

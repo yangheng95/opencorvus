@@ -31,7 +31,7 @@ export function createBrowserNavigation(
     clearNodeSelection, startNodeSelection,
   } = native
   const {
-    addressDraft, dockMode, extensionReady, viewportBarOpen, setViewportBarOpen, live, bookmarked,
+    addressDraft, dockMode, extensionReady, viewportBarOpen, setViewportBarOpen, live, disconnectLive, bookmarked,
     updateBookmarks, selectDockMode, webZoomFactor, adjustWebZoom, resetWebZoom, webZoomPercentLabel,
     stageKind, pageTitle, displayedAddress, chromeUrlCopy, addressExternalOpenAvailable,
     openAddressInDefaultBrowser, embedFrameDiverged,
@@ -308,7 +308,7 @@ export function createBrowserNavigation(
             "open-external": () => void openAddressInDefaultBrowser(),
             "toggle-viewport": () => setViewportBarOpen((open) => !open),
             "toggle-devtools": () => live.devtools.toggle(),
-            "disconnect-live": () => live.disconnect(),
+            "disconnect-live": () => disconnectLive(),
             "select-element": () => nodeSelectionEnabled() ? clearNodeSelection() : startNodeSelection(),
           }
           const action = actions[itemID]

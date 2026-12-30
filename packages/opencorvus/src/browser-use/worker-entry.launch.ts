@@ -2,12 +2,11 @@ import type { PlaywrightBrowser } from "./worker-entry.model"
 import { isolatedBrowsers } from "./worker-entry.registry"
 import { BrowserRuntime } from "../browser/runtime/index"
 
-function shouldRunHeadless(explicit?: boolean): boolean {
+function shouldRunHeadless(explicit?: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
   if (typeof explicit === "boolean") return explicit
-  if (process.env.BROWSER_HEADLESS === "true" || process.env.OPENCORVUS_BROWSER_HEADLESS === "1") return true
-  if (process.env.BROWSER_HEADLESS === "false" || process.env.OPENCORVUS_BROWSER_HEADLESS === "0") return false
-  if (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return true
-  return false
+  if (env.BROWSER_HEADLESS === "true" || env.OPENCORVUS_BROWSER_HEADLESS === "1") return true
+  if (env.BROWSER_HEADLESS === "false" || env.OPENCORVUS_BROWSER_HEADLESS === "0") return false
+  return true
 }
 
 async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<PlaywrightBrowser> {
@@ -31,4 +30,4 @@ async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<Playwr
   }
 }
 
-export { ensureIsolatedBrowser }
+export { ensureIsolatedBrowser, shouldRunHeadless }

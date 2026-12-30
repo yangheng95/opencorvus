@@ -49,7 +49,7 @@ import { closeConfigDialog } from "../services/config-dialog-control"
 import { MailboxPanel } from "../components/MailboxPanel"
 import { QuotationSelection } from "../components/QuotationSelection"
 import {
-  requestSideChat, openSubagentConversation, openRightDockPanel, openProjectFiles, openOrFocusTerminalTab,
+  requestSideChat, openSubagentConversation, openRightDockPanel, presentRightDockPanel, openProjectFiles, openOrFocusTerminalTab,
   openWorkspaceSearchPanel, openBlankBrowserTab, reopenLastClosedRightDockTab, openRightDockAddMenu,
   registerConversationSurfaceNavigator,
 } from "./dock"
@@ -361,6 +361,7 @@ export function OverlayRoot() {
       composer={createOverlayComposer(state)}
       rightDock={<WorkspacePanels state={state} />}
       onOpenRightDockPanel={openRightDockPanel}
+      onPresentRightDockPanel={presentRightDockPanel}
       onOpenProjectFiles={openProjectFiles}
       onOpenTerminal={openOrFocusTerminalTab}
       onOpenWorkspaceSearch={openWorkspaceSearchPanel}

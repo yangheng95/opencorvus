@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [对齐 Codex 的右侧栏浏览器（Side Browser）联动、默认无头隔离启动与对话会话复用方案](2026-12-30-codex-aligned-side-browser-and-headless-default.md)
 - [GitHub Issues #64 与 #63 解决记录与方案](2026-12-30-github-issues-63-64-resolution.md)
 - [OpenCorvus 0.3.18 正式版发布](2026-12-30-release-0.3.18.md)
 - [Mission 子任务 500 修复、隐藏 Delegated Message / Control Context 与任务完成态状态栏收敛方案](2026-12-30-mission-subtask-500-and-transcript-chrome-cleanup.md)

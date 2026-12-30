@@ -95,8 +95,9 @@ export function createDockBrowser(props: {
   const [frameNavigation, setFrameNavigation] = createSignal<number | undefined>()
   const current = createMemo(() => state()?.tabs.find((item) => item.active))
   const agent = createMemo(() => {
-    if (connection() || opening()) return
-    const candidates = sessions.items().filter((item) => item.ownership === "agent")
+    if (opening()) return
+    const activeID = connection()?.browserSessionID
+    const candidates = sessions.items().filter((item) => item.ownership === "agent" && item.sessionId !== activeID)
     return candidates.find((item) => item.mode === props.targetMode()) ?? candidates[0]
   })
   let generation = 0
@@ -480,6 +481,7 @@ export function createDockBrowser(props: {
     resize: (viewport: Viewport) => changeViewport(viewport),
     resetViewport: () => changeViewport({ reset: true }),
     owned: () => connection()?.ownedLiveSession === true,
+    connectedSessionID: () => connection()?.browserSessionID,
     belongsToConversation: () => Boolean(props.sessionID() && connection()?.sessionID === props.sessionID()),
     clearCapture: () => setCapture(undefined),
     sendCapture: (shot: BrowserScreenshot) => {

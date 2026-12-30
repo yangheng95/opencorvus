@@ -56,7 +56,7 @@ function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
     mode,
     cdpEndpoint: typeof browser.cdp_endpoint === "string" ? browser.cdp_endpoint : "",
     allowPrivateNetwork: browser.allow_private_network === true,
-    headless: browser.headless === true,
+    headless: browser.headless !== false,
   }
 }
 

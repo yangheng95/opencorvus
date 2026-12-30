@@ -102,6 +102,8 @@ export function browserStatus(state: BrowserOwnershipState) {
     ...(state.mode && { mode: state.mode }),
     ownership: state.ownership,
     fresh_observation_required: state.freshObservationRequired === true,
+    ...(state.url ? { url: state.url } : {}),
+    ...(state.title ? { title: state.title } : {}),
   }
 }
 

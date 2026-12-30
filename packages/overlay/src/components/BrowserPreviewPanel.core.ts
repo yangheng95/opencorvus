@@ -214,7 +214,7 @@ export function createBrowserCore(
       return {
         kind: resolveLiveDockStage({
           hasState: Boolean(live.state()),
-          opening: live.opening(),
+          opening: live.opening() || Boolean(live.connectedSessionID() && !live.state() && !live.error()),
           hasError: Boolean(live.error()),
           bucket: targetBucket(),
         }),

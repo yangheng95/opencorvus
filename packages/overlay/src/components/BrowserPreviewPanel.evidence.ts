@@ -16,6 +16,7 @@ import {
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage } from "./BrowserPreviewPanel.format"
 import { isSameOriginBrowserEmbedTarget } from "../utils/browser-viewport"
+import { resolveDefaultBrowserEngine } from "../utils/browser-dock"
 
 export { isSameOriginBrowserEmbedTarget }
 
@@ -36,16 +37,32 @@ export function createBrowserEvidence(
   const configuredBrowserMode = createMemo<string | undefined>((previous) =>
     appStore.config ? appStore.config.browser?.mode : previous,
   )
-  const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
-  const browserEngine = createMemo<"embed" | "live">(() =>
-    chosenEngine() ??
-    (configuredBrowserMode() === "extension" || configuredBrowserMode() === "remote_debugging" ? "live" : "embed"),
+  const configuredBrowserEnabled = createMemo<boolean>((previous) =>
+    appStore.config ? appStore.config.browser?.enabled !== false : previous ?? true,
   )
-  const setBrowserEngine = (next: "embed" | "live") => setChosenEngine(next)
-  const isLive = () => browserEngine() === "live"
   const currentTarget = () => props.targetRead?.target()
   const targetLoading = () => props.targetRead?.loading() ?? false
   const canRetryTarget = () => props.targetRead?.retryable()
+  const hasTaskPreview = createMemo(() => {
+    const taskID = props.taskID()
+    const directory = props.directory().trim()
+    if (!taskID || !directory) return false
+    if (targetLoading() || canRetryTarget()) return true
+    const target = currentTarget()
+    return Boolean(target && (target.status === "ready" || target.url || target.id))
+  })
+  const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
+  const browserEngine = createMemo<"embed" | "live">(() =>
+    chosenEngine() ??
+    resolveDefaultBrowserEngine({
+      configuredMode: configuredBrowserMode(),
+      browserEnabled: configuredBrowserEnabled(),
+      hasProjectDirectory: Boolean(props.directory().trim()),
+      hasTaskPreview: hasTaskPreview(),
+    }),
+  )
+  const setBrowserEngine = (next: "embed" | "live") => setChosenEngine(next)
+  const isLive = () => browserEngine() === "live"
   let addressInput: HTMLInputElement | undefined
   let retryFocus: { button: HTMLButtonElement; owned: boolean } | undefined
 
@@ -273,7 +290,7 @@ export function createBrowserEvidence(
   }
 
   return {
-    currentTarget, isLive, panelActive, taskMount, targetUrl, previewActionPending, configuredBrowserMode,
+    currentTarget, isLive, panelActive, taskMount, hasTaskPreview, targetUrl, previewActionPending, configuredBrowserMode,
     setBrowserEngine, setChosenEngine, acceptedWebProbe, activeWebPreviewUrl, webEmbedHostMode,
     canRetryTarget, targetLoading, currentLatestEvidenceLoading, currentLatestEvidenceError, webPreviewUrl,
     browserEngine, retryTarget, refetchWebProbe, refs, createEvidenceImages,

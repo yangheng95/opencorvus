@@ -1,5 +1,6 @@
 import { createContext, createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show, useContext } from "solid-js"
 import { createBrowserLiveStream, createBrowserSessions, ownsBrowserTarget, type LiveTarget } from "../services/browser-live-stream"
+import { consumeNewAgentBrowserSessions, createAgentBrowserSessionTracker } from "../utils/browser-dock"
 import { Popover } from "./ui/Popover"
 import { Icon } from "./ui/Icon"
 import {
@@ -22,8 +23,24 @@ export interface BrowserLiveViewProps {
 
 const BrowserSessions = createContext<ReturnType<typeof createBrowserSessions>>()
 
-export function BrowserSessionScope(props: { sessionID: string; children: JSX.Element }) {
+export function BrowserSessionScope(props: {
+  sessionID: string
+  onAgentSessionOpened?: (browserSessionID: string) => void
+  children: JSX.Element
+}) {
   const sessions = createBrowserSessions(() => props.sessionID)
+  const tracker = createAgentBrowserSessionTracker()
+  createEffect(() => {
+    const scope = sessions.scope()
+    const scopeKey = scope ? JSON.stringify([scope.authority.revision, scope.directory, scope.id]) : ""
+    const opened = consumeNewAgentBrowserSessions(
+      tracker,
+      scopeKey,
+      sessions.items(),
+      sessions.loading() || Boolean(sessions.error()),
+    )
+    if (opened.length > 0) props.onAgentSessionOpened?.(opened[opened.length - 1]!)
+  })
   return <BrowserSessions.Provider value={sessions}>{props.children}</BrowserSessions.Provider>
 }
 

@@ -42,7 +42,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       setAddressDirty, addressSubmitting, setAddressFeedback, addressFeedback, browserMenuOpen, modeMenuOpen,
       browserMenuError, targetMode, dockMode, extensionReady, isRealBrowser, realTabs, viewportBarOpen,
       setViewportBarOpen, live, bookmarks, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
-      shownViewport, commitDimension, rotateViewport, attachAgent, webZoomFactor, selectViewportPreset,
+      shownViewport, commitDimension, rotateViewport, attachAgent, disconnectLive, webZoomFactor, selectViewportPreset,
       adjustWebZoom, resetWebZoom,
     },
     preview: {
@@ -90,7 +90,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       document.activeElement instanceof Node &&
       refs.panelElement.contains(document.activeElement),
     )
-    live.disconnect()
+    disconnectLive()
     if (ownedFocus) recoverAddressFocus()
   }
   const recoverAddressFocus = () => {

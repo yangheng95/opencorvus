@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import type { BrowserDockMode } from "../utils/browser-dock"
+import { selectAutoAttachAgentSession, type BrowserDockMode } from "../utils/browser-dock"
 import {
   clampCustomBrowserViewport, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
@@ -43,7 +43,32 @@ export function createBrowserControls(
   const {
     isLive, targetMode, panelActive, live, setAddressFeedback, setAddressDirty, setBrowserEngine, setRealSetupMethod,
     setPreferredRealTransport, targetBucket, setChosenBucket, setChosenEngine, setLastLiveUrl, lastLiveUrl,
+    tabID, sessionID, directory, hasTaskPreview, hasEvidenceSelection,
   } = dock
+  const [dismissedAgentSessions, setDismissedAgentSessions] = createSignal<ReadonlySet<string>>(new Set())
+  let autoAttachedSessionID: string | undefined
+  createEffect(() => {
+    sessionID()
+    directory().trim()
+    autoAttachedSessionID = undefined
+    setDismissedAgentSessions(new Set<string>())
+  })
+  function dismissActiveAgentSession() {
+    const activeSessionID = live.connectedSessionID()
+    if (activeSessionID && !live.owned()) {
+      setDismissedAgentSessions((current) => {
+        if (current.has(activeSessionID)) return current
+        const next = new Set(current)
+        next.add(activeSessionID)
+        return next
+      })
+    }
+    autoAttachedSessionID = undefined
+  }
+  function disconnectLive() {
+    dismissActiveAgentSession()
+    live.disconnect()
+  }
   const { displayedAddress, requestAddressNavigation, readAddressInput } = address
   const [viewportPreset, setViewportPreset] = createSignal<WebEmbedViewportPresetID | "custom">("responsive")
   const [customViewport, setCustomViewport] = createSignal<{ width: number; height: number } | undefined>()
@@ -126,7 +151,7 @@ export function createBrowserControls(
     setAddressFeedback(undefined)
     setAddressDirty(false)
     setBrowserEngine(next)
-    if (next === "embed") live.disconnect()
+    if (next === "embed") disconnectLive()
     else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
     else address.focus()
   }
@@ -138,11 +163,11 @@ export function createBrowserControls(
     setPreferredRealTransport(undefined)
     if (next === "embed") {
       setBrowserEngine("embed")
-      live.disconnect()
+      disconnectLive()
       return
     }
     const switchingBucket = targetBucket() !== next
-    if (switchingBucket && (live.state() || live.opening() || live.error())) live.disconnect()
+    if (switchingBucket && (live.state() || live.opening() || live.error())) disconnectLive()
     setChosenBucket(next)
     setBrowserEngine("live")
     if (next === "isolated") {
@@ -150,7 +175,14 @@ export function createBrowserControls(
       else address.focus()
     }
   }
-  function attachAgent(agent: { sessionId: string; mode?: string }) {
+  function attachAgent(agent: { sessionId: string; mode?: string }, options?: { auto?: boolean }) {
+    setDismissedAgentSessions((current) => {
+      if (!current.has(agent.sessionId)) return current
+      const next = new Set(current)
+      next.delete(agent.sessionId)
+      return next
+    })
+    autoAttachedSessionID = options?.auto ? agent.sessionId : undefined
     setAddressDirty(false)
     setAddressFeedback(undefined)
     setRealSetupMethod(undefined)
@@ -166,6 +198,24 @@ export function createBrowserControls(
     setViewportPreset("custom")
     live.attach(agent.sessionId, agent.mode === "extension" || agent.mode === "remote_debugging" ? agent.mode : "isolated")
   }
+  createEffect(() => {
+    const target = selectAutoAttachAgentSession({
+      tabID,
+      panelActive: panelActive(),
+      hasEvidenceSelection: hasEvidenceSelection(),
+      hasConnection: Boolean(live.connectedSessionID()),
+      opening: live.opening(),
+      agent: live.agent(),
+      dismissedSessionIDs: dismissedAgentSessions(),
+    })
+    if (target) attachAgent(target, { auto: true })
+  })
+  createEffect(() => {
+    if (!autoAttachedSessionID) return
+    if (live.connectedSessionID() || live.opening()) return
+    autoAttachedSessionID = undefined
+    if (hasTaskPreview()) setChosenEngine(undefined)
+  })
   function connectRealBrowser(browserTabId?: number) {
     const agent = live.agent()
     if (browserTabId === undefined && agent?.mode === "extension") return attachAgent(agent)
@@ -202,14 +252,14 @@ export function createBrowserControls(
     void live.openRealBrowser(url ? { url } : {})
   }
   function cancelLiveConnection() {
-    live.disconnect()
+    disconnectLive()
   }
   function retryLiveConnection() {
     void live.retryOpen()
   }
   function fallbackToIsolated() {
     const url = lastLiveUrl() || displayedAddress() || undefined
-    live.disconnect()
+    disconnectLive()
     setPreferredRealTransport(undefined)
     setRealSetupMethod(undefined)
     setChosenBucket("isolated")
@@ -218,14 +268,14 @@ export function createBrowserControls(
     else address.focus()
   }
   function fallbackToExtensionSetup() {
-    live.disconnect()
+    disconnectLive()
     setPreferredRealTransport("extension")
     setRealSetupMethod("extension")
     setChosenBucket("real")
     setBrowserEngine("live")
   }
   function dismissLiveError() {
-    live.disconnect()
+    disconnectLive()
   }
   const selectViewportPreset = (next: WebEmbedViewportPresetID) => {
     setCustomViewport(undefined)
@@ -242,7 +292,7 @@ export function createBrowserControls(
 
   return {
     requestedViewport, viewportPreset, viewportRotated, resolvedSize, shownViewport, commitDimension,
-    rotateViewport, selectViewportPreset, switchEngine, selectDockMode, attachAgent, connectRealBrowser,
+    rotateViewport, selectViewportPreset, switchEngine, selectDockMode, attachAgent, disconnectLive, connectRealBrowser,
     connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection, fallbackToIsolated,
     fallbackToExtensionSetup, dismissLiveError, refs,
   }

@@ -85,25 +85,129 @@ export class BrowserUseService {
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserSessionParamsSchema.parse(input)
     if (params.action !== "open") return this.executeSession(ownerSessionID, params, options)
-    const { result, resolvedMode } = await this.openSession(ownerSessionID, params, options)
+    const reused = await this.reuseOpenSession(ownerSessionID, params, options)
+    const { result, resolvedMode } = reused ?? await this.openSession(ownerSessionID, params, options)
     const guidance = builtinGuidance("browser-use")
+    const tabId = typeof result.tab_id === "string"
+      ? result.tab_id
+      : typeof result.active_tab_id === "string"
+        ? result.active_tab_id
+        : undefined
     const payload = {
       ...result,
+      ...(tabId ? { tab_id: tabId } : {}),
+      mode: resolvedMode,
+      live_view_ready: true,
+      ...(reused ? { reused: true } : {}),
       guidance,
     }
     return {
-      title: `Browser session opened (${resolvedMode})`,
+      title: reused ? `Browser session reused (${resolvedMode})` : `Browser session opened (${resolvedMode})`,
       output: JSON.stringify(payload, null, 2),
       metadata: {
         browser: {
           sessionId: result.session_id,
-          tabId: result.tab_id,
+          tabId,
           mode: resolvedMode,
           url: result.url,
           liveViewReady: true,
+          ...(reused ? { reused: true } : {}),
         },
       },
     }
+  }
+
+  private async reuseOpenSession(
+    ownerSessionID: string,
+    params: BrowserSessionParams,
+    options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
+  ): Promise<{ result: Record<string, unknown>; resolvedMode: BrowserUseConfig["mode"] } | undefined> {
+    const config = await resolveBrowserConfig(options?.config)
+    options?.signal?.throwIfAborted()
+    this.assertEnabled(config)
+    const resolvedMode = params.mode ?? config.mode
+    const existing = this.host
+      .listSessionsForConversation(ownerSessionID)
+      .find((state) => state.mode === resolvedMode && state.ownership === "agent")
+    if (!existing) return undefined
+
+    const write = params.browser_tab_id !== undefined || Boolean(params.url) || Boolean(params.viewport)
+    const signal = this.host.bindSession(existing.sessionId, ownerSessionID, write, options?.signal)
+    const trusted = this.mergedTrustedOrigins(existing.sessionId, options?.trustedLoopbackOrigins)
+    const ownerKey = ownerKeyForSession(ownerSessionID)
+    const updateLate = async (late: Record<string, unknown>) => {
+      if (late.session_id !== existing.sessionId || this.host.getOwnership(existing.sessionId)?.ownerSessionID !== ownerSessionID) return
+      if (late.closed === true) return this.host.unregisterSessionOwnership(existing.sessionId)
+      this.host.updateSessionMetadata(existing.sessionId, {
+        url: typeof late.url === "string" ? late.url : undefined,
+        title: typeof late.title === "string" ? late.title : undefined,
+      }, typeof late.selection_revision === "number" ? late.selection_revision : undefined)
+    }
+
+    if (params.browser_tab_id !== undefined) {
+      const policy = this.policy(config, trusted)
+      this.assertAttach(existing.sessionId, params.browser_tab_id, { ...config, ...policy._networkPolicy })
+      const result = await this.host.request(
+        ownerKey,
+        "session",
+        { action: "attach_tab", session_id: existing.sessionId, browser_tab_id: params.browser_tab_id, ...policy },
+        signal,
+        undefined,
+        updateLate,
+      )
+      if (!signal.aborted) {
+        this.host.updateSessionMetadata(existing.sessionId, {
+          url: typeof result.url === "string" ? result.url : undefined,
+          title: typeof result.title === "string" ? result.title : undefined,
+        }, typeof result.selection_revision === "number" ? result.selection_revision : undefined)
+      }
+      return { result, resolvedMode }
+    }
+
+    if (params.url) {
+      const policy = this.policy(config, trusted)
+      assertBrowserUrlAllowed(params.url, { ...config, ...policy._networkPolicy })
+      if (options?.trustedLoopbackOrigins?.size) {
+        this.host.recordTrustedLoopbackOrigins?.(existing.sessionId, policy._networkPolicy.trusted_loopback_origins)
+      }
+      const result = await this.host.request(
+        ownerKey,
+        "session",
+        {
+          action: "new_tab",
+          session_id: existing.sessionId,
+          url: params.url,
+          ...(params.viewport ? { viewport: params.viewport } : {}),
+          ...policy,
+        },
+        signal,
+        undefined,
+        updateLate,
+      )
+      if (!signal.aborted) {
+        this.host.updateSessionMetadata(existing.sessionId, {
+          url: typeof result.url === "string" ? result.url : undefined,
+          title: typeof result.title === "string" ? result.title : undefined,
+        }, typeof result.selection_revision === "number" ? result.selection_revision : undefined)
+      }
+      return { result, resolvedMode }
+    }
+
+    if (params.viewport) {
+      await this.host.request(
+        ownerKey,
+        "set_viewport",
+        { session_id: existing.sessionId, viewport: params.viewport, ...this.policy(config, trusted) },
+        signal,
+      )
+    }
+    const result = await this.host.request(
+      ownerKey,
+      "session",
+      { action: "tabs", session_id: existing.sessionId, ...this.policy(config, trusted) },
+      signal,
+    )
+    return { result, resolvedMode }
   }
 
   private async openSession(

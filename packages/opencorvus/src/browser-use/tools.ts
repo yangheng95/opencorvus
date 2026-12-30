@@ -16,7 +16,7 @@ const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record
   "browser_session",
   {
     description:
-      "Manage sessions (open, tabs, select, new_tab, attach_tab, close, status, storage). status lists configured_mode, extension, native_remote_debugging, available_browser_tabs, ownership and fresh_observation_required. With user authorization, open mode=extension to borrow one active tab or specify browser_tab_id, or mode=remote_debugging for Chrome/Edge 144+ native remote debugging without an extension. A url alone creates a tab. attach_tab takes session_id and browser_tab_id. Use session tab_id for select/close. Check active_tab_id and opener_tab_id after popups. close preserves borrowed tabs. Only isolated supports storage. Other modes include attached_chrome (managed profile) and cdp_endpoint.",
+      "Manage sessions (open, tabs, select, new_tab, attach_tab, close, status, storage). Isolated sessions run headless in Side Browser by default and stream live; open reuses an active same-mode agent session. status lists configured_mode, extension, native_remote_debugging, available_browser_tabs, ownership and fresh_observation_required. With authorization, open mode=extension (borrow active tab or browser_tab_id) or mode=remote_debugging (Chrome/Edge 144+). url alone creates a tab. attach_tab takes session_id and browser_tab_id. Use tab_id for select/close; close preserves borrowed tabs. Only isolated supports storage. Other modes: attached_chrome, cdp_endpoint.",
     parameters: BrowserSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

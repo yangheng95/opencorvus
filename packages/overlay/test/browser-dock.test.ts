@@ -2,8 +2,12 @@ import { expect, test } from "bun:test"
 import {
   browserDockOpenInput,
   browserDockScopeTransition,
+  consumeNewAgentBrowserSessions,
+  createAgentBrowserSessionTracker,
+  resolveDefaultBrowserEngine,
   resolveDockTargetMode,
   resolveLiveDockStage,
+  selectAutoAttachAgentSession,
 } from "../src/utils/browser-dock"
 
 const welcome = { sessionID: "", directory: "/project", authority: { revision: 1 } }
@@ -113,4 +117,176 @@ test("resolveLiveDockStage enforces strict display priority: live > connecting >
   expect(resolveLiveDockStage({ hasState: false, opening: false, hasError: true, bucket: "isolated" })).toBe("live-error")
   expect(resolveLiveDockStage({ hasState: false, opening: false, hasError: false, bucket: "real" })).toBe("extension")
   expect(resolveLiveDockStage({ hasState: false, opening: false, hasError: false, bucket: "isolated" })).toBe("empty")
+})
+
+test("resolveDefaultBrowserEngine defaults to Live inside a project while preserving task preview and disabled browser contracts", () => {
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "isolated",
+      browserEnabled: true,
+      hasProjectDirectory: true,
+      hasTaskPreview: false,
+    }),
+  ).toBe("live")
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "isolated",
+      browserEnabled: true,
+      hasProjectDirectory: true,
+      hasTaskPreview: true,
+    }),
+  ).toBe("embed")
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "isolated",
+      browserEnabled: true,
+      hasProjectDirectory: true,
+      hasTaskPreview: true,
+      hasActiveAgentSession: true,
+    }),
+  ).toBe("live")
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "isolated",
+      browserEnabled: false,
+      hasProjectDirectory: true,
+      hasTaskPreview: false,
+    }),
+  ).toBe("embed")
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "isolated",
+      browserEnabled: true,
+      hasProjectDirectory: false,
+      hasTaskPreview: false,
+    }),
+  ).toBe("embed")
+  expect(
+    resolveDefaultBrowserEngine({
+      configuredMode: "remote_debugging",
+      browserEnabled: true,
+      hasProjectDirectory: true,
+      hasTaskPreview: true,
+    }),
+  ).toBe("live")
+})
+
+test("consumeNewAgentBrowserSessions accepts the initial scope baseline and emits only newly opened agent sessions", () => {
+  const tracker = createAgentBrowserSessionTracker()
+  const scopeA = "rev1:/proj:ses_A"
+  const scopeB = "rev1:/proj:ses_B"
+
+  // Loading before baseline settles emits nothing.
+  expect(consumeNewAgentBrowserSessions(tracker, scopeA, [{ sessionId: "bs_old", ownership: "agent" }], true)).toEqual([])
+  // Initial settled baseline remembers existing agent sessions without auto-popping the dock.
+  expect(consumeNewAgentBrowserSessions(tracker, scopeA, [{ sessionId: "bs_old", ownership: "agent" }], false)).toEqual([])
+  // Human-owned sessions do not trigger agent dock reveal.
+  expect(
+    consumeNewAgentBrowserSessions(
+      tracker,
+      scopeA,
+      [
+        { sessionId: "bs_old", ownership: "agent" },
+        { sessionId: "bs_human", ownership: "human" },
+      ],
+      false,
+    ),
+  ).toEqual([])
+  // A newly created agent session triggers exactly once.
+  expect(
+    consumeNewAgentBrowserSessions(
+      tracker,
+      scopeA,
+      [
+        { sessionId: "bs_old", ownership: "agent" },
+        { sessionId: "bs_new", ownership: "agent" },
+      ],
+      false,
+    ),
+  ).toEqual(["bs_new"])
+  expect(
+    consumeNewAgentBrowserSessions(
+      tracker,
+      scopeA,
+      [
+        { sessionId: "bs_old", ownership: "agent" },
+        { sessionId: "bs_new", ownership: "agent" },
+      ],
+      false,
+    ),
+  ).toEqual([])
+  // Switching to another conversation resets the baseline.
+  expect(consumeNewAgentBrowserSessions(tracker, scopeB, [{ sessionId: "bs_other", ownership: "agent" }], false)).toEqual([])
+  expect(
+    consumeNewAgentBrowserSessions(
+      tracker,
+      scopeB,
+      [
+        { sessionId: "bs_other", ownership: "agent" },
+        { sessionId: "bs_other_2", ownership: "agent" },
+      ],
+      false,
+    ),
+  ).toEqual(["bs_other_2"])
+})
+
+test("selectAutoAttachAgentSession attaches only the canonical active Side Browser panel and respects user dismissal", () => {
+  const agent = { sessionId: "bs_1", mode: "isolated" }
+  expect(
+    selectAutoAttachAgentSession({
+      tabID: "browser",
+      panelActive: true,
+      hasEvidenceSelection: false,
+      hasConnection: false,
+      opening: false,
+      agent,
+      dismissedSessionIDs: new Set(),
+    }),
+  ).toEqual(agent)
+
+  // Manual tabs, dismissed sessions, active connections, and evidence inspection are respected.
+  expect(
+    selectAutoAttachAgentSession({
+      tabID: "browser:manual-1",
+      panelActive: true,
+      hasEvidenceSelection: false,
+      hasConnection: false,
+      opening: false,
+      agent,
+      dismissedSessionIDs: new Set(),
+    }),
+  ).toBeUndefined()
+  expect(
+    selectAutoAttachAgentSession({
+      tabID: "browser",
+      panelActive: true,
+      hasEvidenceSelection: false,
+      hasConnection: false,
+      opening: false,
+      agent,
+      dismissedSessionIDs: new Set(["bs_1"]),
+    }),
+  ).toBeUndefined()
+  expect(
+    selectAutoAttachAgentSession({
+      tabID: "browser",
+      panelActive: true,
+      hasEvidenceSelection: false,
+      hasConnection: true,
+      opening: false,
+      agent,
+      dismissedSessionIDs: new Set(),
+    }),
+  ).toBeUndefined()
+  expect(
+    selectAutoAttachAgentSession({
+      tabID: "browser",
+      panelActive: true,
+      hasEvidenceSelection: true,
+      hasConnection: false,
+      opening: false,
+      agent,
+      dismissedSessionIDs: new Set(),
+    }),
+  ).toBeUndefined()
 })

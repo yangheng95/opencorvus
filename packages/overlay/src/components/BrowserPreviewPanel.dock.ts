@@ -69,7 +69,7 @@ export function createDockState(
   } = intent
   const {
     configuredBrowserMode, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
-    activeWebPreviewUrl, taskMount, webEmbedHostMode, canRetryTarget, targetLoading,
+    activeWebPreviewUrl, taskMount, hasTaskPreview, webEmbedHostMode, canRetryTarget, targetLoading,
     currentLatestEvidenceLoading, currentLatestEvidenceError, currentTarget, webPreviewUrl, targetUrl,
   } = evidence
   const {
@@ -160,7 +160,7 @@ export function createDockState(
     setBrowserMenuError, setWebHistory, setWebPreviewNonce, setBrowserTabRequested, browserTabRequested,
     settleNavigation, addressSubmitting, beginNavigation, dispatchNavigation, setViewportID, viewportID, webHistory,
     manualNavigationRequest, modeMenuOpen, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
-    activeWebPreviewUrl, taskMount, webEmbedHostMode, canRetryTarget, targetLoading, currentLatestEvidenceLoading,
+    activeWebPreviewUrl, taskMount, hasTaskPreview, webEmbedHostMode, canRetryTarget, targetLoading, currentLatestEvidenceLoading,
     currentLatestEvidenceError, currentTarget, webPreviewUrl, targetUrl, setNativeCurrentPage, nativePreviewError,
     nativePreviewScope, viewports, nativePreviewNavigationReady, navigateNativePreview, currentNativeLease,
     runNativePreviewNavigation, nativeCurrentPage, clearNodeSelection, setNativePreviewError, viewportScopeKey,
@@ -168,7 +168,8 @@ export function createDockState(
     setAddressExternalOpening, addressFeedback, setAddressFeedback, setChosenBucket, setPreferredRealTransport,
     realSetupMethod, setRealSetupMethod, viewportBarOpen, setViewportBarOpen, lastLiveUrl, setLastLiveUrl,
     targetBucket, dockMode, extension, nativeBrowserName, live, targetMode, extensionReady, isRealBrowser, realTabs,
-    liveEnabled,
+    liveEnabled, tabID: props.tabID, sessionID: props.sessionID, directory: props.directory,
+    hasEvidenceSelection: () => Boolean(evidence.evidencePicker.selected()),
     get disposed() { return disposed },
     set disposed(value: typeof disposed) { disposed = value },
     get liveNavigationSequence() { return liveNavigationSequence },

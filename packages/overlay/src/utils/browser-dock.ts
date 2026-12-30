@@ -48,6 +48,104 @@ export type BrowserRealTransport = "remote_debugging" | "extension"
 export type BrowserLiveStageKind = "live" | "live-connecting" | "live-error" | "extension" | "empty"
 
 /**
+ * Default Side Browser engine aligned with Codex's in-app browser:
+ * - Active agent sessions and configured real-browser modes always use Live.
+ * - Disabled Browser Use or missing project context falls back to Embed.
+ * - Task-scoped `browser_preview` dev server targets keep Embed until an agent
+ *   browser session takes focus.
+ * - Otherwise, opening the Side Browser inside a project defaults to Live
+ *   (headless isolated Chromium) so real websites work without iframe blocks
+ *   and share the same `BrowserUseService` as the agent.
+ */
+export function resolveDefaultBrowserEngine(input: {
+  configuredMode?: string
+  browserEnabled?: boolean
+  hasProjectDirectory: boolean
+  hasTaskPreview: boolean
+  hasActiveAgentSession?: boolean
+}): "embed" | "live" {
+  if (input.hasActiveAgentSession) return "live"
+  if (input.browserEnabled === false) return "embed"
+  if (input.configuredMode === "extension" || input.configuredMode === "remote_debugging") return "live"
+  if (input.hasTaskPreview) return "embed"
+  return input.hasProjectDirectory ? "live" : "embed"
+}
+
+export interface AgentBrowserSessionTrackerState {
+  scopeKey: string
+  baselineAccepted: boolean
+  seenIDs: Set<string>
+}
+
+export function createAgentBrowserSessionTracker(): AgentBrowserSessionTrackerState {
+  return { scopeKey: "", baselineAccepted: false, seenIDs: new Set() }
+}
+
+/**
+ * Track active conversation browser sessions and emit only newly opened
+ * agent-owned session IDs after the initial scope baseline settles.
+ */
+export function consumeNewAgentBrowserSessions(
+  state: AgentBrowserSessionTrackerState,
+  scopeKey: string,
+  items: ReadonlyArray<{ sessionId: string; ownership: string }>,
+  pending: boolean,
+): string[] {
+  if (!scopeKey) {
+    state.scopeKey = ""
+    state.baselineAccepted = false
+    state.seenIDs.clear()
+    return []
+  }
+  if (state.scopeKey !== scopeKey) {
+    state.scopeKey = scopeKey
+    state.baselineAccepted = false
+    state.seenIDs.clear()
+  }
+  if (!state.baselineAccepted) {
+    if (pending) return []
+    state.baselineAccepted = true
+    for (const item of items) {
+      if (item.ownership === "agent") state.seenIDs.add(item.sessionId)
+    }
+    return []
+  }
+  const opened: string[] = []
+  for (const item of items) {
+    if (item.ownership !== "agent" || state.seenIDs.has(item.sessionId)) continue
+    state.seenIDs.add(item.sessionId)
+    opened.push(item.sessionId)
+  }
+  return opened
+}
+
+/**
+ * Decide whether the canonical conversation Side Browser panel should
+ * automatically attach to an active agent browser session.
+ */
+export function selectAutoAttachAgentSession<T extends { sessionId: string; mode?: string }>(input: {
+  tabID: string
+  panelActive: boolean
+  hasEvidenceSelection: boolean
+  hasConnection: boolean
+  opening: boolean
+  agent: T | undefined
+  dismissedSessionIDs: ReadonlySet<string>
+}): T | undefined {
+  if (
+    input.tabID !== "browser" ||
+    !input.panelActive ||
+    input.hasEvidenceSelection ||
+    input.hasConnection ||
+    input.opening
+  ) {
+    return undefined
+  }
+  if (!input.agent || input.dismissedSessionIDs.has(input.agent.sessionId)) return undefined
+  return input.agent
+}
+
+/**
  * Select a transport for a new connection. Active sessions keep their admitted mode.
  * Choosing "real" never locks onto an unready transport when the other real
  * browser path becomes ready.
