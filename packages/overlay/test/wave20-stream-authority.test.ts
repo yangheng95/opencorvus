@@ -329,6 +329,33 @@ function terminalReceipt(): TaskTurnArtifactsResponse[number] {
   }
 }
 
+test.each(["idle", "terminal"])("Mission %s refreshes the delivery receipt for the selected occurrence", async (type) => {
+  setBoardStore({ selectedSource: { kind: "session", sessionKind: "mission", id: sessionID, directory }, board: null })
+  ingestPersistedConversationMessage(message("msg_summary", 1000))
+  const receipt = { ...terminalReceipt(), scope: "mission" as const }
+  const paths: string[] = []
+  transport(({ path }) => {
+    paths.push(path)
+    return ok([receipt])
+  })
+  routeSSEEvent({
+    type: "agent.execution.lifecycle",
+    session_id: sessionID,
+    orderKey: testSessionOrderKey("msg_summary", 1000),
+    emittedAt: 2000,
+    payload: {
+      inputMessageID: "msg_summary",
+      channel: "mission",
+      agentID: "mission",
+      resolvedRole: "mission",
+      status: type === "terminal" ? { type, reason: "completed" } : { type },
+    },
+  }, { recoverConversation: async () => 0, recoverAfterRewindClear: async () => 0 })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  expect(paths).toEqual([`session/${sessionID}/turn-artifacts`])
+  expect(cardTreeStore.cards[cardTreeStore.order[0]!]!.turnArtifacts).toEqual([receipt])
+})
+
 test("the last accepted delivery refresh owns the summary after an older empty response", async () => {
   ingestPersistedConversationMessage(message("msg_summary", 1000))
   const slow = deferred<TransportResponse>()
@@ -354,7 +381,7 @@ test.each(["history", "artifacts"])("terminal delivery survives when %s settles 
   const receipt = terminalReceipt()
   const refresh = refreshConversationTurnArtifacts()
   const prepend = loadOlderConversationHistory()
-  const page = { ...snapshot(), events: [{ type: "agent.updated", task_id: taskID, sequence: 1 }] }
+  const page = { ...snapshot(), events: [{ type: "agent.updated", event_id: "evt_older", task_id: taskID, sequence: 1 }] }
   if (first === "history") {
     older.resolve(ok(page))
     expect(await prepend).toBe(true)

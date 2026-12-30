@@ -1,4 +1,4 @@
-import { eventProperties, eventTaskID, isRecord, type ConversationEvent } from "./tree/event-identity"
+import { eventProperties, eventTaskID, isRecord, isSettledExecutionStatus, type ConversationEvent } from "./tree/event-identity"
 import { recordSelectedTaskSseEventActivity } from "./task-runtime-activity"
 // ── SSE Event Router & Board/Task Lifecycle ──
 // Central dispatch for all incoming SSE events.
@@ -86,11 +86,6 @@ function isMessageStreamEvent(type: string): boolean {
 }
 
 // ── Helpers ──
-
-function isTerminalLifecycle(event: ConversationEvent): boolean {
-  const status = eventProperties(event).status
-  return typeof status === "object" && status?.type === "terminal"
-}
 
 function rightSidebarConversationSelectedTaskID(info: unknown): string | null | undefined {
   const metadata = isRecord(info) && isRecord(info.metadata) ? info.metadata : undefined
@@ -322,7 +317,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
 
   if (
     type === "agent.execution.lifecycle" &&
-    isTerminalLifecycle(event) &&
+    isSettledExecutionStatus(eventProperties(event).status) &&
     boardStore.selectedSource?.kind === "session" &&
     boardStore.selectedSource.sessionKind === "mission"
   ) {

@@ -45,6 +45,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
+/** A reusable Session returns to idle between occurrences. */
+export function isSettledExecutionStatus(status: unknown): boolean {
+  return isRecord(status) && (status.type === "idle" || status.type === "terminal")
+}
+
 function identity(kind: string, ...values: unknown[]): string | undefined {
   let result: string | undefined
   for (const value of values) {

@@ -129,7 +129,7 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
             </Feedback>
           }>
             <Show when={!catalog.loading && catalog()} fallback={<span role="status">{t("chat.artifacts.loading")}</span>}>
-              {(loaded) => <Show when={turnDetail(loaded(), props.summary)} fallback={<p>{t("chat.artifacts.none")}</p>}>
+              {(loaded) => <Show when={turnDetail(loaded(), props.summary)} fallback={<EmptyDelivery />}>
                 {(detail) => <TurnContents summary={{ ...props.summary, ...detail(), messageID: props.summary.messageID }}
                   onContentChanged={props.onContentChanged} />}
               </Show>}
@@ -139,6 +139,10 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
       </Show>
     </section>
   )
+}
+
+function EmptyDelivery() {
+  return <p class="conversation-artifact-summary__empty" role="status">{t("chat.artifacts.none")}</p>
 }
 
 function TurnContents(props: { summary: Summary; onContentChanged?: () => void }) {
@@ -180,11 +184,12 @@ function TurnContents(props: { summary: Summary; onContentChanged?: () => void }
 
   return (
     <>
-        <Show when={outputRows().length > 0}>
-          <span class="conversation-artifact-summary__count">{title()}</span>
+        <Show when={outputRows().length === 0 && props.summary.entries.length === 0 && props.summary.providerErrors.length === 0}>
+          <EmptyDelivery />
         </Show>
 
         <Show when={outputRows().length > 0}>
+          <span class="conversation-artifact-summary__count">{title()}</span>
           <div class="conversation-artifact-summary__section">
             <div class="conversation-artifact-summary__artifacts">
               <DeliveryRows each={visibleOutputs()}>

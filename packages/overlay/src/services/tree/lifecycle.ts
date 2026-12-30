@@ -1,4 +1,4 @@
-import type { ConversationEvent } from "./event-identity"
+import { isSettledExecutionStatus, type ConversationEvent } from "./event-identity"
 import { type ProjectedSessionStatus, type SessionInfo, type MessageInfo } from "./contracts"
 import {
   sessionHasExecutableLifecycle,
@@ -174,8 +174,6 @@ export function prepareSessionStatus(event: ConversationEvent) {
   const input = messages.get(inputMessageID)
   const latest = active && messages.get(active)
   if (input && input.sessionID !== sessionID) return
-  const statusType = typeof props.status === "object" && props.status ? props.status.type : undefined
-  const isSettlement = statusType === "idle" || statusType === "terminal"
   // The server stamps all states of one occurrence with its input creation
   // key. Compare emission times *within* that key, never against reply time.
   const emittedAt = eventEmittedAt(event, "agent.execution.lifecycle")
@@ -194,7 +192,7 @@ export function prepareSessionStatus(event: ConversationEvent) {
       // A known earlier occurrence (such as a turn superseded mid-stream by Steer)
       // may still settle monotonically to idle/terminal, but must not re-enter
       // streaming/retry once a newer occurrence owns the session.
-      if (!isSettlement) return
+      if (!isSettledExecutionStatus(props.status)) return
       priorOccurrence = true
     } else {
       if (input && latest && messageTimeOrder(input, latest) < 0) return
@@ -229,7 +227,7 @@ export function handleSessionStatus(event: ConversationEvent, accepted: NonNulla
   if (
     !priorOccurrence &&
     info?.activeOccurrenceInputMessageID === inputMessageID &&
-    (lifecycleStatusType === "idle" || lifecycleStatusType === "terminal" || lifecycleStatusType === "retry")
+    (isSettledExecutionStatus(props.status) || lifecycleStatusType === "retry")
   ) {
     stopSessionLiveThroughput(sessionID)
   }

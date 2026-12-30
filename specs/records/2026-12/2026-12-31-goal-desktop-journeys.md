@@ -157,3 +157,25 @@
 | 设置与导航 | 菜单、缩放、语言、主题、模型发现、用量、归档、历史、定时 | 设置检索、翻译与键盘、各配置页的保存与恢复、通知和邮箱 |
 | 扩展与原生 | 工作入口已盘点 | 专家团市场、技能、演进、记忆、原生专有能力分项核实 |
 | 授权边界 | 限定在独立根、临时项目、测试会话和已授权模型 | 不可恢复删除、对外业务发送及用户正在使用的窗口需另行明确授权 |
+
+## 第 6 轮 · 通用对话调用多步任务技能、收件箱与交付内容
+
+### Recall 与新证据
+
+- 沿用文首目标与授权，继续全面桌面实测。第 5 轮的 d97b02878 已推送并查到 origin/main 包含，命令检查及项目主页修复同在上游。第 6 轮不另开分支。设置检索「技能」，非结果当前页标注可见，方向键回车开多步任务技能，项目范围为 0，内置按中文「协调」筛出 general，打开详情展开 13 个工具，复制调用。返回列表两层检索条件及焦点保留，目录区可查看项目和用户全局两个来源。
+- 预检模型凭据、目录和流式连接一致。读书会项目通用 Chat 只读，Ctrl+V 实际得到 @mission("general")，追加茶歇整包装计算并发送。原文含完整引用，实际进入 ses_-zUKg0dqMzzC8eOMMwJ7（mission），调用 mission_skill、查询和创建子任务。逐次核对并单次允许合成任务内部创建、状态记录、独立计算复核、结项。收件箱打开子任务权限通知，未读 3 到 2，跳到 tsk_g00VfJzZ0r00izX6hRCJ。仅允许本次 dispatch_agents。通知归档后焦点到下一条，收件 2 归档 1，恢复后归档空态，未改变任务。子任务验算 24 人 3 包水 4 盒点心共 162 元，25 人需 5 盒共 189 元，超 9 元。通知标题相同但时间有区分。收件箱搜「茶歇」显示两条，全选限定两条，取消后下箭头、回车展开完成消息，Esc 回搜索。父任务验收同一任务编号和原读取引用，最终结果与复核一致，重开核对截图 20-mission-skill、21-board-three。
+
+### 交付卡片的影响分析和方案
+
+- 可见问题一。实时页面和重开后点「交付内容」，箭头展开且无内容，重复点击一样。实际 task/…/turn-artifacts/detail?scope=mission 返回一条合法目录明细，entries、declaredOutputs、providerErrors 均为空，业务交付本来就是对话内两行表。readTurnArtifactDetails 在 Mission 分支返回任务范围目录，Task 分支可以返回空数组。ConversationTurnArtifactSummary 只对未找到明细显示现有本地化空态，TurnContents 对空资源、空记录、空错误没有显示分支。已检索 turnDetail、loadTurnCatalog、ProjectDeliveries、交付资源与服务接口、双语 chat.artifacts.none、conversation-turn-declared-outputs、02-data 的回执和读取合同。保留合法的目录明细和右栏公共读取协议，按实际可展示输出、记录、错误决定是否显示同一空态。
+- 问题二。实时到达后卡片在「已完成 · 2 步」内，将 7 次操作拆成 1 和 6，用户需要展开过程才看得到。重载后 7 次操作一组，卡片在最终回复下方。已核查 02-data、07-panel、task-control-plane、session/status、conversation/transport、session/projection、turn-artifacts、events、sse、tree/lifecycle、tree/commit、conversation、history、side-chat、continuous-goal、task-runtime-activity、wave20-stream-authority。全仓查生命周期处理、历史加载、终态回执、清理与选择过期路径。子任务已结算且结项回执完成。父会话 seq 1 到 6 依次为 opened、streaming、idle、scheduler.message、streaming、idle。首轮和被唤醒轮次各自有输入标识。后者有多个助手工具回复，末条 stop 为 msg_g0VfK0IU600IbA11P4iG。按编号读取的唯一摘要已指向该最终消息。Mission 归属按通知及其最后可见回复计算，中途打开会先指向当时的最新回复。事件投影保留 idle，树按 idle 和 terminal 结束活动，实时交付刷新却只接受 terminal。重连和重新打开重新读取最新归属，因此页面不一致。
+- 横向核查。选中 Mission 的实时读与连接、历史、重放共享同一服务端归属，含多次唤醒、停止未唤醒与分页。Task 由 task.settled 和 task.stop.settled 刷新，Chat 无此子任务目录，持续目标按助手完成或终态等独立信号刷新。重试和执行中均未交回本轮执行权。跨目录北仓双人并行、读书会单子任务、普通和定时会话、工作坊重试停止恢复均有上述实测，精确读取按项目、连接版本、选择轮次隔离，重叠刷新已有单读与后续刷新机制。未发现调度重复或回执损坏证据。未覆盖所有并发顺序与服务故障。方案复用活动树同一轮结算判定，让 Mission 在 idle 和 terminal 均重新读取真实回执，保留当前选择和并发保护。补事件服务正向检查，真实新任务在子任务完成后执行中打开父任务，核对实时与刷新后的卡片、纯文本空态以及含文件的交付。无新状态、后端、协议、数据库或版本修改。
+
+- 新加事件服务用例在原实现收到 idle 时没有向当前会话的交付接口取新回执，terminal 则成功。修复后两者均能读取指定会话并更新归属。扩大至历史翻页与交付刷新两个顺序后，同一文件的两项旧服务用例在 readTaskHistoryWindow 失败。旧页对象仅有 task_id 与 sequence，缺少该读取器按事件去重需要的 event_id。已对照当前分页、历史合并与回执保留契约，补全合成历史事件身份，不放宽真实读取校验。
+
+### 第 6 轮复验
+
+- 构建 main-CzXAJ4cm.js 使用可见原茶歇会话展开交付卡，显示现有中文「本轮暂无可下载的交付文件。」。北仓甲乙各有两个目录条目，展开乙显示 1 个文件、2 条记录，打开 76 字节交班.csv 在右侧显示 N01、N02、N03 及到货、退回、备注三行，收起面板后跨项目切换正常。
+- 新建只读图书交接 Mission ses_-zUKfx5YdzzPCdCUnilh。前置预检与实际请求均为 gpt-6.3-astra。第一页从开始一直打开。第二页看板在一次父任务状态请求和一次子任务独立复核请求同时出现时显示待处理 1、2 项等待输入。两页分别核对、本次允许。子任务 tsk_g00VfK33uf00YtX4x6sS 给出 48 − 17 + 6 − 9 = 28 与 17 − 6 = 11，展开子任务卡也有空态。第二页由看板进入正在汇总的父任务，中途亲见卡片位于两段工具操作之间，实时接口的回执 pev_g0VfK3Kg000YRXkR2Fmi 当时指向 msg_g0VfK3RPl00qWqf8qmH4。第二页允许结项后，两页均在未刷新时更新到两行答复之后的单张卡，展开有空态，刷新后位置相同。接口同一回执已指向末条 stop 回复 msg_g0VfK3f2n008UBAoHDXq，结项接受同一子任务。独立窗口重开截图 22-return-review。
+- 汇总期间 mission_state 第一次提交传入 48 字符版本值，接口明确返回 tool-input-invalid，第二次提交为 64 字符但版本不匹配，返回 MissionStateRevisionConflictError。重新读取状态后同一交接内容提交成功。两次尝试在详情中可见，最终交付与未还数相符。未改版本检查，也不认为已解决模型误写标识。项目文件无采购或通知操作。
+- wave20-stream-authority 过滤本次相关 8 个服务事件、读取和翻页用例，17 项断言通过。后端 conversation-turn-declared-outputs 过滤 repeated Mission settlement receipts，真实服务读取及分页 11 项断言通过。前端类型和构建成功。共享工作区文档检查仍有上述并行路由差异，提交树另验。未执行界面自动化。
