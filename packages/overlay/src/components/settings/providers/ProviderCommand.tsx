@@ -92,7 +92,9 @@ export function ProviderCommand(props: { controller: ProvidersController; view: 
             aria-disabled={isDiscoveryScanning() || undefined}
             aria-busy={isDiscoveryScanning() || undefined}
             onClick={() => {
-              if (!isDiscoveryScanning()) void scanLocalProviders({ refresh: true, directory: activeDirectory().trim() })
+              if (!isDiscoveryScanning()) {
+                void scanLocalProviders({ refresh: true, reportFailure: true, directory: activeDirectory().trim() })
+              }
             }}
           >
             <Icon name={isDiscoveryScanning() ? "loading" : "inspect"} />

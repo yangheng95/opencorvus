@@ -4,7 +4,9 @@ import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { appStore, setAppStore } from "../src/store/app"
 import {
   activateDiscoveredProvider,
+  clearDiscoveryError,
   currentActivationReceipts,
+  currentDiscoveryError,
   currentDiscoveryReport,
   dismissDiscoveryFingerprints,
   isDiscoveryProviderBusy,
@@ -184,6 +186,25 @@ test("a failed desktop update retry publishes a dated failure", async () => {
   expect(desktopUpdateCheck()).toMatchObject({ status: "latest", checkedAt: expect.any(Number) })
   await checkDesktopUpdate()
   expect(desktopUpdateCheck()).toMatchObject({ status: "failed", checkedAt: expect.any(Number) })
+})
+
+test("manual provider discovery publishes the current project's scan failure", async () => {
+  const prevConnected = appStore.connected
+  setAppStore("connected", true)
+  setSettingsStore("directory", "D:/workspace/discovery-repair")
+  __setHostTransportForTest({
+    kind: "browser",
+    async request() {
+      throw new Error("Project catalog unavailable")
+    },
+  } as unknown as HostTransport)
+  try {
+    await scanLocalProviders({ refresh: true, reportFailure: true })
+    expect(currentDiscoveryError()).toContain("Project catalog unavailable")
+  } finally {
+    clearDiscoveryError()
+    setAppStore("connected", prevConnected)
+  }
 })
 
 test("scanLocalProviders aborts superseded in-flight scans and publishes the latest report", async () => {

@@ -84,6 +84,7 @@
   "startup.preparing_message": "Preparing OpenCorvus…",
   "startup.failed_title": "OpenCorvus could not start",
   "startup.failed_description": "Review the diagnostic below, then retry.",
+  "startup.module_failed": "The application could not load. Open the exact address shown by the server, or check your connection and retry.",
   "startup.view_log": "View log",
   "startup.reset_ui_preferences": "Reset UI preferences",
   "startup.reset_ui_preferences_title": "Browser UI preferences are corrupted",

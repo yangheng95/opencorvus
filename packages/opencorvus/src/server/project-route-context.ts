@@ -73,6 +73,10 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "PATCH /work/capability",
   "GET /provider",
   "GET /provider/auth",
+  // Discovery can supply the very model that conversation bootstrap needs.
+  "GET /provider/discovery",
+  "POST /provider/discovery/activate",
+  "POST /provider/discovery/dismiss",
   "POST /provider/refresh",
   "POST /provider/models/refresh",
   "POST /provider/discover-models",

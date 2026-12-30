@@ -159,7 +159,7 @@
         flex-wrap: wrap;
         gap: var(--ui-gap-md);
         justify-content: center;
-        margin-top: var(--ui-gap-xl);
+        margin-top: var(--ui-gap-xl, 1rem);
       }
 
       .oc-startup-surface__actions .oc-button {
@@ -167,11 +167,18 @@
         font-family: inherit;
       }
 
+      :root[data-theme="dark"]:has(.oc-startup-surface[data-failed="true"]) {
+        color-scheme: dark;
+      }
+
       .oc-startup-surface[data-failed="true"] {
-        --oc-startup-progress-width: min(calc(600px * var(--ui-scale)), 100%);
+        /* Module and stylesheet requests may fail together. Keep recovery usable on its own. */
+        --oc-startup-progress-width: min(calc(600px * var(--ui-scale, 1)), 100%);
+        box-sizing: border-box;
         justify-content: safe center;
+        min-height: 100dvh;
         overflow: auto;
-        padding: var(--ui-gap-3xl);
+        padding: var(--ui-gap-3xl, 1.5rem);
       }
 
       .oc-startup-surface[data-failed="true"] > * {
@@ -181,28 +188,29 @@
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__mark {
         animation: none;
         border-radius: var(--oc-radius-large);
-        height: calc(72px * var(--ui-scale));
-        margin-bottom: var(--ui-gap-2xl);
-        width: calc(72px * var(--ui-scale));
+        height: calc(72px * var(--ui-scale, 1));
+        margin-bottom: var(--ui-gap-2xl, 1.25rem);
+        width: calc(72px * var(--ui-scale, 1));
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__mark img {
-        height: calc(46px * var(--ui-scale));
-        width: calc(46px * var(--ui-scale));
+        height: calc(46px * var(--ui-scale, 1));
+        width: calc(46px * var(--ui-scale, 1));
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__title {
         font-size: var(--ui-font-page);
+        font-weight: var(--ui-font-weight-strong, 600);
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__description {
-        margin-top: var(--ui-gap-md);
+        margin-top: var(--ui-gap-md, 0.5rem);
         max-width: var(--oc-startup-progress-width);
         text-wrap: balance;
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__feedback {
-        margin-top: var(--ui-gap-3xl);
+        margin-top: var(--ui-gap-3xl, 1.5rem);
       }
 
       .oc-startup-surface[data-failed="true"] .oc-startup-surface__progress,
@@ -322,11 +330,7 @@
       }
 
       @media (max-height: 640px) {
-        :root[data-startup-hydrating="true"] body {
-        opacity: 0;
-      }
-
-      .oc-startup-surface {
+        .oc-startup-surface {
           padding-block: calc(28px * var(--ui-scale));
         }
 
@@ -571,8 +575,10 @@
       </main>
     </div>
     <script type="application/json" id="oc-startup-copy">%OPENCORVUS_STARTUP_COPY%</script>
-    <script type="module">
-      await (async () => {
+    <!-- Keep the startup owner in the document so it can report a failed module fetch. -->
+    <script>
+      void (async () => {
+        "use strict"
         const eventName = "overlay:startup-progress"
         const element = (name) => document.getElementById("oc-startup-" + name)
         const title = element("title")
@@ -626,6 +632,7 @@
         const prefsCorrupt = (value) =>
           typeof value.message === "string" && value.message.includes("persisted overlay settings payload is invalid")
         const failureCopy = (value) => {
+          if (value.failureKind === "moduleLoad") return [copy.failedTitle, copy.moduleFailed]
           if (pendingArchive(value)) return [copy.archivePendingTitle, copy.archivePendingDescription]
           if (prefsCorrupt(value)) return [copy.resetUiPreferencesTitle, copy.resetUiPreferencesDescription]
           const kind = value.failureKind
@@ -725,20 +732,26 @@
           currentProgress = value
           openError = ""
           setConfirmation(false)
-          details.open = value.phase === "failed" && !failureCopy(value)
+          details.open = value.phase === "failed" && (!failureCopy(value) || value.failureKind === "moduleLoad")
           renderProgress()
           if (value.phase === "ready") loadApplication()
         }
         const tauri = window.__TAURI__
         let frontendFailed = false
-        const failFrontend = (error) => {
+        const failFrontend = (error, failureKind) => {
           frontendFailed = true
           delete document.documentElement.dataset.startupHydrating
-          update({ payload: { phase: "failed", message: error instanceof Error ? error.message : String(error) } })
+          update({ payload: { phase: "failed", failureKind, message: error instanceof Error ? error.message : String(error) } })
         }
-        const onError = (event) => failFrontend(event.error ?? event.message)
+        const onError = (event) => {
+          if (event.target === window) return failFrontend(event.error ?? event.message)
+          const script = event.target
+          if (script instanceof HTMLScriptElement && script.type === "module" && script.src) {
+            failFrontend(new URL(script.src).pathname, "moduleLoad")
+          }
+        }
         const onRejection = (event) => failFrontend(event.reason)
-        window.addEventListener("error", onError)
+        window.addEventListener("error", onError, true)
         window.addEventListener("unhandledrejection", onRejection)
         window.__opencorvusStartup = Object.freeze({
           ready,
@@ -752,7 +765,7 @@
           mounted(mountedGeneration) {
             if (mountedGeneration !== generation) throw new Error("Startup generation changed during mount")
             unlisten?.()
-            window.removeEventListener("error", onError)
+            window.removeEventListener("error", onError, true)
             window.removeEventListener("unhandledrejection", onRejection)
           },
         })

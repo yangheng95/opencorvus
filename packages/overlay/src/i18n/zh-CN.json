@@ -84,6 +84,7 @@
   "startup.preparing_message": "正在准备 OpenCorvus…",
   "startup.failed_title": "OpenCorvus 无法启动",
   "startup.failed_description": "请查看下方诊断信息，然后重试。",
+  "startup.module_failed": "应用加载失败。请使用服务启动时显示的完整地址打开，或检查连接后重试。",
   "startup.view_log": "查看日志",
   "startup.reset_ui_preferences": "重置界面偏好",
   "startup.reset_ui_preferences_title": "浏览器界面偏好数据已损坏",

@@ -120668,26 +120668,6 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigJsonError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -120844,20 +120824,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigJsonError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
                 }
               }
             },
@@ -120997,26 +120964,6 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigJsonError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {

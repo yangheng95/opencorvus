@@ -5,6 +5,7 @@ const startupKeys = {
   preparingMessage: "startup.preparing_message",
   failedTitle: "startup.failed_title",
   failedDescription: "startup.failed_description",
+  moduleFailed: "startup.module_failed",
   retry: "common.retry",
   viewLog: "startup.view_log",
   resetUiPreferences: "startup.reset_ui_preferences",

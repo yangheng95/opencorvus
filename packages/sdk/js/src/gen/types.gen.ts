@@ -39024,10 +39024,6 @@ export type ProviderDiscoveryScanErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
-   */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
-  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError | PluginInitializationUnavailableError
@@ -39092,7 +39088,7 @@ export type ProviderDiscoveryActivateErrors = {
   /**
    * Inspected provider candidate changed
    */
-  409: ProviderDiscoveryStaleSelectionError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ProviderDiscoveryStaleSelectionError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -39150,10 +39146,6 @@ export type ProviderDiscoveryDismissErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
-  /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
-   */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */

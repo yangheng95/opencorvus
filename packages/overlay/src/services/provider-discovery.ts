@@ -161,6 +161,7 @@ function ensureMutationSubscription(): void {
 
 export async function scanLocalProviders(options?: {
   refresh?: boolean
+  reportFailure?: boolean
   directory?: string
   authority?: ApiAuthority
 }): Promise<ProviderDiscoveryReport | null> {
@@ -212,6 +213,7 @@ export async function scanLocalProviders(options?: {
       !(error instanceof ApiAuthorityChangedError) &&
       !(error instanceof DOMException && error.name === "AbortError")
     ) {
+      if (options?.reportFailure) setDiscoveryError({ cause: error })
       AppLog.warn("provider-discovery", "local provider scan failed", {
         error: formatErrorDetails(error),
       })
