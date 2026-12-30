@@ -29,6 +29,7 @@ export const ProviderInUseByAutomationError = NamedError.create(
 
 export interface ActiveAutomationModelBinding {
   definitionID: string
+  status: "active" | "paused"
   scope: "session" | "project" | "global" | null
   providerID: string
   modelID: string | null
@@ -37,6 +38,40 @@ export interface ActiveAutomationModelBinding {
   worktree: string | null
   sessionProjectID: string | null
   sessionDirectory: string | null
+}
+
+export interface BlockingAutomationBinding {
+  definitionID: string
+  status: "active" | "paused"
+}
+
+export function formatProviderInUseByAutomationMessage(input: {
+  operation: "remove" | "config_unavailable" | "disconnect"
+  providerID: string
+  scope: "project" | "global"
+  bindings: ReadonlyArray<BlockingAutomationBinding>
+}): string {
+  const statusByID = new Map<string, "active" | "paused">()
+  for (const binding of input.bindings) {
+    if (!statusByID.has(binding.definitionID)) statusByID.set(binding.definitionID, binding.status)
+  }
+  const automationIDs = [...statusByID.keys()].sort()
+  const statuses = new Set(statusByID.values())
+  const hasActive = statuses.has("active")
+  const hasPaused = statuses.has("paused")
+  const qualifier =
+    hasActive && hasPaused
+      ? "active and paused scheduled automation(s)"
+      : hasPaused && !hasActive
+        ? "paused scheduled automation(s)"
+        : "active scheduled automation(s)"
+  const action =
+    input.operation === "remove"
+      ? `Cannot remove provider "${input.providerID}" from ${input.scope} scope while ${qualifier} bind it`
+      : input.operation === "config_unavailable"
+        ? `Cannot make provider "${input.providerID}" unavailable in ${input.scope} scope while ${qualifier} bind it`
+        : `Cannot disconnect credentials for provider "${input.providerID}" while ${qualifier} depend on it`
+  return `${action}: ${automationIDs.join(", ")}. Update their model binding or delete those automations first.`
 }
 
 /**
@@ -48,6 +83,7 @@ export function activeAutomationModelBindings(providerID?: string): ActiveAutoma
     db
       .select({
         definitionID: AutomationTable.definition_id,
+        status: AutomationTable.status,
         scope: AutomationTable.scope,
         providerID: AutomationTable.model_provider_id,
         modelID: AutomationTable.model_id,
@@ -108,12 +144,12 @@ export async function blockingActiveAutomationsForProvider(input: {
   currentProjectID?: string
   currentDirectory?: string
   catalogFor: (directory: string | null) => Promise<Awaited<ReturnType<typeof Provider.validationCatalog>>>
-}): Promise<string[]> {
+}): Promise<BlockingAutomationBinding[]> {
   const bindings = activeAutomationModelBindings(input.providerID)
   if (bindings.length === 0) return []
 
   const catalogs = new Map<string | null, Awaited<ReturnType<typeof Provider.validationCatalog>>>()
-  const blocked = new Set<string>()
+  const blocked = new Map<string, "active" | "paused">()
   for (const binding of bindings) {
     const projectID = binding.scope === "session" ? binding.sessionProjectID : binding.projectID
     const directory = binding.scope === "session" ? binding.sessionDirectory : binding.worktree
@@ -123,7 +159,7 @@ export async function blockingActiveAutomationsForProvider(input: {
       }
     }
     if (!binding.modelID || (binding.scope !== "global" && !directory)) {
-      blocked.add(binding.definitionID)
+      blocked.set(binding.definitionID, binding.status)
       continue
     }
     let catalog = catalogs.get(directory)
@@ -132,10 +168,12 @@ export async function blockingActiveAutomationsForProvider(input: {
       catalogs.set(directory, catalog)
     }
     if (!bindingResolvableInCatalog(catalog, binding)) {
-      blocked.add(binding.definitionID)
+      blocked.set(binding.definitionID, binding.status)
     }
   }
-  return [...blocked].sort()
+  return [...blocked.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([definitionID, status]) => ({ definitionID, status }))
 }
 
 /**
@@ -173,27 +211,35 @@ export async function assertAutomationsSupportedByConfigTransition(input: {
     ]),
   )
 
-  const blockedByProvider = new Map<string, Set<string>>()
+  const blockedByProvider = new Map<string, Map<string, "active" | "paused">>()
   for (const binding of matching) {
     if (!bindingResolvableInCatalog(beforeCatalog, binding)) continue
     if (bindingResolvableInCatalog(afterCatalog, binding)) continue
-    let set = blockedByProvider.get(binding.providerID)
-    if (!set) {
-      set = new Set<string>()
-      blockedByProvider.set(binding.providerID, set)
+    let map = blockedByProvider.get(binding.providerID)
+    if (!map) {
+      map = new Map<string, "active" | "paused">()
+      blockedByProvider.set(binding.providerID, map)
     }
-    set.add(binding.definitionID)
+    map.set(binding.definitionID, binding.status)
   }
   if (blockedByProvider.size === 0) return
 
-  const [providerID, ids] = [...blockedByProvider.entries()].sort(([a], [b]) => a.localeCompare(b))[0]!
-  const automationIDs = [...ids].sort()
+  const [providerID, blockedMap] = [...blockedByProvider.entries()].sort(([a], [b]) => a.localeCompare(b))[0]!
+  const blockingBindings: BlockingAutomationBinding[] = [...blockedMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([definitionID, status]) => ({ definitionID, status }))
+  const automationIDs = blockingBindings.map((item) => item.definitionID)
   const reportedScope = input.errorScope ?? input.scope
   throw new ProviderInUseByAutomationError({
     providerID,
     scope: reportedScope,
     automationIDs,
-    message: `Cannot make provider "${providerID}" unavailable in ${reportedScope} scope while active scheduled automation(s) bind it: ${automationIDs.join(", ")}. Pause, update, or delete those automations first.`,
+    message: formatProviderInUseByAutomationMessage({
+      operation: "config_unavailable",
+      providerID,
+      scope: reportedScope,
+      bindings: blockingBindings,
+    }),
   })
 }
 
@@ -209,7 +255,7 @@ export async function assertAuthDisconnectAllowedByAutomations(providerID: strin
 
   const { Config } = await import("@/config/config")
   const { Instance } = await import("@/project/instance")
-  const blocked = new Set<string>()
+  const blocked = new Map<string, "active" | "paused">()
   const pairCache = new Map<
     string,
     {
@@ -253,15 +299,23 @@ export async function assertAuthDisconnectAllowedByAutomations(providerID: strin
     const { before, after } = await catalogsFor(scope, directory)
     if (!bindingResolvableInCatalog(before, binding)) continue
     if (!bindingResolvableInCatalog(after, binding)) {
-      blocked.add(binding.definitionID)
+      blocked.set(binding.definitionID, binding.status)
     }
   }
   if (blocked.size === 0) return
-  const automationIDs = [...blocked].sort()
+  const blockingBindings: BlockingAutomationBinding[] = [...blocked.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([definitionID, status]) => ({ definitionID, status }))
+  const automationIDs = blockingBindings.map((item) => item.definitionID)
   throw new ProviderInUseByAutomationError({
     providerID,
     scope: "global",
     automationIDs,
-    message: `Cannot disconnect credentials for provider "${providerID}" while active scheduled automation(s) depend on it: ${automationIDs.join(", ")}. Pause, update, or delete those automations first.`,
+    message: formatProviderInUseByAutomationMessage({
+      operation: "disconnect",
+      providerID,
+      scope: "global",
+      bindings: blockingBindings,
+    }),
   })
 }

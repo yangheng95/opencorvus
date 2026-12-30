@@ -28,6 +28,8 @@ export type HookExecutionResult = {
   stdout: string
   stderr: string
   truncated?: boolean
+  transport?: "command" | "http"
+  httpStatus?: number
 }
 
 async function captureHookText(
@@ -95,10 +97,11 @@ export async function executeHttpHook(input: {
       timedOut: false,
       stdout: "",
       stderr: "Invalid HTTP hook URL: must use an http: or https: URL with a host",
+      transport: "http",
     }
   }
   if (input.signal?.aborted) {
-    return { exitCode: null, timedOut: false, stdout: "", stderr: "HTTP hook aborted" }
+    return { exitCode: null, timedOut: false, stdout: "", stderr: "HTTP hook aborted", transport: "http" }
   }
   const parsedUrl = new URL(url)
   const allowPrivate = input.entry.allow_private_network === true
@@ -120,6 +123,7 @@ export async function executeHttpHook(input: {
           timedOut: false,
           stdout: "",
           stderr: `Blocked HTTP hook target: private or loopback host '${parsedUrl.hostname}' is denied by default (set allow_private_network: true to allow)`,
+          transport: "http",
         }
       }
       if (net.isIP(normalizedHost) === 0) {
@@ -165,6 +169,7 @@ export async function executeHttpHook(input: {
               timedOut: timedOutByTimer,
               stdout: "",
               stderr: error instanceof Error ? error.message : String(error),
+              transport: "http",
             }
           }
           return {
@@ -172,6 +177,7 @@ export async function executeHttpHook(input: {
             timedOut: false,
             stdout: "",
             stderr: `HTTP hook DNS lookup failed for '${parsedUrl.hostname}': ${error instanceof Error ? error.message : String(error)}`,
+            transport: "http",
           }
         }
         if (resolved.length === 0) {
@@ -180,6 +186,7 @@ export async function executeHttpHook(input: {
             timedOut: false,
             stdout: "",
             stderr: `HTTP hook DNS lookup returned no addresses for '${parsedUrl.hostname}'`,
+            transport: "http",
           }
         }
         for (const candidate of resolved) {
@@ -189,6 +196,7 @@ export async function executeHttpHook(input: {
               timedOut: false,
               stdout: "",
               stderr: `Blocked HTTP hook target: host '${parsedUrl.hostname}' resolved to private or loopback address '${candidate.address}' (set allow_private_network: true to allow)`,
+              transport: "http",
             }
           }
         }
@@ -213,18 +221,43 @@ export async function executeHttpHook(input: {
     const captured = await captureHookText(response.body, "http")
     const text = captured.text
     if (response.status === 403 || response.status === 422) {
-      return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}`, truncated: captured.truncated }
+      return {
+        exitCode: 2,
+        timedOut: false,
+        stdout: text,
+        stderr: text || `HTTP ${response.status}`,
+        truncated: captured.truncated,
+        transport: "http",
+        httpStatus: response.status,
+      }
     }
     if (!response.ok) {
-      return { exitCode: 1, timedOut: false, stdout: text, stderr: `HTTP ${response.status}: ${text}`, truncated: captured.truncated }
+      return {
+        exitCode: 1,
+        timedOut: false,
+        stdout: text,
+        stderr: `HTTP ${response.status}: ${text}`,
+        truncated: captured.truncated,
+        transport: "http",
+        httpStatus: response.status,
+      }
     }
-    return { exitCode: 0, timedOut: false, stdout: text, stderr: "", truncated: captured.truncated }
+    return {
+      exitCode: 0,
+      timedOut: false,
+      stdout: text,
+      stderr: "",
+      truncated: captured.truncated,
+      transport: "http",
+      httpStatus: response.status,
+    }
   } catch (error) {
     return {
       exitCode: timedOutByTimer || input.signal?.aborted ? null : 1,
       timedOut: timedOutByTimer,
       stdout: "",
       stderr: error instanceof Error ? error.message : String(error),
+      transport: "http",
     }
   } finally {
     clearTimeout(timer)
@@ -246,7 +279,7 @@ export async function executeHookCommand(input: {
     return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload, signal: input.signal })
   }
   if (input.signal?.aborted) {
-    return { exitCode: null, timedOut: false, stdout: "", stderr: "Command hook aborted" }
+    return { exitCode: null, timedOut: false, stdout: "", stderr: "Command hook aborted", transport: "command" }
   }
 
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
@@ -299,6 +332,7 @@ export async function executeHookCommand(input: {
       timedOut: false,
       stdout: "",
       stderr: error instanceof Error ? error.message : String(error),
+      transport: "command",
     }
   }
 
@@ -343,6 +377,7 @@ export async function executeHookCommand(input: {
       stdout: stdoutCaptured.text,
       stderr: stderrCaptured.text || exitError,
       truncated: stdoutCaptured.truncated,
+      transport: "command",
     }
   } finally {
     clearTimeout(timer)

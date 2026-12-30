@@ -327,7 +327,7 @@ test("CO-04 truncated JSON distinguishes unrelated metadata from a hook-specific
     })
   }
   const metadata = JSON.stringify([{ reason: "decoy", decision: "block", content: '}"[' }])
-  await expect(decide(`{"metadata":${metadata},"body":"`)).rejects.toMatchObject({ causeClass: "command" })
+  await expect(decide(`{"metadata":${metadata},"body":"`)).rejects.toMatchObject({ causeClass: "http", httpStatus: 200 })
   await expect(decide(`{"metadata":${metadata},"hookSpecificOutput":{"decision":"deny","reason":"real"},"body":"`))
     .rejects.toMatchObject({ causeClass: "policy", reason: "real… (hook JSON output truncated at limit)" })
 })

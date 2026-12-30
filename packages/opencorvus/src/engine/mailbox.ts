@@ -13,6 +13,7 @@ import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineInteractionRequestTable, EngineTaskTable } from "./engine.sql"
 import { projectInteractionRowInTransaction } from "./store"
 import {
+  MailboxAcknowledgementPayload,
   MailboxAgentMessagePayload,
   MailboxAction,
   MailboxCategory,
@@ -617,29 +618,41 @@ function mailboxSourceEvent(messageID: string): ProtocolEventRow | undefined {
   return event && isMailboxSourceEvent(event.type, event.payload) ? event : undefined
 }
 
+type MailboxAcknowledgementPayloadType = z.infer<typeof MailboxAcknowledgementPayload>
+
 function emitMailboxAcknowledgement(source: ProtocolEventRow, messageID: string, action: MailboxAction) {
   const taskID = protocolEventTaskID(source)
   if (!taskID) throw new Error(`Mailbox source event ${messageID} has no task identity`)
-  return EngineProtocol.emitInTransaction(
-    Event.MailboxAcknowledged,
-    {
-      taskID,
-      messageID,
-      action,
-      summary: `Mailbox item ${action}`,
-    },
-    {
-      sessionID: source.session_id ?? undefined,
-      source: "operator",
-      target: source.source,
-      causationID: messageID,
-      correlationID: messageID,
-    },
-  )
+  const properties = MailboxAcknowledgementPayload.parse({
+    taskID,
+    messageID,
+    action,
+    summary: `Mailbox item ${action}`,
+  })
+  const event = EngineProtocol.emitInTransaction(Event.MailboxAcknowledged, properties, {
+    sessionID: source.session_id ?? undefined,
+    source: "operator",
+    target: source.source,
+    causationID: messageID,
+    correlationID: messageID,
+  })
+  return { event, properties }
+}
+
+function publishMailboxAcknowledgements(acknowledgements: readonly MailboxAcknowledgementPayloadType[]) {
+  for (const properties of acknowledgements) {
+    GlobalBus.emit("event", {
+      directory: "global",
+      payload: {
+        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
+        properties,
+      },
+    })
+  }
 }
 
 export function acknowledgeMailboxItem(input: { messageID: string; action: MailboxAction }) {
-  const result = Database.immediateTransaction(() => {
+  const { response, acknowledgements } = Database.immediateTransaction(() => {
     const source = mailboxSourceEvent(input.messageID)
     if (!source || !protocolEventTaskID(source)) throw new MailboxItemNotFoundError(input.messageID)
     const state = mailboxState().get(input.messageID)
@@ -648,78 +661,62 @@ export function acknowledgeMailboxItem(input: { messageID: string; action: Mailb
       (input.action === "read" && state?.readAt !== undefined) ||
       (input.action === "archive" && state?.archivedAt !== undefined) ||
       (input.action === "restore" && state?.archivedAt === undefined)
-    if (alreadyApplied) return { changed: false, messageID: input.messageID, action: input.action }
-    const event = emitMailboxAcknowledgement(source, input.messageID, input.action)
-    return { changed: true, eventID: event.id, messageID: input.messageID, action: input.action }
+    if (alreadyApplied) {
+      return {
+        response: { changed: false, messageID: input.messageID, action: input.action },
+        acknowledgements: [] as MailboxAcknowledgementPayloadType[],
+      }
+    }
+    const { event, properties } = emitMailboxAcknowledgement(source, input.messageID, input.action)
+    return {
+      response: { changed: true, eventID: event.id, messageID: input.messageID, action: input.action },
+      acknowledgements: [properties],
+    }
   })
-  if (result.changed) {
-    GlobalBus.emit("event", {
-      directory: "global",
-      payload: {
-        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
-        properties: {
-          messageID: result.messageID,
-          action: result.action,
-          eventID: result.eventID,
-        },
-      },
-    })
-  }
-  return result
+  publishMailboxAcknowledgements(acknowledgements)
+  return response
 }
 
 export function acknowledgeAllMailboxItemsRead(): MailboxReadAllResult {
-  const result = Database.immediateTransaction(() => {
+  const { response, acknowledgements } = Database.immediateTransaction(() => {
     const state = mailboxState()
-    let changedCount = 0
+    const committed: MailboxAcknowledgementPayloadType[] = []
     for (const row of allMailboxSourceRows()) {
       const itemState = state.get(row.event.id)
       if (itemState?.deletedAt !== undefined || itemState?.archivedAt !== undefined || itemState?.readAt !== undefined)
         continue
-      emitMailboxAcknowledgement(row.event, row.event.id, "read")
-      changedCount += 1
+      committed.push(emitMailboxAcknowledgement(row.event, row.event.id, "read").properties)
     }
-    return MailboxReadAllResult.parse({ changedCount })
+    return {
+      response: MailboxReadAllResult.parse({ changedCount: committed.length }),
+      acknowledgements: committed,
+    }
   })
-  if (result.changedCount > 0) {
-    GlobalBus.emit("event", {
-      directory: "global",
-      payload: {
-        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
-        properties: { action: "read", changedCount: result.changedCount },
-      },
-    })
-  }
-  return result
+  publishMailboxAcknowledgements(acknowledgements)
+  return response
 }
 
 export function deleteMailboxItems(input: { messageIDs: string[] }): MailboxDeleteResult {
   const messageIDs = [...new Set(input.messageIDs)]
-  const result = Database.immediateTransaction(() => {
+  const { response, acknowledgements } = Database.immediateTransaction(() => {
     const sources = messageIDs.map((messageID) => {
       const source = mailboxSourceEvent(messageID)
       if (!source || !protocolEventTaskID(source)) throw new MailboxItemNotFoundError(messageID)
       return { messageID, source }
     })
     const state = mailboxState()
-    let changedCount = 0
+    const committed: MailboxAcknowledgementPayloadType[] = []
     for (const { messageID, source } of sources) {
       if (state.get(messageID)?.deletedAt !== undefined) continue
-      emitMailboxAcknowledgement(source, messageID, "delete")
-      changedCount += 1
+      committed.push(emitMailboxAcknowledgement(source, messageID, "delete").properties)
     }
-    return MailboxDeleteResult.parse({ changedCount })
+    return {
+      response: MailboxDeleteResult.parse({ changedCount: committed.length }),
+      acknowledgements: committed,
+    }
   })
-  if (result.changedCount > 0) {
-    GlobalBus.emit("event", {
-      directory: "global",
-      payload: {
-        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
-        properties: { action: "delete", messageIDs, changedCount: result.changedCount },
-      },
-    })
-  }
-  return result
+  publishMailboxAcknowledgements(acknowledgements)
+  return response
 }
 
 export function isMailboxChangeEventType(type: string, payload?: unknown): boolean {

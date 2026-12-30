@@ -204,7 +204,7 @@ function completedTurnContinuousGoalID(sessionID: string): string | undefined {
     if (!scope) return undefined
     const { lineage, tasks, ids } = scope
     const latestUserRow = db
-      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+      .select({ id: MessageTable.id, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created, data: MessageTable.data })
       .from(MessageTable)
       .where(
         and(
@@ -217,8 +217,6 @@ function completedTurnContinuousGoalID(sessionID: string): string | undefined {
       .limit(1)
       .get()
     if (!latestUserRow) return undefined
-    const latestUser = Message.User.safeParse({ ...latestUserRow.data, id: latestUserRow.id, sessionID })
-    const controllerWake = latestUser.success ? controllerInputReason(latestUser.data) : undefined
 
     const e = ProtocolEventTable
     const completed = db
@@ -247,11 +245,12 @@ function completedTurnContinuousGoalID(sessionID: string): string | undefined {
 
     for (const entry of completed) {
       if (!entry.goalID) continue
-      const isControllerTurnForGoal = controllerWake?.goalID === entry.goalID
+      const userLineage = resolveUserTurnLineageInTransaction(db, latestUserRow, entry.goalID)
+      const isControllerTurnForGoal = userLineage.isGoalTurn
       const isAgentTurnCompletingGoal =
         entry.author !== "user" &&
         entry.author !== "owner-control" &&
-        latestUserRow.timeCreated <= entry.emittedAt
+        userLineage.rootUserTimeCreated <= entry.emittedAt
       if (!isControllerTurnForGoal && !isAgentTurnCompletingGoal) continue
 
       const settledFinalAssistant = db
@@ -395,15 +394,190 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
   return continuousGoalPromptContext(sessionID, toolIDs).blocks
 }
 
+type PersistedMessageRow = {
+  id: string
+  sessionID: string
+  timeCreated: number
+  data: (typeof MessageTable.$inferSelect)["data"]
+}
+
+function governingGoalInputSessionIDsInTransaction(
+  db: Database.TxOrDb,
+  goal: Pick<ContinuousGoalView, "owner" | "sessionID" | "projectID">,
+): string[] {
+  if (goal.owner.kind !== "task") return [goal.sessionID]
+  const orchestratorSessionIDs = db
+    .select({ id: SessionTable.id })
+    .from(SessionTable)
+    .where(
+      and(
+        eq(SessionTable.project_id, goal.projectID),
+        eq(SessionTable.parent_id, goal.sessionID),
+        eq(SessionTable.kind, "orchestrator"),
+      ),
+    )
+    .all()
+    .map((row) => row.id)
+  return orchestratorSessionIDs.length > 0 ? [goal.sessionID, ...orchestratorSessionIDs] : [goal.sessionID]
+}
+
+function readMessageRowInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  messageID: string,
+): PersistedMessageRow | undefined {
+  return db
+    .select({
+      id: MessageTable.id,
+      sessionID: MessageTable.session_id,
+      timeCreated: MessageTable.time_created,
+      data: MessageTable.data,
+    })
+    .from(MessageTable)
+    .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, messageID)))
+    .get()
+}
+
+function isMissionProcessRecoveryWake(user: Message.User): string[] | undefined {
+  const wakeReason = user.extra?.wake_reason
+  if (!wakeReason || typeof wakeReason !== "object" || Array.isArray(wakeReason)) return undefined
+  const record = wakeReason as Record<string, unknown>
+  if (record.source !== "mission.process_recovery") return undefined
+  const ids = Array.isArray(record.interruptedAssistantMessageIDs)
+    ? record.interruptedAssistantMessageIDs.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : []
+  return ids
+}
+
+/**
+ * Trace a governing user-role turn back through chained continuations, mid-turn
+ * `next_step` steers, and `mission.process_recovery` wakes to determine whether
+ * it belongs to an admitted continuous-goal turn and what original user turn
+ * timestamp started it.
+ */
+function resolveUserTurnLineageInTransaction(
+  db: Database.TxOrDb,
+  rootRow: PersistedMessageRow,
+  goalID: string,
+  previousMessageID?: string,
+): { isGoalTurn: boolean; rootUserTimeCreated: number } {
+  const visited = new Set<string>()
+  const queue: PersistedMessageRow[] = [rootRow]
+  let earliestNonRecoveryTimeCreated: number | undefined
+  let steps = 0
+  const MAX_STEPS = 32
+
+  const enqueueUserByID = (sessionID: string, userMessageID: string) => {
+    if (!userMessageID || visited.has(userMessageID)) return
+    const row = readMessageRowInTransaction(db, sessionID, userMessageID)
+    if (row && row.data.role === "user") queue.push(row)
+  }
+
+  const enqueueAssistantInputs = (sessionID: string, assistantRow: PersistedMessageRow) => {
+    const parsedAssistant = Message.Assistant.safeParse({
+      ...assistantRow.data,
+      id: assistantRow.id,
+      sessionID,
+    })
+    if (!parsedAssistant.success) return
+    for (const inputID of Message.acceptedInputMessageIDs(parsedAssistant.data)) {
+      enqueueUserByID(sessionID, inputID)
+    }
+  }
+
+  while (queue.length > 0 && steps < MAX_STEPS) {
+    const current = queue.shift()!
+    if (visited.has(current.id)) continue
+    visited.add(current.id)
+    steps += 1
+    const parsed = Message.User.safeParse({ ...current.data, id: current.id, sessionID: current.sessionID })
+    if (!parsed.success || parsed.data.copySources) continue
+    const user = parsed.data
+    if (controllerInputReason(user)?.goalID === goalID) {
+      return { isGoalTurn: true, rootUserTimeCreated: current.timeCreated }
+    }
+    if (previousMessageID && user.id === previousMessageID) {
+      return { isGoalTurn: true, rootUserTimeCreated: current.timeCreated }
+    }
+
+    const recoveryAssistantIDs = isMissionProcessRecoveryWake(user)
+    if (recoveryAssistantIDs !== undefined) {
+      if (recoveryAssistantIDs.length > 0) {
+        const assistantRows = db
+          .select({
+            id: MessageTable.id,
+            sessionID: MessageTable.session_id,
+            timeCreated: MessageTable.time_created,
+            data: MessageTable.data,
+          })
+          .from(MessageTable)
+          .where(and(eq(MessageTable.session_id, current.sessionID), inArray(MessageTable.id, recoveryAssistantIDs)))
+          .all()
+        for (const assistantRow of assistantRows) {
+          enqueueAssistantInputs(current.sessionID, assistantRow)
+        }
+      }
+    } else {
+      earliestNonRecoveryTimeCreated =
+        earliestNonRecoveryTimeCreated === undefined
+          ? current.timeCreated
+          : Math.min(earliestNonRecoveryTimeCreated, current.timeCreated)
+    }
+
+    try {
+      const chain = continuationInputs(user)
+      for (const refID of chain ?? []) {
+        if (refID !== current.id) enqueueUserByID(current.sessionID, refID)
+      }
+    } catch {
+      // Malformed continuation metadata stops traversal cleanly without throwing during usage capture.
+    }
+
+    if (user.deliveryLane === "next_step") {
+      const priorAssistant = db
+        .select({
+          id: MessageTable.id,
+          sessionID: MessageTable.session_id,
+          timeCreated: MessageTable.time_created,
+          data: MessageTable.data,
+        })
+        .from(MessageTable)
+        .where(
+          and(
+            eq(MessageTable.session_id, current.sessionID),
+            sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${current.timeCreated}, ${current.id})`,
+            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+            sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
+          ),
+        )
+        .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+        .limit(1)
+        .get()
+      if (priorAssistant) enqueueAssistantInputs(current.sessionID, priorAssistant)
+    }
+  }
+
+  return {
+    isGoalTurn: false,
+    rootUserTimeCreated: earliestNonRecoveryTimeCreated ?? rootRow.timeCreated,
+  }
+}
+
 function shouldAttributeUsageToInactiveGoal(sessionID: string, goal: ContinuousGoalView): boolean {
   return Database.readSnapshot((db) => {
     const ownerSessionID = goal.sessionID
+    const governingSessionIDs = governingGoalInputSessionIDsInTransaction(db, goal)
     const latestUserRow = db
-      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+      .select({
+        id: MessageTable.id,
+        sessionID: MessageTable.session_id,
+        timeCreated: MessageTable.time_created,
+        data: MessageTable.data,
+      })
       .from(MessageTable)
       .where(
         and(
-          eq(MessageTable.session_id, ownerSessionID),
+          inArray(MessageTable.session_id, governingSessionIDs),
           sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
           sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
         ),
@@ -411,12 +585,45 @@ function shouldAttributeUsageToInactiveGoal(sessionID: string, goal: ContinuousG
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
       .limit(1)
       .get()
-    if (!latestUserRow) return false
-    const latestUser = Message.User.safeParse({ ...latestUserRow.data, id: latestUserRow.id, sessionID: ownerSessionID })
-    const controllerWake = latestUser.success ? controllerInputReason(latestUser.data) : undefined
-    if (controllerWake?.goalID === goal.id) return true
-
     const e = ProtocolEventTable
+    if (!latestUserRow) {
+      if (goal.status !== "budget_limited") return false
+      const latestUsage = db
+        .select({ emittedAt: e.emitted_at })
+        .from(e)
+        .where(
+          and(
+            eq(e.aggregate_type, "stream"),
+            eq(e.aggregate_id, goal.id),
+            eq(e.type, "continuous_goal.usage"),
+          ),
+        )
+        .orderBy(desc(e.seq))
+        .limit(1)
+        .get()
+      return latestUsage !== undefined
+    }
+
+    const latestContinuation = db
+      .select({ id: e.id })
+      .from(e)
+      .where(
+        and(
+          eq(e.aggregate_type, goal.owner.kind === "task" ? "task" : "session"),
+          eq(e.aggregate_id, goal.owner.id),
+          eq(e.type, GOAL_CONTINUATION),
+          eq(sql`json_extract(${e.payload}, '$.goal_id')`, goal.id),
+        ),
+      )
+      .orderBy(desc(e.seq))
+      .limit(1)
+      .get()
+    const previousMessageID = latestContinuation
+      ? goalContinuationIdentity({ id: latestContinuation.id }).messageID
+      : undefined
+    const userLineage = resolveUserTurnLineageInTransaction(db, latestUserRow, goal.id, previousMessageID)
+    if (userLineage.isGoalTurn) return true
+
     if (goal.status === "budget_limited") {
       const latestUsage = db
         .select({ emittedAt: e.emitted_at })
@@ -431,7 +638,7 @@ function shouldAttributeUsageToInactiveGoal(sessionID: string, goal: ContinuousG
         .orderBy(desc(e.seq))
         .limit(1)
         .get()
-      return latestUsage !== undefined && latestUserRow.timeCreated <= latestUsage.emittedAt
+      return latestUsage !== undefined && userLineage.rootUserTimeCreated <= latestUsage.emittedAt
     }
 
     const boundaryCondition =
@@ -455,8 +662,8 @@ function shouldAttributeUsageToInactiveGoal(sessionID: string, goal: ContinuousG
     const effectiveStoppedAt = Math.max(goal.updatedAt, latestBoundary?.emittedAt ?? 0)
     // Only turns already created strictly before the pause/block boundary finish billing;
     // newly submitted manual user turns after pause/block never drain the goal's tokenBudget.
-    if (latestUserRow.timeCreated >= effectiveStoppedAt) return false
-    if (sessionID !== ownerSessionID) {
+    if (userLineage.rootUserTimeCreated >= effectiveStoppedAt) return false
+    if (!governingSessionIDs.includes(sessionID)) {
       const childSession = db
         .select({ created: SessionTable.time_created })
         .from(SessionTable)

@@ -12,6 +12,8 @@ import {
   ProviderInUseByAutomationError,
   activeAutomationModelBindings,
   blockingActiveAutomationsForProvider,
+  formatProviderInUseByAutomationMessage,
+  type BlockingAutomationBinding,
 } from "@/config/automation-model-dependencies"
 import { samePath } from "@/project/project-identity"
 import { mergeWithNullDelete } from "@/config/parse"
@@ -238,7 +240,7 @@ async function blockingActiveAutomationsForProviderRemoval(input: {
   scope: "project" | "global"
   currentProjectID?: string
   candidate: Config.Source
-}): Promise<string[]> {
+}): Promise<BlockingAutomationBinding[]> {
   return blockingActiveAutomationsForProvider({
     providerID: input.providerID,
     scope: input.scope,
@@ -294,8 +296,13 @@ export async function removeProvider(input: {
           throw new ProviderInUseByAutomationError({
             providerID: input.providerID,
             scope: input.scope,
-            automationIDs: blockingAutomations,
-            message: `Cannot remove provider "${input.providerID}" from ${input.scope} scope while active scheduled automation(s) bind it: ${blockingAutomations.join(", ")}. Pause, update, or delete those automations first.`,
+            automationIDs: blockingAutomations.map((item) => item.definitionID),
+            message: formatProviderInUseByAutomationMessage({
+              operation: "remove",
+              providerID: input.providerID,
+              scope: input.scope,
+              bindings: blockingAutomations,
+            }),
           })
         }
         removedReferences = dependencies

@@ -23,35 +23,49 @@ const log = Log.create({ service: "declarative-hooks" })
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 const MAX_LOG_PREVIEW_CHARS = 500
 
-type DeclarativeHookBlockCauseClass = "configuration" | "policy" | "command" | "timeout"
+type DeclarativeHookBlockCauseClass = "configuration" | "policy" | "command" | "http" | "timeout"
+
+function sanitizeHookHttpStatus(status: unknown): number | undefined {
+  return typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+    ? status
+    : undefined
+}
 
 class DeclarativeHookBlockedError extends Error {
   readonly code = "DECLARATIVE_HOOK_BLOCKED"
+  public readonly httpStatus: number | undefined
   constructor(
     public readonly event: DeclarativeHookEvent,
     public readonly hookName: string,
     public readonly reason: string,
     public readonly causeClass: DeclarativeHookBlockCauseClass = "policy",
+    httpStatus?: number,
   ) {
     super(`Declarative hook ${hookName} blocked ${event}: ${reason}`)
     this.name = "DeclarativeHookBlockedError"
+    this.httpStatus = sanitizeHookHttpStatus(httpStatus)
   }
 
-  /** Sanitized public HTTP/CLI contract — excludes raw commands, host paths, env, and stderr. */
+  /** Sanitized public HTTP/CLI contract — excludes raw commands, host paths, URLs, env, headers, and stderr/body. */
   toObject() {
     const publicMessage =
       this.causeClass === "configuration"
         ? `Request blocked by invalid hook configuration on ${this.event}.`
         : this.causeClass === "timeout"
           ? `Request blocked because a declarative hook timed out on ${this.event}.`
-          : this.causeClass === "command"
-            ? `Request blocked because a fail-closed declarative hook failed on ${this.event}.`
-            : `Request blocked by a declarative hook on ${this.event}.`
+          : this.causeClass === "http"
+            ? this.httpStatus !== undefined
+              ? `Request blocked because a fail-closed HTTP declarative hook failed with status ${this.httpStatus} on ${this.event}.`
+              : `Request blocked because a fail-closed HTTP declarative hook failed on ${this.event}.`
+            : this.causeClass === "command"
+              ? `Request blocked because a fail-closed declarative hook failed on ${this.event}.`
+              : `Request blocked by a declarative hook on ${this.event}.`
     return {
       name: this.name,
       data: {
         event: this.event,
         causeClass: this.causeClass,
+        ...(this.httpStatus !== undefined ? { httpStatus: this.httpStatus } : {}),
         message: publicMessage,
       },
     }
@@ -565,7 +579,11 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       projectFeedback(`<hook-feedback hook="${escapeHtml(hookName)}">\n${safeText}\n</hook-feedback>`)
     }
 
-    const handleHookBlock = (reason: string, causeClass: DeclarativeHookBlockCauseClass = "policy"): "recorded" | "observed" => {
+    const handleHookBlock = (
+      reason: string,
+      causeClass: DeclarativeHookBlockCauseClass = "policy",
+      httpStatus?: number,
+    ): "recorded" | "observed" => {
       if (stopControl) {
         stopControl.blocked = true
         stopControl.hookName = hookName
@@ -582,36 +600,42 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         appendFeedback(reason)
         return "observed"
       }
-      throw new DeclarativeHookBlockedError(event, hookName, reason, causeClass)
+      throw new DeclarativeHookBlockedError(event, hookName, reason, causeClass, httpStatus)
     }
 
     const outcome = (result: HookExecutionResult) => {
-      const fields = { event, hookName, source, async: entry.async === true }
+      const transport = result.transport ?? resolveDeclarativeHookKind(entry)
+      const transportFailureCauseClass: DeclarativeHookBlockCauseClass = transport === "http" ? "http" : "command"
+      const fields = { event, hookName, source, transport, async: entry.async === true }
       if (result.timedOut) {
         const timeoutMs = entry.timeout_ms ?? DEFAULT_TIMEOUT_MS
         log.warn("declarative hook timed out", { ...fields, timeoutMs })
         return {
           block: entry.fail_closed ? `Hook timed out after ${timeoutMs}ms` : undefined,
           causeClass: "timeout" as const,
+          httpStatus: undefined,
         }
       }
       if (result.exitCode === 0) return
       if (result.exitCode === null) {
         log.info("declarative hook cancelled", fields)
-        return { block: undefined, causeClass: "command" as const }
+        return { block: undefined, causeClass: transportFailureCauseClass, httpStatus: undefined }
       }
       log.warn("declarative hook exited non-zero", {
         ...fields,
         exitCode: result.exitCode,
+        ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
         hasStderr: result.stderr.length > 0,
         stderrBytes: Buffer.byteLength(result.stderr, "utf8"),
         stderrTruncated: result.stderr.length > MAX_LOG_PREVIEW_CHARS,
       })
       const reason = result.stderr || result.stdout || (result.exitCode === 2
         ? "Blocked by declarative hook (exit code 2)" : `Hook exited with code ${result.exitCode}`)
+      const isPolicy = result.exitCode === 2
       return {
-        block: result.exitCode === 2 || entry.fail_closed ? reason : undefined,
-        causeClass: result.exitCode === 2 ? ("policy" as const) : ("command" as const),
+        block: isPolicy || entry.fail_closed ? reason : undefined,
+        causeClass: isPolicy ? ("policy" as const) : transportFailureCauseClass,
+        httpStatus: !isPolicy && transport === "http" ? result.httpStatus : undefined,
       }
     }
 
@@ -714,7 +738,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 
     const failure = outcome(result)
     if (failure) {
-      if (failure.block && handleHookBlock(failure.block, failure.causeClass) === "recorded") break
+      if (failure.block && handleHookBlock(failure.block, failure.causeClass, failure.httpStatus) === "recorded") break
       continue
     }
 
@@ -731,7 +755,9 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         { event, hookName, source },
       )
       if (entry.fail_closed) {
-        if (handleHookBlock(reason, "command") === "recorded") break
+        const transport = result.transport ?? resolveDeclarativeHookKind(entry)
+        const malformedCauseClass: DeclarativeHookBlockCauseClass = transport === "http" ? "http" : "command"
+        if (handleHookBlock(reason, malformedCauseClass, transport === "http" ? result.httpStatus : undefined) === "recorded") break
       } else {
         appendFeedback(reason)
       }

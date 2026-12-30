@@ -436,11 +436,13 @@ export function summaryControlFailure(control: SessionControl.Record) {
       data?.causeClass === "configuration" ||
       data?.causeClass === "policy" ||
       data?.causeClass === "command" ||
+      data?.causeClass === "http" ||
       data?.causeClass === "timeout"
         ? data.causeClass
         : "policy"
+    const httpStatus = typeof data?.httpStatus === "number" ? data.httpStatus : undefined
     const message = typeof data?.message === "string" ? data.message : "Request blocked by a declarative hook."
-    return new DeclarativeHooks.DeclarativeHookBlockedError(event as never, "declarative", message, causeClass)
+    return new DeclarativeHooks.DeclarativeHookBlockedError(event as never, "declarative", message, causeClass, httpStatus)
   }
   if (error_name === MissingModelConfigError.name) {
     const parsed = MissingModelConfigError.Schema.shape.data.safeParse(error_data)
