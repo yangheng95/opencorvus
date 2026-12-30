@@ -110,6 +110,9 @@
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
+  min-inline-size: 11ch;
+  text-align: center;
+  white-space: nowrap;
   padding: 0 var(--ui-gap-xs);
 }
 

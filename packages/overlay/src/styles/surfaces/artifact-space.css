@@ -428,29 +428,31 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
     gap: var(--ui-gap-3xs) var(--ui-gap-xs);
   }
 
-  .artifact-space__search {
-    flex: 1 1 100%;
-    min-width: 0;
-    max-width: none;
-  }
-
   .artifact-space__project-filter,
   .artifact-space__owner-filter,
   .artifact-space__sort {
-    flex: 1 1 calc(64px * var(--ui-scale));
-    min-width: 0;
-  }
-
-  .artifact-space__toggles {
-    flex: 1 1 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    scrollbar-width: thin;
-  }
-
-  .artifact-space__toggles > * {
     flex: 0 0 auto;
+    min-width: calc(120px * var(--ui-scale));
+  }
+
+  @media (min-height: 821px) {
+    .artifact-space__search {
+      flex: 1 1 100%;
+      min-width: 0;
+      max-width: none;
+    }
+
+    .artifact-space__toggles {
+      flex: 1 1 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: thin;
+    }
+
+    .artifact-space__toggles > * {
+      flex: 0 0 auto;
+    }
   }
 
   .artifact-space__categories {

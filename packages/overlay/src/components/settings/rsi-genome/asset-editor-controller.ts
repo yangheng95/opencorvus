@@ -229,12 +229,16 @@ export function createAssetEditorController(genome: ReturnType<typeof createGeno
     assetReturnPath = null
     if (options?.restoreFocus !== false) {
       restoreTriggerFocus(target, () => {
-        if (!targetPath || !refs.panelRoot?.isConnected) return null
-        const buttons = refs.panelRoot.querySelectorAll<HTMLElement>('[data-ui="rsi-asset-edit-btn"]')
-        for (const button of buttons) {
-          if (button.dataset.assetPath === targetPath) return button
+        if (!refs.panelRoot?.isConnected) return null
+        if (targetPath) {
+          const buttons = refs.panelRoot.querySelectorAll<HTMLElement>('[data-ui="rsi-asset-edit-btn"]')
+          for (const button of buttons) {
+            if (button.dataset.assetPath === targetPath) return button
+          }
         }
-        return null
+        return refs.panelRoot.querySelector<HTMLElement>(
+          'input[type="search"]:not(:disabled), input:not(:disabled):not([type="hidden"])',
+        )
       })
     }
   }

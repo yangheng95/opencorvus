@@ -303,7 +303,10 @@ export function ProviderDiscoveryBanner() {
                       </span>
                       <div class="rail-notice-row__copy">
                         <div class="rail-notice-row__title-line">
-                          <strong class="rail-notice-row__title">
+                          <strong
+                            id={`provider-discovery-title-${entry.entryKind === "just_activated" ? `${entry.providerID}-${entry.fingerprint}` : `${entry.item.providerID}-${entry.item.fingerprint}`}`}
+                            class="rail-notice-row__title"
+                          >
                             {entry.entryKind === "just_activated"
                               ? entry.providerName
                               : entry.item.providerName}
@@ -357,6 +360,7 @@ export function ProviderDiscoveryBanner() {
                           tone="accent"
                           aria-disabled={busy() || undefined}
                           aria-busy={busy() || undefined}
+                          aria-labelledby={`provider-discovery-action-${entry.providerID}-${entry.fingerprint} provider-discovery-title-${entry.providerID}-${entry.fingerprint}`}
                           data-ui="provider-discovery-use-model"
                           onClick={() => {
                             if (busy()) return
@@ -368,7 +372,9 @@ export function ProviderDiscoveryBanner() {
                           }}
                         >
                           <Icon name={busy() ? "loading" : "check"} size="compact" />
-                          {t("discovery.action.use_model", { model: entry.defaultModelName })}
+                          <span id={`provider-discovery-action-${entry.providerID}-${entry.fingerprint}`}>
+                            {t("discovery.action.use_model", { model: entry.defaultModelName })}
+                          </span>
                         </Button>
                       ) : entry.item.action.kind === "use_model" ? (
                         <Button
@@ -378,6 +384,7 @@ export function ProviderDiscoveryBanner() {
                           tone="neutral"
                           aria-disabled={busy() || undefined}
                           aria-busy={busy() || undefined}
+                          aria-labelledby={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint} provider-discovery-title-${entry.item.providerID}-${entry.item.fingerprint}`}
                           data-ui="provider-discovery-use-model"
                           onClick={() => {
                             if (busy() || entry.item.action.kind !== "use_model") return
@@ -389,9 +396,11 @@ export function ProviderDiscoveryBanner() {
                           }}
                         >
                           <Icon name={busy() ? "loading" : "check"} size="compact" />
-                          {t("discovery.action.use_model", {
-                            model: entry.item.action.defaultModelName,
-                          })}
+                          <span id={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint}`}>
+                            {t("discovery.action.use_model", {
+                              model: entry.item.action.defaultModelName,
+                            })}
+                          </span>
                         </Button>
                       ) : entry.item.action.kind === "activate" ? (
                         <Button
@@ -401,6 +410,7 @@ export function ProviderDiscoveryBanner() {
                           tone="accent"
                           aria-disabled={busy() || undefined}
                           aria-busy={busy() || undefined}
+                          aria-labelledby={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint} provider-discovery-title-${entry.item.providerID}-${entry.item.fingerprint}`}
                           data-ui="provider-discovery-activate"
                           onClick={() => {
                             if (busy()) return
@@ -408,11 +418,13 @@ export function ProviderDiscoveryBanner() {
                           }}
                         >
                           <Icon name={busy() ? "loading" : "plus"} size="compact" />
-                          {busy()
-                            ? t("discovery.action.activating")
-                            : entry.item.sourceKind === "local_runtime"
-                              ? t("discovery.action.connect_local")
-                              : t("discovery.action.activate")}
+                          <span id={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint}`}>
+                            {busy()
+                              ? t("discovery.action.activating")
+                              : entry.item.sourceKind === "local_runtime"
+                                ? t("discovery.action.connect_local")
+                                : t("discovery.action.activate")}
+                          </span>
                         </Button>
                       ) : (
                         <Button
@@ -422,6 +434,7 @@ export function ProviderDiscoveryBanner() {
                           tone="neutral"
                           aria-disabled={busy() || undefined}
                           aria-busy={busy() || undefined}
+                          aria-labelledby={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint} provider-discovery-title-${entry.item.providerID}-${entry.item.fingerprint}`}
                           data-ui="provider-discovery-auth"
                           onClick={() => {
                             if (busy()) return
@@ -430,7 +443,9 @@ export function ProviderDiscoveryBanner() {
                           }}
                         >
                           <Icon name={busy() ? "loading" : "interaction-permission"} size="compact" />
-                          {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                          <span id={`provider-discovery-action-${entry.item.providerID}-${entry.item.fingerprint}`}>
+                            {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                          </span>
                         </Button>
                       )}
 

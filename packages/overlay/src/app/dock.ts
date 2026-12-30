@@ -83,7 +83,13 @@ export function closeSideChatSurface(): void {
     setRightDockVisible(false)
     return
   }
-  void closeRightDockTab(sideChatTab.id)
+  const dock = document.getElementById("rightDock")
+  const origin = document.activeElement
+  void closeRightDockTab(sideChatTab.id).then((closed) => {
+    if (closed && rightDockOpen()) {
+      restoreRightDockFocus(dock, origin)
+    }
+  })
 }
 
 type RightDockReveal = (view: HTMLElement) => void

@@ -94,6 +94,7 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
     menuElement.style.left = `${Math.round(left)}px`
     menuElement.style.bottom = `${Math.round(bottom)}px`
     menuElement.style.width = `${Math.round(width)}px`
+    menuElement.style.minWidth = "0px"
     menuElement.style.zIndex = "var(--ui-z-popover)"
 
     const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))

@@ -496,7 +496,7 @@
   overflow: auto;
 }
 
-@container file-editor-pane (max-height: 460px) {
+@container file-editor-pane (max-height: 580px) {
   .msg-artifact-file__pdf-preview .msg-artifact-file__toolbar {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -517,7 +517,7 @@
 
   .msg-artifact-file__pdf-preview > .pdf-reading-layout {
     flex: 1 1 0;
-    min-height: calc(96px * var(--ui-scale));
+    min-height: calc(120px * var(--ui-scale));
   }
 }
 

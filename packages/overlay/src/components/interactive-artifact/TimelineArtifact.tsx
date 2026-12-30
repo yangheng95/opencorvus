@@ -59,14 +59,19 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           label.removeAttribute("aria-hidden")
           continue
         }
-        let rect = label.getBoundingClientRect()
+        const labelRect = label.getBoundingClientRect()
+        let rect = labelRect
         if (typeof document.createRange === "function" && label.firstChild) {
           const range = document.createRange()
           range.selectNodeContents(label)
           const rangeRect = range.getBoundingClientRect()
           if (rangeRect.width > 0) rect = rangeRect
         }
-        const clipped = timelineAxisLabelClipped(rect, panelRect, 1)
+        const clipBounds = {
+          left: Math.max(panelRect.left, labelRect.left),
+          right: Math.min(panelRect.right, labelRect.right),
+        }
+        const clipped = timelineAxisLabelClipped(rect, clipBounds, 1)
         if (clipped) {
           label.style.visibility = "hidden"
           label.setAttribute("aria-hidden", "true")
