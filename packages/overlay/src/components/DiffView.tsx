@@ -592,7 +592,28 @@ export function TextDiffView(props: {
         footer={<Button type="button" variant="outline" size="md" tone="neutral" onClick={() => setReaderOpen(false)}>
           {t("common.close")}
         </Button>}>
-        <div class="diff-version-reader" onKeyDown={handleKeyDown}>
+        <div
+          class="diff-version-reader"
+          onKeyDown={handleKeyDown}
+          ref={(node) => {
+            const onCaptureKeyDown = (event: KeyboardEvent) => {
+              if (
+                event.key === "Escape" &&
+                !event.defaultPrevented &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey &&
+                !event.shiftKey
+              ) {
+                event.preventDefault()
+                event.stopPropagation()
+                setReaderOpen(false)
+              }
+            }
+            node.addEventListener("keydown", onCaptureKeyDown, { capture: true })
+            onCleanup(() => node.removeEventListener("keydown", onCaptureKeyDown, { capture: true }))
+          }}
+        >
           <div class="diff-version-reader__context">
             <Show when={versionPath()}>{(path) => <p class="diff-version-reader__path">{filePathLabel(path())}</p>}</Show>
             <p class="diff-version-reader__hint">{t("diff.find_version_hint")}</p>

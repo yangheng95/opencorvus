@@ -314,6 +314,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       anchorRef={slotRef}
       placement="top-start"
       gutter={6}
+      overflowPadding={44}
       slide={false}
       fitViewport
     >

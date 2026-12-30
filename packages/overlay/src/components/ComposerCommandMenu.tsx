@@ -87,17 +87,30 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
 
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
     const anchorRect = anchor.getBoundingClientRect()
+    const gap = Math.round(8 * scale)
+    const margin = Math.round(12 * scale)
+    const titlebarBottom = document.querySelector<HTMLElement>(".titlebar")?.getBoundingClientRect().bottom ?? 0
+    const topInset = Math.max(margin, Math.ceil(titlebarBottom) + gap)
     const width = Math.min(420 * scale, Math.max(260 * scale, anchorRect.width), Math.max(200, window.innerWidth - 16))
     const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
-    const bottom = Math.max(8, window.innerHeight - anchorRect.top + Math.round(8 * scale))
+    const spaceAbove = Math.max(0, Math.floor(anchorRect.top - gap - topInset))
+    const spaceBelow = Math.max(0, Math.floor(window.innerHeight - anchorRect.bottom - gap - margin))
+    const openBelow = spaceAbove < Math.ceil(120 * scale) && spaceBelow > spaceAbove
+
     menuElement.style.position = "fixed"
     menuElement.style.left = `${Math.round(left)}px`
-    menuElement.style.bottom = `${Math.round(bottom)}px`
     menuElement.style.width = `${Math.round(width)}px`
     menuElement.style.minWidth = "0px"
     menuElement.style.zIndex = "var(--ui-z-popover)"
+    if (openBelow) {
+      menuElement.style.top = `${Math.round(anchorRect.bottom + gap)}px`
+      menuElement.style.bottom = "auto"
+    } else {
+      menuElement.style.top = "auto"
+      menuElement.style.bottom = `${Math.max(margin, Math.round(window.innerHeight - anchorRect.top + gap))}px`
+    }
 
-    const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
+    const availableMenuHeight = openBelow ? spaceBelow : spaceAbove
     menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
 
     const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")

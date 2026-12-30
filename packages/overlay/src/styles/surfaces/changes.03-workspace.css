@@ -168,14 +168,14 @@
     grid-column: 1;
     grid-row: 2;
     display: grid;
-    grid-template-rows: auto minmax(calc(340px * var(--ui-scale)), 1fr);
+    grid-template-rows: auto minmax(calc(240px * var(--ui-scale)), 1fr);
     min-width: 0;
     min-height: 0;
     overflow: visible;
   }
 
   .changes-review-content:has(.changes-list[data-virtualized="true"]) {
-    grid-template-rows: minmax(0, calc(120px * var(--ui-scale))) minmax(calc(340px * var(--ui-scale)), 1fr);
+    grid-template-rows: minmax(0, min(calc(168px * var(--ui-scale)), 32vh)) minmax(calc(240px * var(--ui-scale)), 1fr);
   }
 
   .changes-review-workspace > .changes-file-controls {
@@ -189,14 +189,14 @@
     grid-column: 1;
     grid-row: 1;
     min-height: calc(88px * var(--ui-scale));
-    max-height: calc(120px * var(--ui-scale));
+    max-height: min(calc(168px * var(--ui-scale)), 32vh);
     border-left: 0;
     border-bottom: var(--oc-border-width) solid var(--divider-soft);
   }
 
   .changes-diff-pane {
     grid-row: 2;
-    min-height: calc(220px * var(--ui-scale));
+    min-height: calc(240px * var(--ui-scale));
     max-height: min(calc(580px * var(--ui-scale)), 75vh);
   }
 

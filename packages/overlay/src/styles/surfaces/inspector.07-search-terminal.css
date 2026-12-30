@@ -44,8 +44,8 @@
 }
 
 .workspace-search-panel__query {
-  flex: 1 1 calc(220px * var(--ui-scale));
-  min-width: min(100%, calc(190px * var(--ui-scale)));
+  flex: 1 1 calc(260px * var(--ui-scale));
+  min-width: min(100%, calc(240px * var(--ui-scale)));
 }
 
 .workspace-search-panel__options {

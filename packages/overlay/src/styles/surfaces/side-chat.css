@@ -132,6 +132,9 @@
   min-height: 0;
   overflow: auto;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: default;
 }
 .side-chat-panel__viewport:has(.side-chat-scroll-dock) .side-chat-panel__scroll {
   padding-bottom: calc(var(--oc-density-icon-button) + var(--ui-gap-md));

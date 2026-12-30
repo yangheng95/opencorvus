@@ -44,6 +44,12 @@ export function GenomeView(input: { model: GenomeModel }) {
       return t("rsi.qualify.isolation_unavailable", { backend: isolation.backend })
     }
   })
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    queueMicrotask(() => {
+      if (settingsToggleButton?.isConnected) settingsToggleButton.focus()
+    })
+  }
   return (
     <SettingsPanel
       ref={(node) => {
@@ -51,6 +57,21 @@ export function GenomeView(input: { model: GenomeModel }) {
       }}
       class="rsi-genome-panel"
       data-ui="rsi-genome-panel"
+      onKeyDown={(event) => {
+        if (
+          settingsOpen() &&
+          !event.defaultPrevented &&
+          event.key === "Escape" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeSettings()
+        }
+      }}
     >
       <div class="rsi-topbar" data-ui="rsi-panel-heading" tabIndex={-1} aria-label={t("rsi.header_title")}>
         <div class="rsi-segmented" role="group" aria-label={t("rsi.scope.aria")}>
@@ -200,12 +221,7 @@ export function GenomeView(input: { model: GenomeModel }) {
               tone="accent"
               size="sm"
               data-ui="rsi-settings-back"
-              onClick={() => {
-                setSettingsOpen(false)
-                queueMicrotask(() => {
-                  if (settingsToggleButton?.isConnected) settingsToggleButton.focus()
-                })
-              }}
+              onClick={closeSettings}
             >
               {t("rsi.settings.done")}
             </Button>

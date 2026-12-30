@@ -47,14 +47,16 @@ export function QuotationSelection(props: {
     const gap = Math.ceil(8 * scale)
     const estimatedHeight = Math.ceil(40 * scale)
     const estimatedWidth = Math.ceil(260 * scale)
-    const fitsAbove = rect.top - estimatedHeight - gap >= 8
+    const scrollPort = start.closest<HTMLElement>(".conversation-messages, .side-chat-panel__scroll")
+    const minTop = Math.max(8, Math.ceil((scrollPort?.getBoundingClientRect().top ?? 0) + gap))
+    const fitsAbove = rect.top - estimatedHeight - gap >= minTop
     const top = fitsAbove
       ? rect.top - estimatedHeight - gap
       : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + gap)
     setSelection({
       quote,
       x: Math.max(12, Math.min(rect.left, window.innerWidth - estimatedWidth)),
-      y: Math.max(8, top),
+      y: Math.max(minTop, top),
     })
   }
   const clear = () => setSelection(undefined)
@@ -89,7 +91,11 @@ export function QuotationSelection(props: {
       ref={root}
       class="quotation-scope"
       onKeyDown={(event) => {
-        if (!event.defaultPrevented && isPlainEscapeKey(event)) clear()
+        if (selection() && !event.defaultPrevented && isPlainEscapeKey(event)) {
+          event.preventDefault()
+          event.stopPropagation()
+          clear()
+        }
       }}
     >
       {props.children}

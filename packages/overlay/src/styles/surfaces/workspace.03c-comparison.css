@@ -216,8 +216,16 @@
 
 .file-comparison-diff {
   flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
   min-height: calc(160px * var(--ui-scale));
-  overflow: clip;
+  overflow-x: auto;
+  overflow-y: clip;
   border: var(--oc-border-width) solid var(--divider-soft);
   border-radius: var(--oc-radius-large);
+}
+
+.file-comparison-diff > .diff-text-comparison {
+  min-width: 0;
+  width: 100%;
 }

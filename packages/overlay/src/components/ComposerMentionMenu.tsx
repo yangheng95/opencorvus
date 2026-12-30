@@ -94,6 +94,8 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     const anchorRect = anchor.getBoundingClientRect()
     const gap = Math.round(8 * scale)
     const margin = Math.round(12 * scale)
+    const titlebarBottom = document.querySelector<HTMLElement>(".titlebar")?.getBoundingClientRect().bottom ?? 0
+    const topInset = Math.max(margin, Math.ceil(titlebarBottom) + gap)
     const width = Math.min(420 * scale, Math.max(260 * scale, anchorRect.width), Math.max(200, window.innerWidth - 16))
     const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
     const panelRect = panel.getBoundingClientRect()
@@ -106,7 +108,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     const minUsableListboxHeight = listbox
       ? Math.ceil(stickyHeaderHeight + Math.max(firstOptionHeight, 48 * scale) + 8)
       : 0
-    const spaceAbove = Math.max(0, Math.floor(anchorRect.top - gap - margin))
+    const spaceAbove = Math.max(0, Math.floor(anchorRect.top - gap - topInset))
     const spaceBelow = Math.max(0, Math.floor(window.innerHeight - anchorRect.bottom - gap - margin))
     const openBelow = spaceAbove < menuChromeHeight + minUsableListboxHeight && spaceBelow > spaceAbove
 
