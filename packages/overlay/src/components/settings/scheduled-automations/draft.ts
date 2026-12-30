@@ -183,6 +183,22 @@ export function shouldShowAutomationBlocker(input: Readonly<{
   )
 }
 
+/**
+ * Give each validation blocker a single visible owner: when the active blocker
+ * is already rendered inline beneath its own field, suppress the duplicate top
+ * form summary banner.
+ */
+export function selectAutomationFormSummaryBlocker(input: Readonly<{
+  blockers: readonly AutomationDraftValidationBlocker[]
+  inlineShown: ReadonlySet<AutomationDraftValidationBlocker>
+  showBlocker: boolean
+}>): AutomationDraftValidationBlocker | undefined {
+  if (!input.showBlocker) return undefined
+  const first = input.blockers[0]
+  if (!first || input.inlineShown.has(first)) return undefined
+  return first
+}
+
 export function canSubmitAutomationDraft(input: Readonly<{
   busy: boolean
   name: string

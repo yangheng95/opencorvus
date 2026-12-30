@@ -9,6 +9,11 @@
   background: var(--subtle-1);
 }
 
+.file-editor-pane:has(.cm-search) .markdown-outline {
+  max-height: min(10vh, calc(44px * var(--ui-scale)));
+  padding-block: var(--ui-gap-3xs);
+}
+
 .markdown-outline ol {
   margin: 0;
   padding: 0;

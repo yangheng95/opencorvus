@@ -541,7 +541,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       if (snapshot.length) {
         const title = resolvedTitle()
         const outcome = await confirmRunningTerminalClose({
-          targets: [{ tabID: props.tabID, paneIndex: props.paneIndex, title, commands: snapshot }],
+          targets: [{ tabID: props.tabID, paneIndex: props.paneIndex, scope: "session", title, commands: snapshot }],
           isCurrent: current,
         })
         if (outcome === "cancelled" || outcome === "settled") return

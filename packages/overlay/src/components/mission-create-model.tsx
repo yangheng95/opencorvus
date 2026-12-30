@@ -47,6 +47,7 @@ export interface MissionCreateDialogProps {
 export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const modeHelpID = createUniqueId()
   const squadSearchHelpID = createUniqueId()
+  const leaveFeedbackID = createUniqueId()
   const [mode, setMode] = createSignal<MissionCreateMode>("ai")
   const [title, setTitle] = createSignal("")
   const [request, setRequest] = createSignal("")
@@ -97,6 +98,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     expertSquadList?: HTMLDivElement
     submitFeedback?: HTMLDivElement
     leaveFeedback?: HTMLDivElement
+    keepEditingRef?: HTMLButtonElement
   } = {}
   let leaveAction: (() => void) | undefined
   let leaveReturnFocus: HTMLElement | undefined
@@ -177,9 +179,15 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     leaveAction = action
     setLeaving(true)
     queueMicrotask(() => {
-      if (disposed || !props.open || generation !== dialogGeneration || !leaving() || !refs.leaveFeedback?.isConnected) return
-      refs.leaveFeedback.scrollIntoView({ block: "nearest" })
-      refs.leaveFeedback.focus({ preventScroll: true })
+      if (disposed || !props.open || generation !== dialogGeneration || !leaving()) return
+      if (refs.leaveFeedback?.isConnected) {
+        refs.leaveFeedback.scrollIntoView({ block: "nearest" })
+      }
+      if (refs.keepEditingRef?.isConnected) {
+        refs.keepEditingRef.focus({ preventScroll: true })
+      } else if (refs.leaveFeedback?.isConnected) {
+        refs.leaveFeedback.focus({ preventScroll: true })
+      }
     })
   }
 
@@ -472,7 +480,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   return {
-    refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
+    refs, modeHelpID, squadSearchHelpID, leaveFeedbackID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
     hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel, modelNoteKey,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,

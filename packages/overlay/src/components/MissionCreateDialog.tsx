@@ -26,7 +26,7 @@ export type { MissionCreateRequest, MissionManualCreateRequest } from "./mission
 
 export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const {
-    refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
+    refs, modeHelpID, squadSearchHelpID, leaveFeedbackID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
     hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel, modelNoteKey,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,
@@ -93,10 +93,13 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             )}
           </Show>
           <Button
+            ref={(element) => { refs.keepEditingRef = element }}
             type="button"
             variant="outline"
             size="md"
             tone="neutral"
+            data-ui={leaving() ? "mission-create-keep-editing" : "mission-create-cancel"}
+            aria-describedby={leaving() ? leaveFeedbackID : undefined}
             aria-disabled={submitting() || undefined}
             aria-busy={submitting() || undefined}
             onClick={close}
@@ -109,6 +112,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               variant="outline"
               size="md"
               tone="danger"
+              data-ui="mission-create-discard"
               aria-disabled={submitting() || undefined}
               aria-busy={submitting() || undefined}
               onClick={discardInput}
@@ -159,10 +163,17 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         }}
       >
         <Show when={leaving()}>
-          <Feedback ref={(element) => { refs.leaveFeedback = element }} tone="warning" title={t("mission_board.unsaved.title")} tabIndex={-1}>
+          <Feedback
+            id={leaveFeedbackID}
+            ref={(element) => { refs.leaveFeedback = element }}
+            tone="warning"
+            title={t("mission_board.unsaved.title")}
+            tabIndex={-1}
+          >
             {t("mission_board.unsaved.message")}
           </Feedback>
         </Show>
+        <div class="mission-create-form__fields" inert={leaving() || undefined}>
         <div class="mission-create-form__mode">
           <SegmentedControl
             value={mode()}
@@ -558,6 +569,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             <span>{marketActionError()}</span>
           </div>
         </Show>
+        </div>
       </form>
     </Dialog>
   )

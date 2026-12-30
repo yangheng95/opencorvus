@@ -23,6 +23,7 @@ import { type createAutomationViewModel } from "./automation-view-model"
 import {
   automationDraftValidationBlockers,
   canSubmitAutomationDraft,
+  selectAutomationFormSummaryBlocker,
   shouldShowAutomationBlocker,
   type AutomationDraftValidationBlocker,
 } from "./draft"
@@ -87,10 +88,15 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
   const advancedRuleInvalid = () =>
     preset() === "custom" && !advancedRule().text.trim() && (touchedAdvancedRule() || advancedRule().authored)
   const activeBlockerMessage = createMemo(() => {
-    const first = validationBlockers()[0]
-    if (!first) return undefined
-    if (
-      shouldShowAutomationBlocker({
+    const inlineShown = new Set<AutomationDraftValidationBlocker>()
+    if (nameInvalid()) inlineShown.add("name")
+    if (promptInvalid()) inlineShown.add("prompt")
+    if (advancedRuleInvalid()) inlineShown.add("advancedRule")
+    if (preset() !== "custom" && !calendarComplete()) inlineShown.add("calendarFields")
+    const summaryBlocker = selectAutomationFormSummaryBlocker({
+      blockers: validationBlockers(),
+      inlineShown,
+      showBlocker: shouldShowAutomationBlocker({
         creating: creating(),
         touchedName: touchedName(),
         touchedPrompt: touchedPrompt(),
@@ -99,11 +105,9 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         prompt: prompt(),
         calendarComplete: calendarComplete(),
         formDirty: formDirty(),
-      })
-    ) {
-      return t(BLOCKER_MESSAGE_KEYS[first])
-    }
-    return undefined
+      }),
+    })
+    return summaryBlocker ? t(BLOCKER_MESSAGE_KEYS[summaryBlocker]) : undefined
   })
   const staticCanSubmit = () =>
     canSubmitAutomationDraft({

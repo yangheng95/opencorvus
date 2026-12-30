@@ -101,7 +101,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
       if (snapshot.length) {
         const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
         const outcome = await confirmRunningTerminalClose({
-          targets: [{ tabID: props.tabID, paneIndex: 1, title, commands: snapshot }],
+          targets: [{ tabID: props.tabID, paneIndex: 1, scope: "pane", title, commands: snapshot }],
           isCurrent: current,
         })
         if (outcome === "cancelled" || outcome === "settled") return

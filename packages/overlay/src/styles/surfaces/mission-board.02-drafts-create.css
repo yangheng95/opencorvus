@@ -82,6 +82,17 @@
   scrollbar-gutter: stable;
 }
 
+.mission-create-form__fields {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-xl);
+}
+
+.mission-create-form__fields[inert] {
+  opacity: var(--ui-opacity-dim);
+}
+
 .mission-create-form__mode {
   display: flex;
   min-width: 0;

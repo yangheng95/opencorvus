@@ -9,12 +9,24 @@ import {
 } from "./pty"
 import { t } from "../utils/i18n"
 
+export type TerminalCloseConfirmScope = "tab" | "pane" | "session"
+
 export interface TerminalCloseConfirmTarget {
   tabID: string
   paneIndex?: number
+  scope?: TerminalCloseConfirmScope
   title: string
   ptyID?: string
   commands: readonly PaneCommand[]
+}
+
+export function terminalCloseConfirmMessageKey(
+  target: Pick<TerminalCloseConfirmTarget, "paneIndex" | "scope">,
+): string {
+  const scope: TerminalCloseConfirmScope = target.scope ?? (target.paneIndex !== undefined ? "pane" : "tab")
+  if (scope === "pane") return "terminal.close_running_pane_message"
+  if (scope === "session") return "terminal.replace_running_message"
+  return "terminal.close_running_message"
 }
 
 export type TerminalCloseConfirmOutcome = "confirmed" | "cancelled" | "settled" | "stale"
@@ -41,9 +53,11 @@ export async function confirmRunningTerminalClose(input: {
   targets: readonly TerminalCloseConfirmTarget[]
   isCurrent: () => boolean
 }): Promise<TerminalCloseConfirmOutcome> {
-  const messages = input.targets.flatMap(({ title, commands }) => {
+  const messages = input.targets.flatMap((target) => {
+    const { title, commands } = target
     if (!shouldConfirmTerminalClose(commands.map((item) => item.command))) return []
-    return commands.map(({ command }) => t("terminal.close_running_message", { title, command }))
+    const key = terminalCloseConfirmMessageKey(target)
+    return commands.map(({ command }) => t(key, { title, command }))
   })
   if (messages.length === 0) return "confirmed"
 

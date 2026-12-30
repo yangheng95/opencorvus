@@ -96,6 +96,12 @@ export function toolFailurePresentation(value: unknown): {
       if (text) return { ...text, diagnostic: renderToolFailureCause(parsed.data), cancelled: false }
     }
     const path = record(metadata) ? (metadata as Record<string, unknown>).path : undefined
+    const fileInvalidReason =
+      parsed.data.kind === "tool-execution" && parsed.data.name === "FileInvalidPathError" && record(metadata)
+        ? (metadata as Record<string, unknown>).reason
+        : undefined
+    const fileReadOnly = fileInvalidReason === "read_only"
+    const fileManagedAttachment = fileInvalidReason === "managed_attachment"
     const script = parsed.data.kind === "tool-execution" && parsed.data.name === "RunScriptWorkerError" && record(metadata)
       ? metadata as Record<string, unknown> : undefined
     const scriptExit = script?.reason === "worker_exit" && typeof script.exitCode === "number" && Number.isInteger(script.exitCode)
@@ -114,7 +120,11 @@ export function toolFailurePresentation(value: unknown): {
     )
     const headline = missing
       ? t("tool.file_not_found")
-      : worktreeNotGit
+      : fileReadOnly
+        ? t("tool.file_read_only")
+        : fileManagedAttachment
+          ? t("tool.file_managed_attachment")
+          : worktreeNotGit
         ? t("tool.worktree_not_git")
         : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
         ? t("tool.file_write_conflict")
@@ -164,7 +174,11 @@ export function toolFailurePresentation(value: unknown): {
     })()
     const bodyMessage = missing
       ? typeof path === "string" ? t("explorer.error.not_found", { path }) : resolvedHeadline
-      : worktreeNotGit
+      : fileReadOnly
+        ? typeof path === "string" ? t("tool.file_read_only_hint", { path }) : resolvedHeadline
+        : fileManagedAttachment
+          ? typeof path === "string" ? t("tool.file_managed_attachment_hint", { path }) : resolvedHeadline
+          : worktreeNotGit
         ? t("tool.worktree_not_git_hint")
         : receiptSource
         ? t("tool.work_artifact_receipt_source_hint")

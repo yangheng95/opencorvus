@@ -456,7 +456,9 @@ export function createEditorCore(props: CodeEditorProps) {
             const panel = replaceInput.closest<HTMLElement>(".cm-panels")
             if (panel && panel.scrollHeight > panel.clientHeight) {
               const inputBottom = replaceInput.offsetTop + replaceInput.offsetHeight
-              if (inputBottom > panel.scrollTop + panel.clientHeight) {
+              if (inputBottom <= panel.clientHeight) {
+                panel.scrollTop = 0
+              } else if (inputBottom > panel.scrollTop + panel.clientHeight) {
                 panel.scrollTop = Math.max(0, inputBottom - panel.clientHeight)
               }
             }
