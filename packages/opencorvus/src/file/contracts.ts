@@ -237,6 +237,7 @@ export const InvalidPathError = NamedError.create(
   z.object({
     path: z.string(),
     message: z.string(),
+    reason: z.enum(["read_only", "managed_attachment"]).optional(),
   }),
 )
 

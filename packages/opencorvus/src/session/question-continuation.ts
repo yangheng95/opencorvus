@@ -7,7 +7,20 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
+import { sessionKindRequiresRuntimeContract } from "@/session/runtime-contract-validation"
+import { withImmediateParkToolResultControl } from "@/session/tool-result-control"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { taskExecutionEligible } from "@/engine/task-scope"
+import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
+import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-delivery"
 import { taskIDForSession } from "@/engine/task-session-lineage"
+import {
+  MissionExecutionClosingError,
+  MissionExecutionWakeClosedError,
+  MissionExecutionWakeNotOpenedError,
+  prepareMissionContinuationOwnership,
+} from "@/mission/execution-closure"
+import { Database, and, eq } from "@/storage/db"
 import { Question } from "@/question"
 import type { PermissionLoopHandoff } from "./permission-continuation"
 import { Log } from "@/util/log"
@@ -32,12 +45,23 @@ const log = Log.create({ service: "session.question-continuation" })
 
 type ResumableQuestionTerminal = Exclude<Question.TerminalPublication, { type: "question.abandoned" }>
 
+function isExecutableTaskOwner(taskID: string, projectID: string): boolean {
+  return Database.use((db) => {
+    const task = db
+      .select({ id: EngineTaskTable.id })
+      .from(EngineTaskTable)
+      .where(and(eq(EngineTaskTable.id, taskID), eq(EngineTaskTable.project_id, projectID), taskExecutionEligible))
+      .get()
+    return Boolean(task) && !isTaskStoppingInTransaction(db, taskID)
+  })
+}
+
 /**
- * Cross-process continuation runner for standalone `question` tool invocations.
- * Mirrors `createPermissionContinuationRunner`: settles the persisted running
+ * Unified cross-process continuation runner for `question` tool invocations
+ * across Standalone, Mission, and Task owners. Settles the persisted running
  * `ToolPart` from the committed `Question` terminal publication, completes the
- * recovered assistant message when all tools are settled, and hands off the
- * session loop to continue once.
+ * recovered assistant message when all tools are settled, and resumes the
+ * owning loop or Task control plane once.
  */
 export function createQuestionContinuationRunner(deps: QuestionContinuationDependencies) {
   return async function resumeQuestionContinuation(
@@ -50,13 +74,19 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
     if (session.projectID !== Instance.project.id) {
       throw new Error(`Question continuation ${request.id} belongs to a different Project`)
     }
-    if (session.kind === "mission" || taskIDForSession(session.id)) return "unresumable"
+    if (session.time.archived !== undefined) return "unresumable"
     if (Filesystem.resolve(Instance.directory) !== Filesystem.resolve(session.directory)) {
       return runWithInitializedIndependentProject({
         directory: session.directory,
         fn: () => resumeQuestionContinuation(request, terminal, options),
       })
     }
+
+    const taskID = taskIDForSession(session.id)
+    const isMission = session.kind === "mission"
+    if (taskID && !isExecutableTaskOwner(taskID, session.projectID)) return "unresumable"
+    const missionOwnership = isMission ? prepareMissionContinuationOwnership(session.id) : undefined
+    if (isMission && !missionOwnership) return "unresumable"
 
     const initial = MessageStore.toolInvocation({
       sessionID: request.sessionID,
@@ -66,8 +96,13 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
     if (initial.info.role !== "assistant" || !initial.toolPart || initial.toolPart.tool !== "question") {
       return "unresumable"
     }
+    const isTaskOrchestratorActivation = Boolean(taskID && initial.info.activationID)
     if (initial.info.time.completed !== undefined) {
-      return initial.toolPart.state.status === "completed" ? "resumed" : "unresumable"
+      if (initial.toolPart.state.status !== "completed") return "unresumable"
+      if (isTaskOrchestratorActivation && taskID) {
+        requestTaskControlScanInBackground(taskID, "question.continuation.settled")
+      }
+      return "resumed"
     }
 
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(session.id)) {
@@ -75,16 +110,40 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
     }
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(session.id)) return "live"
 
-    const abort = SessionPromptState.start(session.id, session.directory)
+    let abort: AbortSignal | undefined
+    try {
+      abort = missionOwnership
+        ? SessionPromptState.withPromptOwnerCapture(
+            session.id,
+            () => undefined,
+            () => SessionPromptState.start(session.id, session.directory),
+            missionOwnership.ownerPreflight,
+          )
+        : SessionPromptState.start(session.id, session.directory)
+    } catch (error) {
+      if (
+        MissionExecutionClosingError.isInstance(error) ||
+        MissionExecutionWakeClosedError.isInstance(error) ||
+        MissionExecutionWakeNotOpenedError.isInstance(error)
+      ) {
+        return "unresumable"
+      }
+      throw error
+    }
     if (!abort) return "live"
 
+    const ownerLifecycle = missionOwnership?.ownerLifecycle(abort)
     let resuming = false
+    let wakeTaskControlAfterFinish = false
     try {
       const owner = SessionPromptOwner.current(session.id)
       if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
       SessionPromptState.bindMessageOwner(session.id, request.tool.messageID, abort)
 
       const formatted = Question.formatQuestionToolResult(request.questions, terminal)
+      const toolMetadata = isTaskOrchestratorActivation
+        ? withImmediateParkToolResultControl(formatted.metadata)
+        : formatted.metadata
       let toolSettled = false
       await Session.processorWrites(session.id, abort)(async () => {
         abort.throwIfAborted()
@@ -107,7 +166,7 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
             input: current.toolPart.state.input,
             title: formatted.title,
             output: formatted.output,
-            metadata: formatted.metadata,
+            metadata: toolMetadata,
             time: Message.completedToolTime(start, terminal.properties.timeResolved),
           },
         })
@@ -122,7 +181,13 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
         owner,
       })
 
-      if (settled.status === "completed" && settled.disposition === "continue") {
+      if (isTaskOrchestratorActivation && taskID && settled.status === "completed") {
+        wakeTaskControlAfterFinish = true
+      } else if (
+        settled.status === "completed" &&
+        settled.disposition === "continue" &&
+        (!taskID || !sessionKindRequiresRuntimeContract(session.kind))
+      ) {
         let handedOff = false
         const resume = async () => {
           try {
@@ -136,6 +201,7 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
               },
             )
           } finally {
+            ownerLifecycle?.[Symbol.dispose]()
             if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
           }
           if (session.parentID) {
@@ -149,6 +215,7 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
             signal: abort,
             fn: () => resume(),
           }).catch(async (error: unknown) => {
+            ownerLifecycle?.[Symbol.dispose]()
             if (!handedOff) {
               await SessionPromptState.finish(session.id, abort, session.directory).catch(() => undefined)
             }
@@ -166,7 +233,13 @@ export function createQuestionContinuationRunner(deps: QuestionContinuationDepen
       }
       return "resumed"
     } finally {
-      if (!resuming) await SessionPromptState.finish(session.id, abort, session.directory)
+      if (!resuming) {
+        ownerLifecycle?.[Symbol.dispose]()
+        await SessionPromptState.finish(session.id, abort, session.directory)
+      }
+      if (wakeTaskControlAfterFinish && taskID) {
+        requestTaskControlScanInBackground(taskID, "question.continuation.settled")
+      }
     }
   }
 }

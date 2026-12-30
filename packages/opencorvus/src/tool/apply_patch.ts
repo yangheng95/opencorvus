@@ -82,6 +82,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const seenSourcePaths = new Set<string>()
     const physicalTargets = new Map<string, string>()
     const seenDestPaths = new Set<string>()
+    const createTargets = new Set<string>()
 
     // Phase 1: Complete pre-verification of all files, permissions, UTF-8 validity,
     // read-before-edit revision concurrency, and hunk replacements BEFORE any disk write.
@@ -103,6 +104,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           assertWellFormedUnicode(hunk.contents, `apply_patch add ${filePath}`)
           assertTextBytesNotBinary(Buffer.from(hunk.contents, "utf8"), filePath)
           seenDestPaths.add(key)
+          createTargets.add(key)
           await Patch.assertNewFileTargetDoesNotExist(filePath, "Add File", taskFileHost)
           fileChanges.push({
             filePath,
@@ -144,7 +146,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               throw new Error(`apply_patch verification failed: duplicate Move to target ${movePath}`)
             }
             seenDestPaths.add(moveKey)
-            if (!caseOnlyRename) physicalTargets.set(movePath, moveKey)
+            if (!caseOnlyRename) {
+              physicalTargets.set(movePath, moveKey)
+              createTargets.add(moveKey)
+            }
             await assertExternalDirectory(ctx, movePath)
             await scope.checkWrite(movePath)
             if (!caseOnlyRename) {
@@ -271,7 +276,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           if (FileTime.revisionKey(target) !== key) {
             throw new Error(`apply_patch verification failed: physical target changed for ${target}`)
           }
-          await File.assertEditableTarget(target)
+          await File.assertEditableTarget(target, undefined, { allowMissing: createTargets.has(key) })
         }
         for (const change of fileChanges) {
           if (change.oldBytes) {

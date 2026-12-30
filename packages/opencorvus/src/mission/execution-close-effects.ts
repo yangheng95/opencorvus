@@ -13,6 +13,7 @@ import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, desc, eq, lt } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
+import { Question } from "@/question"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
@@ -57,6 +58,19 @@ async function settleMissionPrompt(input: ClosingSession): Promise<void> {
     input.signal.throwIfAborted()
     const owner = SessionPromptOwner.current(session.id)
     if (!owner) {
+      if (SessionPromptOwner.unfinishedAssistantMessageIDs(session.id).length > 0) {
+        await sessionExecution.get().terminalize(session.id, input.signal, undefined, undefined, {
+          cancelled: {
+            reason: input.origin.reason,
+            cancellation: input.origin,
+          },
+        })
+      }
+      await Question.cancelPendingForSessions({
+        projectID: session.projectID,
+        sessionIDs: [session.id],
+        reason: input.origin.reason,
+      })
       // A local cancellation has already retired its own wake range.
       if (!local) SessionPromptOwner.stopHandoff(session.id, undefined, input.assertOwner)
       return
@@ -68,6 +82,11 @@ async function settleMissionPrompt(input: ClosingSession): Promise<void> {
           reason: input.origin.reason,
           cancellation: input.origin,
         },
+      })
+      await Question.cancelPendingForSessions({
+        projectID: session.projectID,
+        sessionIDs: [session.id],
+        reason: input.origin.reason,
       })
       input.signal.throwIfAborted()
       if (!SessionPromptOwner.stopHandoff(session.id, { authority: owner, observation }, input.assertOwner)) {

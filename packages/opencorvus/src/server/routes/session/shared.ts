@@ -1,4 +1,5 @@
 import { HTTPException } from "hono/http-exception"
+import z from "zod"
 import { Session } from "@/session"
 import { EngineService } from "@/task-api"
 import { Log } from "@/util/log"
@@ -20,6 +21,16 @@ export type PendingCompactionRequest = {
 }
 
 const MAX_COMPACTION_REQUEST_ID_LENGTH = 200
+
+export const CompactionRequestHeaderSchema = z.object({
+  "x-opencorvus-compaction-request": z
+    .string()
+    .optional()
+    .meta({
+      description:
+        "Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.",
+    }),
+})
 
 export function readCompactionRequestHeader(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined

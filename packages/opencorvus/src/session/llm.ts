@@ -253,7 +253,11 @@ export namespace LLM {
       Auth.get(input.model.providerID),
     ])
 
-    const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
+    const tools = !input.model.capabilities.toolcall
+      ? {}
+      : input.toolsPreResolved
+        ? input.tools
+        : resolveTools(input)
     const nativeComputer = isComputerDeclaration(tools[COMPUTER_TOOL])
     if (nativeComputer && !protocolCapabilities(input.model).tools.nativeComputer) {
       throw new Error("Native computer declaration does not match the resolved protocol")
@@ -309,7 +313,7 @@ export namespace LLM {
           baseParams,
         )
 
-    const toolChoice = input.toolChoice
+    const toolChoice = toolKeys.length === 0 ? undefined : input.toolChoice
     const requestOptions = ProviderTransform.optionsForToolRequest(
       input.model,
       nativeComputer ? { ...params.options, store: false } : params.options,
@@ -542,7 +546,8 @@ export namespace LLM {
     }
   }
 
-  export function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
+  export function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user"> & { model?: Provider.Model }) {
+    if (input.model?.capabilities.toolcall === false) return {}
     const toolIDs = Object.keys(input.tools)
     const visible = visibleExecutionToolIDs({ toolIDs, permission: input.agent.permission ?? [], switches: input.user?.tools })
     if (visible.length === toolIDs.length) return input.tools

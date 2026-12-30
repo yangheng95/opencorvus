@@ -273,7 +273,10 @@ test("BOM UTF-16 file readers expose exact read-only text and original downloads
       }))
       expect({ status: save.status, body: await save.json() }).toEqual({
         status: 400,
-        body: { name: "FileInvalidPathError", data: { path: name, message: `Cannot edit read-only file: ${name}` } },
+        body: {
+          name: "FileInvalidPathError",
+          data: { path: name, reason: "managed_attachment", message: `Cannot edit read-only file: ${name}` },
+        },
       })
       expect(await fs.readFile(absolute)).toEqual(bytes)
     }

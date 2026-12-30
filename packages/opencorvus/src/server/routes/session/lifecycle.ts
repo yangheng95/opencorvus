@@ -48,6 +48,7 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
 import {
   compactionRequestControlID,
+  CompactionRequestHeaderSchema,
   compactionRequestKey,
   compactionRequests,
   readCompactionRequestHeader,
@@ -466,6 +467,7 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
+      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",
@@ -683,6 +685,7 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
+      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",

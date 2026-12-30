@@ -165,6 +165,12 @@ export function structuredOutputReservation(input: {
   onSuccess: (output: unknown) => void
 }): ReservedStructuredOutputTool | undefined {
   if (input.format?.type !== "json_schema") return undefined
+  if (!input.model.capabilities.toolcall) {
+    throw new Message.StructuredOutputPayloadError({
+      message: `Model ${input.model.providerID}/${input.model.id} does not support tool calling required for StructuredOutput.`,
+      reason: "Model capabilities.toolcall is false; StructuredOutput requires tool calling.",
+    })
+  }
   return {
     name: "StructuredOutput",
     owner: { source: "structured", ref: `assistant:${input.assistantMessageID}:response-encoder` },

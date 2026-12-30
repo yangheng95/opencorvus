@@ -267,7 +267,7 @@ export namespace Question {
           sessionID: result.committed.properties.sessionID,
           requestID,
         })
-        if (publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, facts.request)) {
+        if (publication.hasSettledUnfinishedToolQuestion(Instance.project.id, facts.request)) {
           await sessionExecution.get().resumeQuestion(facts.request, result.committed, { backgroundLoop: true })
         }
       }
@@ -288,7 +288,7 @@ export namespace Question {
     await result.publication.retry()
     if (
       entry.waiters.length === 0 &&
-      publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, entry.info)
+      publication.hasSettledUnfinishedToolQuestion(Instance.project.id, entry.info)
     ) {
       const committed = publication.terminalAt(Instance.project.id, slot)
       if (committed && committed.type !== "question.abandoned") {
@@ -299,21 +299,21 @@ export namespace Question {
   }
 
   /**
-   * Restore any undecided standalone `question` tool calls into pending state
-   * and finish settling any standalone tool calls whose reply/reject/expiry
-   * already committed before a crash.
+   * Restore any undecided recoverable `question` tool calls across Standalone,
+   * Mission, and Task owners into pending state and finish settling any tool
+   * calls whose reply/reject/expiry already committed before a crash.
    */
-  export async function recoverStandaloneQuestions(): Promise<{
+  export async function recoverToolQuestions(): Promise<{
     resumed: number
     live: number
     retryable: number
   }> {
     const projectID = Instance.project.id
     const outcome = { resumed: 0, live: 0, retryable: 0 }
-    // Ensure instance state loads undecided standalone questions and arms timers.
+    // Ensure instance state loads undecided tool questions and arms original timers.
     await state()
     const settled = Database.readSnapshot((db) =>
-      publication.settledUnfinishedStandaloneToolQuestions(db, { projectID }),
+      publication.settledUnfinishedToolQuestions(db, { projectID }),
     )
     for (const { request, terminal } of settled) {
       if (terminal.type === "question.abandoned") continue
@@ -323,7 +323,7 @@ export namespace Question {
         else if (result === "live") outcome.live++
       } catch (error) {
         outcome.retryable++
-        log.error("standalone question continuation recovery failed", {
+        log.error("tool question continuation recovery failed", {
           projectID,
           requestID: request.id,
           error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),

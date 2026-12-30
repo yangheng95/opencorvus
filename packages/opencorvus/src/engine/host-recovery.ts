@@ -493,7 +493,7 @@ export async function recoverStartedTaskExecutions(input?: {
             reconcileInterruptedStandaloneSessions(standalone.filter(session =>
               session.projectID === projectID && Project.samePath(session.directory, directory),
             ), missionFailures).then(async () => {
-              await Question.recoverStandaloneQuestions()
+              await Question.recoverToolQuestions()
               await sessionExecution.get().reconcileProjectSettledBackgroundSubagents(projectID)
             }),
             drainSchedulerMessagesForProject(),

@@ -32,8 +32,8 @@ import { sessionExecution } from "@/application/execution"
 import { Question } from "@/question"
 import {
   failedToolQuestions,
-  recoverableStandaloneToolQuestions,
-  settledUnfinishedStandaloneToolQuestions,
+  recoverableToolQuestions,
+  settledUnfinishedToolQuestions,
 } from "@/question/publication"
 import { Database } from "@/storage/db"
 
@@ -206,29 +206,31 @@ export async function terminalizeRecoveredIncompleteAssistant(
     )
     interruption.name = "ProcessExecutionInterruptedError"
     const taskID = taskIDForSession(sessionID)
-    // A standalone invocation waiting for a decision (permission or question) or
-    // holding an already-decided unsettled continuation must survive startup
-    // reconciliation so recovery can resume it unless explicitly cancelled.
-    const standaloneRecoverable = !taskID && session.kind !== "mission" && options?.cancelled === undefined
-    const undecidedPermissions = standaloneRecoverable
+    // A standalone permission or any active tool-backed question (Standalone,
+    // Mission, or Task) waiting for an operator decision or holding a committed
+    // unsettled decision must survive startup reconciliation unless explicitly
+    // cancelled.
+    const standalonePermissionRecoverable = !taskID && session.kind !== "mission" && options?.cancelled === undefined
+    const questionRecoverable = options?.cancelled === undefined
+    const undecidedPermissions = standalonePermissionRecoverable
       ? recoverableStandalonePermissionToolRequests({
           projectID: Instance.project.id,
           sessionID,
           messageID: candidate.info.id,
         })
       : []
-    const recoverableQuestions = standaloneRecoverable
+    const recoverableQuestions = questionRecoverable
       ? Database.readSnapshot((db) =>
-          recoverableStandaloneToolQuestions(db, {
+          recoverableToolQuestions(db, {
             projectID: Instance.project.id,
             sessionID,
             messageID: candidate.info.id,
           }),
         )
       : []
-    const settledQuestions = standaloneRecoverable
+    const settledQuestions = questionRecoverable
       ? Database.readSnapshot((db) =>
-          settledUnfinishedStandaloneToolQuestions(db, {
+          settledUnfinishedToolQuestions(db, {
             projectID: Instance.project.id,
             sessionID,
             messageID: candidate.info.id,
@@ -247,29 +249,32 @@ export async function terminalizeRecoveredIncompleteAssistant(
     const awaitingDecision = (part: Message.ToolPart) =>
       undecided.some(request => request.callID === part.callID && request.tool === part.tool)
     let waiting = false
-    const interruptedFrontiers = candidate.parts.filter((part): part is Message.ToolPart => {
-      if (part.type !== "tool" || part.state.status !== "running" || awaitingDecision(part)) return false
-      if (part.tool !== "dispatch_agents" && part.tool !== "dispatch_agent") return false
-      if (!taskID) return false
-      const disposition = permissionRecoveryDisposition({
-        projectID: Instance.project.id,
-        sessionID,
-        messageID: candidate.info.id,
-        callID: part.callID,
-        tool: part.tool,
-      })
-      if (disposition === "blocked") return false
-      if (part.tool === "dispatch_agents") {
-        if (disposition === "authorized") return true
-        return hasDispatchLineageForToolExecution({
-          taskID,
-          toolPartID: part.id,
-          toolCallID: part.callID,
-          toolName: "dispatch_agents",
-        })
-      }
-      return Boolean(findDispatchLineageByToolExecution({ taskID, toolPartID: part.id, toolCallID: part.callID }))
-    })
+    const interruptedFrontiers =
+      options?.cancelled !== undefined
+        ? []
+        : candidate.parts.filter((part): part is Message.ToolPart => {
+            if (part.type !== "tool" || part.state.status !== "running" || awaitingDecision(part)) return false
+            if (part.tool !== "dispatch_agents" && part.tool !== "dispatch_agent") return false
+            if (!taskID) return false
+            const disposition = permissionRecoveryDisposition({
+              projectID: Instance.project.id,
+              sessionID,
+              messageID: candidate.info.id,
+              callID: part.callID,
+              tool: part.tool,
+            })
+            if (disposition === "blocked") return false
+            if (part.tool === "dispatch_agents") {
+              if (disposition === "authorized") return true
+              return hasDispatchLineageForToolExecution({
+                taskID,
+                toolPartID: part.id,
+                toolCallID: part.callID,
+                toolName: "dispatch_agents",
+              })
+            }
+            return Boolean(findDispatchLineageByToolExecution({ taskID, toolPartID: part.id, toolCallID: part.callID }))
+          })
     for (const frontier of interruptedFrontiers) {
       signal?.throwIfAborted()
       await recoverInterruptedDispatchAgentsPart({
@@ -299,43 +304,45 @@ export async function terminalizeRecoveredIncompleteAssistant(
         continue
       }
       let recoveredCoordination: Awaited<ReturnType<typeof recoverInterruptedAgentCoordinationPart>>
-      try {
-        recoveredCoordination = await recoverInterruptedAgentCoordinationPart({
-          sessionID,
-          messageID: candidate.info.id,
-          part,
-          signal,
-        })
-      } catch (error) {
-        if (!AgentCoordinationActionSupersededError.isInstance(error)) throw error
-        const recoveryCompletedAt = Date.now()
-        const failure = toolFailureCauseFromUnknown({
-          error,
-          originSite: "SessionLoop.recoverInterruptedAgentCoordinationPart",
-          classification: "tool-execution",
-          kind: "agent-coordination-action-superseded",
-          data: {
+      if (options?.cancelled === undefined) {
+        try {
+          recoveredCoordination = await recoverInterruptedAgentCoordinationPart({
             sessionID,
             messageID: candidate.info.id,
-            toolPartID: part.id,
-            toolCallID: part.callID,
-            taskID: error.data.taskID,
-            actionID: error.data.actionID,
-            expectedExecutionEpoch: error.data.expectedExecutionEpoch,
-            currentExecutionEpoch: error.data.currentExecutionEpoch,
-            currentTaskStatus: error.data.currentTaskStatus,
-          },
-        })
-        writeOutcome({
-          ...part,
-          state: {
-            status: "error",
-            input: part.state.input,
-            failure,
-            time: Message.completedToolTime(part.state.time.start, recoveryCompletedAt),
-          },
-        })
-        continue
+            part,
+            signal,
+          })
+        } catch (error) {
+          if (!AgentCoordinationActionSupersededError.isInstance(error)) throw error
+          const recoveryCompletedAt = Date.now()
+          const failure = toolFailureCauseFromUnknown({
+            error,
+            originSite: "SessionLoop.recoverInterruptedAgentCoordinationPart",
+            classification: "tool-execution",
+            kind: "agent-coordination-action-superseded",
+            data: {
+              sessionID,
+              messageID: candidate.info.id,
+              toolPartID: part.id,
+              toolCallID: part.callID,
+              taskID: error.data.taskID,
+              actionID: error.data.actionID,
+              expectedExecutionEpoch: error.data.expectedExecutionEpoch,
+              currentExecutionEpoch: error.data.currentExecutionEpoch,
+              currentTaskStatus: error.data.currentTaskStatus,
+            },
+          })
+          writeOutcome({
+            ...part,
+            state: {
+              status: "error",
+              input: part.state.input,
+              failure,
+              time: Message.completedToolTime(part.state.time.start, recoveryCompletedAt),
+            },
+          })
+          continue
+        }
       }
       if (recoveredCoordination) {
         const recoveryCompletedAt = Date.now()

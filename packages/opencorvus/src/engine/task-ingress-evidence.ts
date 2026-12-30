@@ -29,6 +29,7 @@ function interactionFacts(
   db: Database.TxOrDb,
   ingress: typeof EngineTaskRootIngressTable.$inferSelect,
   activationByAssistant: ReadonlyMap<string, string>,
+  questionToolPartIDByCall: ReadonlyMap<string, string>,
 ): InteractionFact[] {
   const ingressID = ingress.id
   return (
@@ -36,7 +37,7 @@ function interactionFacts(
       .map((row) => projectInteractionRowInTransaction(db, row))
       .flatMap((row) => {
         const payload = row.payload as {
-          tool?: { messageID?: string }
+          tool?: { messageID?: string; callID?: string }
           expiry?: { timeExpires?: number }
           activity_reconciliation?: { ingress_id?: string; request_id?: string; assistant_message_id?: string }
         }
@@ -44,6 +45,12 @@ function interactionFacts(
         const assistantMessageID =
           reconciliation?.ingress_id === ingressID ? reconciliation.assistant_message_id : payload.tool?.messageID
         if (!assistantMessageID || !activationByAssistant.has(assistantMessageID)) return []
+        const questionToolPartID =
+          row.request_type === "question" &&
+          !reconciliation &&
+          typeof payload.tool?.callID === "string"
+            ? questionToolPartIDByCall.get(`${assistantMessageID}\0${payload.tool.callID}`)
+            : undefined
         return [
           {
             id: row.id,
@@ -52,6 +59,7 @@ function interactionFacts(
             ...(row.status === "pending" ? {} : { outcome: row.status as "answered" | "rejected" | "expired" }),
             ...(Number.isSafeInteger(payload.expiry?.timeExpires) ? { resumeAt: payload.expiry!.timeExpires } : {}),
             ...(reconciliation?.request_id ? { activityRequestID: reconciliation.request_id } : {}),
+            ...(questionToolPartID ? { questionToolPartID } : {}),
           },
         ]
       })
@@ -87,6 +95,7 @@ export function readTaskRootIngressEvidence(
   const activityRequests: ActivityRequestFact[] = []
   const activityOutcomes: ActivityOutcomeFact[] = []
   const activationByAssistant = new Map<string, string>()
+  const questionToolPartIDByCall = new Map<string, string>()
   const seenActivations = new Set<string>()
   const continuations = new Map<string, AssistantTurnFact | null>()
   const task = db
@@ -158,6 +167,9 @@ export function readTaskRootIngressEvidence(
       const part = parts.get(request.id)
       if (!part) throw new TaskRootIngressIntegrityError(ingress.id, `Invalid tool request ${request.id} on ${assistant.id}`)
       toolParts.push(part)
+      if (part.tool === "question") {
+        questionToolPartIDByCall.set(`${assistant.id}\0${part.callID}`, part.id)
+      }
       activityRequests.push({
         id: part.id,
         activationID: assistant.activationID,
@@ -248,7 +260,7 @@ export function readTaskRootIngressEvidence(
       }
     }
   }
-  const interactions = interactionFacts(db, ingress, activationByAssistant)
+  const interactions = interactionFacts(db, ingress, activationByAssistant, questionToolPartIDByCall)
   for (const interaction of interactions) {
     if (interaction.activityRequestID && interaction.outcome === "answered") {
       activityOutcomes.push({

@@ -1,7 +1,7 @@
 import { cancelSessionPromptInScope, awaitSessionPromptFinishedInScope } from "@/engine/cancellation-scope"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
-import { hasUndecidedStandaloneQuestionWait } from "@/question/publication"
+import { hasUndecidedToolQuestionWait } from "@/question/publication"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
@@ -107,7 +107,7 @@ export namespace SessionInboxRunner {
     // Keep the durable wake revision intact while a standalone permission or
     // question wait is still undecided; draining ahead of the decision would
     // duplicate replies and consume queued follow-ups prematurely.
-    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedStandaloneQuestionWait({ sessionID })) {
+    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedToolQuestionWait({ sessionID })) {
       return false
     }
     const outstanding = SessionPromptOwner.pendingHandoff(sessionID)
@@ -223,7 +223,7 @@ export namespace SessionInboxRunner {
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
       return false
     }
-    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedStandaloneQuestionWait({ sessionID })) {
+    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedToolQuestionWait({ sessionID })) {
       return false
     }
     const stranded = SessionInbox.findStrandedAdmittedInput(sessionID)
@@ -304,7 +304,7 @@ export namespace SessionInboxRunner {
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
       return false
     }
-    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedStandaloneQuestionWait({ sessionID })) {
+    if (hasUndecidedStandalonePermissionWait({ sessionID }) || hasUndecidedToolQuestionWait({ sessionID })) {
       return false
     }
     if (hasLocalTurnForInput(sessionID, directory, messageID)) return true

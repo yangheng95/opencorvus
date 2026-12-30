@@ -25,6 +25,7 @@ import { ArtifactCatalogCursorInvalidError } from "@/artifact-catalog/cursor"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID, requestIdentityParameters, resolveIdempotentRequestID } from "@/server/error-handler"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { TASK_CREATE_DIRECTORY_CONFLICT_ERRORS } from "../task-create-preflight"
 import { HttpEmptyQuery, httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
 
@@ -77,7 +78,7 @@ const GatewayActionConflict = namedErrorResponse(
   "ContinuousGoalError",
   "GoalRevisionConflictError",
   "TaskBoundSessionDeletionError",
-  "OwnedPromptControllersError",
+  ...TASK_CREATE_DIRECTORY_CONFLICT_ERRORS,
   "MissionExecutionClosingError",
   "MissionExecutionWakeClosedError",
   "MissionExecutionWakeInputConflictError",

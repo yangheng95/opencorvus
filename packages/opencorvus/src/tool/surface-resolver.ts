@@ -126,6 +126,7 @@ export async function projectExecutionToolIDs(input: {
   permission: CapabilityRules.Ruleset
   switches?: Record<string, boolean>
 }) {
+  if (!input.model.capabilities.toolcall) return []
   const registryIDs: string[] = []
   const externalIDs: string[] = []
   for (const ref of harnessGrantedRefs(input.grants, "execute")) {
@@ -161,6 +162,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     providerToolNameOwners,
   }
   resolvedToolSurfaces.set(tools, surfaceState)
+  if (!input.model.capabilities.toolcall) return tools
   for (const reservation of input.reservedProviderTools ?? []) {
     admitProviderToolName(providerToolNameOwners, reservation.name, reservation.owner)
   }

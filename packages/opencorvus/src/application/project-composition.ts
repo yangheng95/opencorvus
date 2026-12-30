@@ -12,7 +12,7 @@ import {
 projectLifecycle.install({
   recoverPermissions: async () => {
     const permissions = await (await import("@/permission/authority-execution")).resumeApprovedContinuations()
-    const questions = await (await import("@/question")).Question.recoverStandaloneQuestions()
+    const questions = await (await import("@/question")).Question.recoverToolQuestions()
     return {
       resumed: permissions.resumed + questions.resumed,
       live: permissions.live + questions.live,

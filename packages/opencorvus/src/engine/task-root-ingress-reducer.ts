@@ -71,6 +71,7 @@ export type InteractionFact = {
   outcome?: "answered" | "rejected" | "expired"
   resumeAt?: number
   activityRequestID?: string
+  questionToolPartID?: string
 }
 
 export type ActivityRequestFact = {
@@ -364,8 +365,8 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
   const outcomes = activityOutcomeByRequest(facts)
   const pendingReconciliationRequests = new Set(
     facts.interactions
-      .filter((interaction) => interaction.activityRequestID && !interaction.outcome)
-      .map((interaction) => interaction.activityRequestID!),
+      .filter((interaction) => !interaction.outcome && (interaction.activityRequestID || interaction.questionToolPartID))
+      .map((interaction) => (interaction.activityRequestID ?? interaction.questionToolPartID)!),
   )
   const unknown = facts.activityRequests.filter(
     (request) =>
@@ -399,7 +400,9 @@ export function reduceTaskRootIngressFacts(facts: TaskRootIngressFacts, now: num
       (interaction) =>
         interaction.ingressID === facts.ingress.id &&
         !interaction.outcome &&
-        (interaction.resumeAt === undefined || interaction.resumeAt > now),
+        (interaction.questionToolPartID !== undefined ||
+          interaction.resumeAt === undefined ||
+          interaction.resumeAt > now),
     )
     .toSorted((left, right) => left.id.localeCompare(right.id))
   if (waiting.length > 1) return { state: "host_fault", reason: "interaction_ambiguous" }

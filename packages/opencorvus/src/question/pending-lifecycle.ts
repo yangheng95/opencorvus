@@ -101,11 +101,12 @@ export const state = createInstanceState(
     Bus.ensureInitialized()
     const pending: Record<string, PendingQuestion> = Object.create(null)
     const projectID = Instance.project.id
-    // Restore undecided standalone tool questions from durable storage on
-    // instance initialization so GET /question and POST /question/:id/{reply,reject}
-    // observe surviving questions immediately after restart without races.
+    // Restore undecided tool-backed questions across Standalone, Mission, and
+    // Task sessions from durable storage on instance initialization so
+    // GET /question and POST /question/:id/{reply,reject} observe surviving
+    // questions immediately after restart without races.
     const recoverable = Database.readSnapshot((db) =>
-      publication.recoverableStandaloneToolQuestions(db, { projectID }),
+      publication.recoverableToolQuestions(db, { projectID }),
     )
     for (const { request } of recoverable) {
       if (Object.hasOwn(pending, request.id)) continue
@@ -135,7 +136,7 @@ export const state = createInstanceState(
       if (
         !settleIfCommitted(entry) &&
         !entry.durableContinuation &&
-        !publication.isRecoverableStandaloneToolQuestion(projectID, entry.info)
+        !publication.isRecoverableToolQuestion(projectID, entry.info)
       ) {
         await publishAbandoned(entry.info)
       }
@@ -334,7 +335,7 @@ export function armPending(pending: Record<string, PendingQuestion>, entry: Pend
           await expired.publication.retry()
           if (
             entry.waiters.length === 0 &&
-            publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, entry.info)
+            publication.hasSettledUnfinishedToolQuestion(Instance.project.id, entry.info)
           ) {
             const committed = publication.terminalAt(Instance.project.id, terminalOccurrenceID(id))
             if (committed && committed.type !== "question.abandoned") {

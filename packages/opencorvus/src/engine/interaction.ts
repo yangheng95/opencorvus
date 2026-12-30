@@ -9,6 +9,7 @@ import {
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Question } from "@/question"
+import { hasSettledUnfinishedToolQuestion, isRecoverableToolQuestion } from "@/question/publication"
 import { Database, and, eq } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
 import { Message } from "@/session/message"
@@ -215,18 +216,23 @@ export namespace EngineInteraction {
               continue
             }
             if (!action && projected.facts.request.tool) {
-              // Non-A2A tool-bound question invocations (tool/question.ts or orchestrator
-              // question tool) lose their in-process Promise waiter across a hard crash
-              // and have no durable continuation handler. Abandon them so their Task does
-              // not stay permanently wedged in `running` while their ToolPart is failed.
-              await Question.abandon({
-                request: projected.facts.request,
-                error: new Message.ProcessExecutionInterruptedError({
-                  message: "Question tool execution was interrupted before a reply was delivered",
-                }),
-              })
-              abandoned.push({ interactionID: interaction.id, externalID: interaction.external_id, type: "question" })
-              continue
+              // Retain active `question` tool calls whose assistant message and
+              // ToolPart remain unsettled so post-restart replies can settle the
+              // ToolPart and resume the Task cleanly. Abandon non-recoverable or
+              // orphaned tool-bound questions so the Task cannot remain wedged.
+              const recoverable =
+                isRecoverableToolQuestion(input.projectID, projected.facts.request) ||
+                hasSettledUnfinishedToolQuestion(input.projectID, projected.facts.request)
+              if (!recoverable) {
+                await Question.abandon({
+                  request: projected.facts.request,
+                  error: new Message.ProcessExecutionInterruptedError({
+                    message: "Question tool execution was interrupted before a reply was delivered",
+                  }),
+                })
+                abandoned.push({ interactionID: interaction.id, externalID: interaction.external_id, type: "question" })
+                continue
+              }
             }
             await Question.restore(projected.facts.request)
             retainedRecoverableQuestions.push({

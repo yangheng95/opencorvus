@@ -121,7 +121,9 @@ export const EditTool = Tool.define("edit", {
     let formatting = ""
     let status: "added" | "modified" = "modified"
     const checkpointWarning = await FileTime.withLock(filePath, async () => {
-      await File.assertEditableTarget(filePath)
+      await File.assertEditableTarget(filePath, undefined, {
+        allowMissing: hunks.length === 1 && hunks[0]!.oldString === "",
+      })
       const mutations = fileMutations(files, ctx)
       if (hunks.length === 1 && hunks[0]!.oldString === "") {
         const creationContent = hunks[0]!.newString

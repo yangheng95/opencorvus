@@ -11,6 +11,7 @@ import {
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { Message } from "@/session/message"
+import { settledUnfinishedToolQuestions } from "@/question/publication"
 import { MessageTable, ProviderActivityRequestTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Database, and, eq, sql } from "@/storage/db"
 import { IntentBundle } from "@/intent/bundle"
@@ -279,11 +280,26 @@ export function createIngressScanner(deps: {
     }
     let terminalized = 0
     for (const [sessionID, messages] of bySession) {
+      if (!terminal) {
+        const messageIDs = new Set(messages.map((message) => message.messageID))
+        const settledQuestions = Database.readSnapshot((db) =>
+          settledUnfinishedToolQuestions(db, { projectID: Instance.project.id, sessionID }),
+        ).filter((item) => messageIDs.has(item.messageID))
+        for (const { request, terminal: questionTerminal } of settledQuestions) {
+          if (questionTerminal.type === "question.abandoned") continue
+          const outcome = await sessionExecution.get().resumeQuestion(request, questionTerminal)
+          if (outcome === "resumed") terminalized += 1
+        }
+      }
       if (
         await sessionExecution.get().terminalize(
           sessionID,
           undefined,
           messages.map((message) => ({ messageID: message.messageID, completedAt: message.completedAt })),
+          undefined,
+          terminal
+            ? { cancelled: { reason: "Task stopped or deleted before interrupted assistant completed" } }
+            : undefined,
         )
       ) {
         terminalized += messages.length
@@ -675,6 +691,26 @@ export function createIngressScanner(deps: {
             break
           }
           if (projection.state === "reconcile_required") {
+            const settledQuestions = Database.readSnapshot((db) => {
+              const targetMessages = new Set(
+                facts.activityRequests
+                  .filter((request) => projection.requestIDs.includes(request.id))
+                  .map((request) => request.assistantMessageID),
+              )
+              if (targetMessages.size === 0) return []
+              return settledUnfinishedToolQuestions(db, { projectID: Instance.project.id }).filter((item) =>
+                targetMessages.has(item.messageID),
+              )
+            })
+            if (settledQuestions.length > 0) {
+              let settledAny = false
+              for (const { request, terminal: questionTerminal } of settledQuestions) {
+                if (questionTerminal.type === "question.abandoned") continue
+                const outcome = await sessionExecution.get().resumeQuestion(request, questionTerminal)
+                if (outcome === "resumed") settledAny = true
+              }
+              if (settledAny) continue
+            }
             if (ensureActivityReconciliationInteractions(taskID, ingress.id, projection.requestIDs, now) > 0) continue
             wakeAt = settle(projection, facts.policy.absoluteDeadline)
             stopTask = true

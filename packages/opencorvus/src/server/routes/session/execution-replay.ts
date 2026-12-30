@@ -4,7 +4,7 @@ import { SessionInbox } from "@/session/inbox"
 import { preflightInboxAttachments } from "@/session/inbox-admission"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
-import { Event as QuestionEvent, hasUndecidedStandaloneQuestionWait } from "@/question/publication"
+import { Event as QuestionEvent, hasUndecidedToolQuestionWait } from "@/question/publication"
 import { Bus } from "@/bus"
 import { resolveAgentModel } from "@/agent/model"
 import { resolveModelVariant } from "@/config/model-reference-validation"
@@ -260,7 +260,7 @@ export async function convergePromptTurn(sessionID: string, messageID: string): 
   if (
     session.kind === "assistant" &&
     (hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID }) ||
-      hasUndecidedStandaloneQuestionWait({ projectID: session.projectID, sessionID }))
+      hasUndecidedToolQuestionWait({ projectID: session.projectID, sessionID }))
   ) {
     const waited = await awaitStandalonePermissionWaitSettlement(sessionID, session.projectID, messageID)
     if (waited.kind === "reply") return waited.reply
@@ -519,7 +519,7 @@ async function awaitStandalonePermissionWaitSettlement(
         assertReplayableInput(sessionID, messageID)
         if (
           !hasUndecidedStandalonePermissionWait({ projectID, sessionID }) &&
-          !hasUndecidedStandaloneQuestionWait({ projectID, sessionID })
+          !hasUndecidedToolQuestionWait({ projectID, sessionID })
         ) {
           return finish({ ok: true, value: { kind: "proceed" } })
         }
@@ -598,7 +598,7 @@ export async function executePublicSessionPrompt(
         const pendingStandaloneWait =
           session.kind === "assistant" &&
           (hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID }) ||
-            hasUndecidedStandaloneQuestionWait({ projectID: session.projectID, sessionID }))
+            hasUndecidedToolQuestionWait({ projectID: session.projectID, sessionID }))
         if (session.kind === "assistant" && (SessionInbox.hasPending(sessionID) || pendingStandaloneWait)) {
           await preflightInboxAttachments(session.projectID, prompt.parts)
           const enqueued = SessionInboxRunner.enqueueAndWake({

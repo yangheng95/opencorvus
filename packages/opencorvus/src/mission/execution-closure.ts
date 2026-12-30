@@ -216,6 +216,23 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
 }
 
 /**
+ * Prepare Mission execution-closure preflight & live-closure observation hooks
+ * for resuming an already-opened Mission occurrence (e.g., after a recovered
+ * `question` tool reply). Returns `undefined` if the Mission is closing/closed.
+ */
+export function prepareMissionContinuationOwnership(sessionID: string) {
+  const current = currentMissionExecutionClosure(sessionID)
+  if (!current || current.state !== "opened") return undefined
+  const admission = missionExecutionWakeAdmission(current)
+  return {
+    missionID: current.missionID,
+    closureEventID: current.eventID,
+    ownerPreflight: admission.ownerPreflight,
+    ownerLifecycle: admission.ownerLifecycle,
+  }
+}
+
+/**
  * Admit a non-operator wake only while the current Mission occurrence remains
  * active. This never opens or reopens an occurrence; explicit operator ingress
  * is the sole authority for that transition.

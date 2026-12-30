@@ -68,31 +68,123 @@ export function publicationHistory(input: { projectID: string; sessionIDs: reado
 const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
 const resumableTerminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type]
 
-function standaloneNonTaskSessionSql() {
+function recoverableToolQuestionOwnerSql() {
   return and(
-    sql`${SessionTable.kind} != 'mission'`,
+    sessionNotDeletedSql(SessionTable.id),
+    sql`${SessionTable.time_archived} IS NULL`,
+    sql`(
+      ${SessionTable.kind} != 'mission'
+      OR (
+        COALESCE((
+          SELECT closure_event.type
+          FROM protocol_event AS closure_event
+          WHERE closure_event.aggregate_type = 'session'
+            AND closure_event.aggregate_id = ${SessionTable.id}
+            AND closure_event.type IN (
+              'mission.execution.opened',
+              'mission.execution.closing',
+              'mission.execution.closed'
+            )
+          ORDER BY closure_event.seq DESC, closure_event.id DESC
+          LIMIT 1
+        ), '') = 'mission.execution.opened'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM protocol_event AS delete_request
+          WHERE delete_request.aggregate_type = 'session'
+            AND delete_request.aggregate_id = ${SessionTable.id}
+            AND delete_request.type = 'mission.retention.delete_requested'
+            AND NOT EXISTS (
+              SELECT 1 FROM protocol_event AS delete_receipt
+              WHERE delete_receipt.aggregate_type = 'stream'
+                AND delete_receipt.aggregate_id = delete_request.correlation_id
+                AND delete_receipt.type = 'mission.retention.cleanup_completed'
+                AND delete_receipt.causation_id = delete_request.id
+            )
+        )
+      )
+    )`,
     sql`NOT EXISTS (
-      WITH RECURSIVE task_sessions(id, project_id) AS (
-        SELECT session_id, project_id FROM engine_task
+      WITH RECURSIVE task_sessions(id, project_id, task_id) AS (
+        SELECT session_id, project_id, id FROM engine_task WHERE session_id IS NOT NULL
         UNION
-        SELECT s.id, ts.project_id
+        SELECT s.id, ts.project_id, ts.task_id
         FROM task_sessions ts
         JOIN session s ON s.parent_id = ts.id AND s.project_id = ts.project_id
       )
-      SELECT 1 FROM task_sessions ts
+      SELECT 1
+      FROM task_sessions ts
+      JOIN engine_task t ON t.id = ts.task_id AND t.project_id = ts.project_id
       WHERE ts.project_id = ${SessionTable.project_id}
         AND ts.id = ${SessionTable.id}
+        AND (
+          t.time_archived IS NOT NULL
+          OR EXISTS (
+            SELECT 1 FROM protocol_event AS deleted_task
+            WHERE deleted_task.aggregate_type = 'task'
+              AND deleted_task.aggregate_id = t.id
+              AND deleted_task.type = 'task.deleted'
+          )
+          OR EXISTS (
+            SELECT 1 FROM protocol_event AS stop_req
+            WHERE stop_req.aggregate_type = 'task'
+              AND stop_req.aggregate_id = t.id
+              AND stop_req.project_id = t.project_id
+              AND stop_req.type = 'task.stop.requested'
+              AND NOT EXISTS (
+                SELECT 1 FROM protocol_event AS stop_settled
+                WHERE stop_settled.aggregate_type = 'task'
+                  AND stop_settled.aggregate_id = t.id
+                  AND stop_settled.type = 'task.stop.settled'
+                  AND stop_settled.causation_id = stop_req.id
+              )
+          )
+          OR (
+            t.source = 'mission'
+            AND COALESCE(json_extract(t.metadata, '$.actor'), '') = 'mission'
+            AND json_extract(t.metadata, '$.mission.session_id') IS NOT NULL
+            AND (
+              NOT EXISTS (
+                SELECT 1 FROM session AS parent_mission
+                WHERE parent_mission.id = json_extract(t.metadata, '$.mission.session_id')
+                  AND parent_mission.project_id = t.project_id
+                  AND parent_mission.kind = 'mission'
+                  AND json_extract(parent_mission.metadata, '$.mission.id') = json_extract(t.metadata, '$.mission.id')
+                  AND parent_mission.time_archived IS NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM protocol_event AS deleted_mission
+                    WHERE deleted_mission.aggregate_type = 'session'
+                      AND deleted_mission.aggregate_id = parent_mission.id
+                      AND deleted_mission.type = 'session.deleted'
+                  )
+              )
+              OR COALESCE((
+                SELECT closure_event.type
+                FROM protocol_event AS closure_event
+                WHERE closure_event.aggregate_type = 'session'
+                  AND closure_event.aggregate_id = json_extract(t.metadata, '$.mission.session_id')
+                  AND closure_event.type IN (
+                    'mission.execution.opened',
+                    'mission.execution.closing',
+                    'mission.execution.closed'
+                  )
+                ORDER BY closure_event.seq DESC, closure_event.id DESC
+                LIMIT 1
+              ), '') = 'mission.execution.closed'
+            )
+          )
+        )
     )`,
   )
 }
 
 /**
- * Standalone (non-Task, non-Mission) `question` tool calls that still have an
- * undecided `question.asked` publication attached to an unfinished assistant
- * message and an unsettled `ToolPart`. These survive process restart just like
- * standalone permission requests.
+ * Active `question` tool calls across Standalone, Mission, and Task sessions
+ * that still have an undecided `question.asked` publication attached to an
+ * unfinished assistant message and an unsettled `ToolPart`. These survive
+ * cold process restart with their original deadline and owner invariants intact.
  */
-export function recoverableStandaloneToolQuestions(
+export function recoverableToolQuestions(
   db: Database.TxOrDb,
   input: { projectID?: string; sessionID?: string; messageID?: string; requestID?: string } = {},
 ) {
@@ -137,8 +229,7 @@ export function recoverableStandaloneToolQuestions(
         sql`json_extract(${asked.properties}, '$.id') NOT LIKE 'que_agent_coordination_%'`,
         localAssistantSql(),
         sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
-        sessionNotDeletedSql(SessionTable.id),
-        standaloneNonTaskSessionSql(),
+        recoverableToolQuestionOwnerSql(),
         notExists(db.select({ id: outcome.request_part_id }).from(outcome).where(eq(outcome.request_part_id, tool.id))),
         notExists(
           db
@@ -160,11 +251,12 @@ export function recoverableStandaloneToolQuestions(
 }
 
 /**
- * Standalone `question` tool calls whose operator reply/reject or deadline
- * expiry already committed to the outbox before the process crashed prior to
- * writing the `ToolPart` outcome and completing the assistant message.
+ * Active `question` tool calls across Standalone, Mission, and Task sessions
+ * whose operator reply/reject or deadline expiry already committed to the
+ * outbox before the process crashed prior to writing the `ToolPart` outcome
+ * and completing the assistant message.
  */
-export function settledUnfinishedStandaloneToolQuestions(
+export function settledUnfinishedToolQuestions(
   db: Database.TxOrDb,
   input: { projectID?: string; sessionID?: string; messageID?: string; requestID?: string } = {},
 ) {
@@ -219,8 +311,7 @@ export function settledUnfinishedStandaloneToolQuestions(
         sql`json_extract(${asked.properties}, '$.id') NOT LIKE 'que_agent_coordination_%'`,
         localAssistantSql(),
         sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
-        sessionNotDeletedSql(SessionTable.id),
-        standaloneNonTaskSessionSql(),
+        recoverableToolQuestionOwnerSql(),
         notExists(db.select({ id: outcome.request_part_id }).from(outcome).where(eq(outcome.request_part_id, tool.id))),
       ),
     )
@@ -232,11 +323,11 @@ export function settledUnfinishedStandaloneToolQuestions(
     }))
 }
 
-export function isRecoverableStandaloneToolQuestion(projectID: string, request: Request): boolean {
+export function isRecoverableToolQuestion(projectID: string, request: Request): boolean {
   if (!request.tool || request.id.startsWith("que_agent_coordination_")) return false
   return Database.use(
     (db) =>
-      recoverableStandaloneToolQuestions(db, {
+      recoverableToolQuestions(db, {
         projectID,
         sessionID: request.sessionID,
         messageID: request.tool!.messageID,
@@ -245,11 +336,11 @@ export function isRecoverableStandaloneToolQuestion(projectID: string, request: 
   )
 }
 
-export function hasSettledUnfinishedStandaloneToolQuestion(projectID: string, request: Request): boolean {
+export function hasSettledUnfinishedToolQuestion(projectID: string, request: Request): boolean {
   if (!request.tool || request.id.startsWith("que_agent_coordination_")) return false
   return Database.use(
     (db) =>
-      settledUnfinishedStandaloneToolQuestions(db, {
+      settledUnfinishedToolQuestions(db, {
         projectID,
         sessionID: request.sessionID,
         messageID: request.tool!.messageID,
@@ -258,12 +349,12 @@ export function hasSettledUnfinishedStandaloneToolQuestion(projectID: string, re
   )
 }
 
-export function hasUndecidedStandaloneQuestionWait(input: {
+export function hasUndecidedToolQuestionWait(input: {
   sessionID: string
   projectID?: string
   messageID?: string
 }): boolean {
-  return Database.use((db) => recoverableStandaloneToolQuestions(db, input).length > 0)
+  return Database.use((db) => recoverableToolQuestions(db, input).length > 0)
 }
 
 /** A crash can leave an Asked slot open after both the tool and assistant

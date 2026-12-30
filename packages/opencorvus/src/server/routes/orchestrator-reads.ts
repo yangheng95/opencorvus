@@ -24,6 +24,7 @@ import {
 } from "../error"
 import { Instance } from "@/project/instance"
 import { requestIdentityParameters, requestIdentitySources, resolveIdempotentRequestID } from "../error-handler"
+import { TASK_CREATE_DIRECTORY_CONFLICT_ERRORS } from "../task-create-preflight"
 import { archiveTranscript } from "./task-history"
 import { TaskEventStreamRoutes } from "./task-event-stream"
 
@@ -60,7 +61,7 @@ export function orchestratorReads() {
           412: WorktreeNotGitResponse,
           ...errors(404),
           409: namedErrorResponse(
-            "Task project binding, package revision, or workspace inspection conflict",
+            "Task project binding, package revision, active prompt controller, or workspace inspection conflict",
             "TaskGlobalProjectBindingError",
             "TaskExpectedPackageDigestConflictError",
             "TaskCreationContractConflictError",
@@ -69,6 +70,7 @@ export function orchestratorReads() {
             "TaskPackageRevisionBindingError",
             "AttachmentMediaTypeConflictError",
             "ExecutionCapsuleTreeInspectionConflictError",
+            ...TASK_CREATE_DIRECTORY_CONFLICT_ERRORS,
           ),
           410: namedErrorResponse(
             "Previously accepted Task target is no longer retained",

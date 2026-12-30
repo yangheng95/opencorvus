@@ -100,9 +100,13 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   return { note_id: noteId, summary, revision: 1 }
 }
 
+function canonicalQuickNoteSearchKey(value: string): string {
+  return unicodeSimpleCaseFold(value.normalize("NFC"))
+}
+
 export function listNotes(input?: { projectID?: string; query?: string }): QuickNoteItem[] {
   const projectID = resolveProjectScope(input?.projectID)
-  const query = unicodeSimpleCaseFold(input?.query?.trim() ?? "")
+  const query = canonicalQuickNoteSearchKey(input?.query?.trim() ?? "")
   const items = Database.use((db) =>
     db
       .select()
@@ -114,7 +118,7 @@ export function listNotes(input?: { projectID?: string; query?: string }): Quick
   )
   if (!query) return items
   return items.filter(
-    (item) => unicodeSimpleCaseFold(item.content).includes(query) || unicodeSimpleCaseFold(item.summary).includes(query),
+    (item) => canonicalQuickNoteSearchKey(item.content).includes(query) || canonicalQuickNoteSearchKey(item.summary).includes(query),
   )
 }
 

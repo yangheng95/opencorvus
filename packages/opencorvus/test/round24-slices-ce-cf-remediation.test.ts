@@ -14,7 +14,7 @@ import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Bus } from "@/bus"
 import { Question } from "@/question"
-import { hasUndecidedStandaloneQuestionWait } from "@/question/publication"
+import { hasUndecidedToolQuestionWait } from "@/question/publication"
 import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
 import { terminalizeRecoveredIncompleteAssistant } from "@/session/interrupted-assistant-recovery"
 import { collectMcpResourceTemplatePages } from "@/mcp/pagination"
@@ -306,7 +306,7 @@ describe("Round 24 Slices CE & CF backend remediation contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        expect(hasUndecidedStandaloneQuestionWait({ sessionID: seeded.replyCase.session.id })).toBe(true)
+        expect(hasUndecidedToolQuestionWait({ sessionID: seeded.replyCase.session.id })).toBe(true)
       },
     })
 
@@ -319,7 +319,7 @@ describe("Round 24 Slices CE & CF backend remediation contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        expect(hasUndecidedStandaloneQuestionWait({ sessionID: seeded.replyCase.session.id })).toBe(false)
+        expect(hasUndecidedToolQuestionWait({ sessionID: seeded.replyCase.session.id })).toBe(false)
         const msg = await MessageStore.get({
           sessionID: seeded.replyCase.session.id,
           messageID: seeded.replyCase.assistantID,

@@ -394,15 +394,28 @@ export async function read(file: string, options: { includeDiff?: boolean } = {}
   return result
 }
 
-export function readOnlyFile(file: string) {
-  return fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
+export function readOnlyFile(file: string, reason: "read_only" | "managed_attachment" = "read_only") {
+  return fileInvalidPath({ path: file, reason, message: `Cannot edit read-only file: ${file}` })
 }
 
 /** Single source of truth for editability across read projections and write admission. */
-export async function isTargetWritable(target: string, existingStat?: fs.Stats | fs.BigIntStats): Promise<boolean> {
+export async function isTargetWritable(
+  target: string,
+  existingStat?: fs.Stats | fs.BigIntStats,
+  options?: { allowMissing?: boolean },
+): Promise<boolean> {
   if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) return false
-  const info = existingStat ?? (await fs.promises.stat(target).catch(() => undefined))
-  if (!info) return false
+  let info = existingStat
+  if (!info) {
+    try {
+      info = await fs.promises.stat(target)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if (code === "ENOENT") return options?.allowMissing === true
+      if (code === "EACCES" || code === "EPERM") return false
+      throw error
+    }
+  }
   if ((Number(info.mode) & 0o222) === 0) return false
   try {
     await fs.promises.access(target, fs.constants.W_OK)
@@ -413,7 +426,14 @@ export async function isTargetWritable(target: string, existingStat?: fs.Stats |
 }
 
 /** Published originals and read-only targets remain immutable even when the caller can write their parent directory. */
-export async function assertEditableTarget(file: string, physical?: string) {
+export async function assertEditableTarget(
+  file: string,
+  physical?: string,
+  options?: { allowMissing?: boolean },
+) {
   const target = physical ?? await canonicalPath(file)
-  if (!(await isTargetWritable(target))) throw readOnlyFile(file)
+  if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) {
+    throw readOnlyFile(file, "managed_attachment")
+  }
+  if (!(await isTargetWritable(target, undefined, options))) throw readOnlyFile(file, "read_only")
 }

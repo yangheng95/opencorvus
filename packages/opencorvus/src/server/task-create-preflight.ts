@@ -22,6 +22,9 @@ export const InvalidInitGitParameterError = NamedError.create(
   }),
 )
 
+/** Conflict error names that `prepareTaskCreateDirectory` can raise before Task creation. */
+export const TASK_CREATE_DIRECTORY_CONFLICT_ERRORS = ["OwnedPromptControllersError"] as const
+
 export function isTaskCreateRequest(routePath: string, method: string) {
   return method.toUpperCase() === "POST" && routePath === "/task"
 }

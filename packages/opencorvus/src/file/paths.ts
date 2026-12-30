@@ -401,10 +401,15 @@ export function fileNotFound(input: { path: string; message?: string }): Instanc
   })
 }
 
-export function fileInvalidPath(input: { path: string; message?: string }): InstanceType<typeof InvalidPathError> {
+export function fileInvalidPath(input: {
+  path: string
+  message?: string
+  reason?: "read_only" | "managed_attachment"
+}): InstanceType<typeof InvalidPathError> {
   return new InvalidPathError({
     path: input.path,
     message: input.message ?? `Invalid file path: ${input.path}`,
+    ...(input.reason ? { reason: input.reason } : {}),
   })
 }
 

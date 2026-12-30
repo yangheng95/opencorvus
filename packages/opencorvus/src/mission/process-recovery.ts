@@ -14,6 +14,9 @@ import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt/execution"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
+import { sessionExecution } from "@/application/execution"
+import { Question } from "@/question"
+import { recoverableToolQuestions, settledUnfinishedToolQuestions } from "@/question/publication"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { MessageTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { abortAfterAny } from "@/util/abort"
@@ -263,6 +266,35 @@ export async function recoverMissionProcessSession(
         openedEventID: closure.eventID,
       })
       const trailingIncomplete = readTrailingIncompleteAssistantMessageIDs(sessionID)
+      if (!persistedWake && trailingIncomplete.length > 0) {
+        const settledQuestions = Database.readSnapshot((db) =>
+          settledUnfinishedToolQuestions(db, { projectID: mission.projectID, sessionID }),
+        ).filter((item) => trailingIncomplete.includes(item.messageID))
+        for (const { request, terminal } of settledQuestions) {
+          if (terminal.type === "question.abandoned") continue
+          await sessionExecution.get().resumeQuestion(request, terminal, { backgroundLoop: true })
+        }
+        const remainingIncomplete =
+          settledQuestions.length > 0 ? readTrailingIncompleteAssistantMessageIDs(sessionID) : trailingIncomplete
+        const recoverableQuestions = Database.readSnapshot((db) =>
+          recoverableToolQuestions(db, { projectID: mission.projectID, sessionID }),
+        ).filter((item) => remainingIncomplete.includes(item.messageID))
+        for (const { request } of recoverableQuestions) {
+          await Question.restore(request)
+        }
+        const waitingMessageIDs = new Set([
+          ...recoverableQuestions.map((item) => item.messageID),
+          ...Database.readSnapshot((db) =>
+            settledUnfinishedToolQuestions(db, { projectID: mission.projectID, sessionID }),
+          ).map((item) => item.messageID),
+        ])
+        if (
+          remainingIncomplete.length === 0 ||
+          remainingIncomplete.every((messageID) => waitingMessageIDs.has(messageID))
+        ) {
+          return { status: "not_needed", sessionID }
+        }
+      }
       const interruptedAssistantMessageIDs = persistedWake
         ? persistedWake.reason.interruptedAssistantMessageIDs
         : trailingIncomplete

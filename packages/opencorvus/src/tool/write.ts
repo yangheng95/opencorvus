@@ -71,10 +71,10 @@ export const WriteTool = Tool.define("write", {
     await scope.checkWrite(filepath)
 
     const written = await FileTime.withLock(filepath, async () => {
-      await File.assertEditableTarget(filepath)
+      const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
+      await File.assertEditableTarget(filepath, undefined, { allowMissing: expected === undefined })
       const files = executionFiles(ctx)
       const mutations = fileMutations(files, ctx)
-      const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
       const stat = await (expected ? files.lstat(filepath) : files.stat(filepath)).catch(error => {
         if (error?.code === "ENOENT") return undefined
         throw error

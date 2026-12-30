@@ -37,12 +37,20 @@ import { Provider } from "@/provider/provider"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import {
   compactionRequestControlID,
+  CompactionRequestHeaderSchema,
   compactionRequestKey,
   compactionRequests,
   type CompactionRequestOutcome,
   MissionSessionAuthorityConflict,
   readCompactionRequestHeader,
 } from "./shared"
+
+const CompactionUpstreamErrorSchemas = [
+  Message.CompactionSummaryInvalidError.Schema,
+  Message.CompactionContinuationMissingError.Schema,
+  Message.ContextOverflowError.Schema,
+  Message.APIError.Schema,
+] as const
 
 async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
   Session.assertExternalMutationAllowed(sessionID)
@@ -180,21 +188,16 @@ export function SessionMessageRoutes() {
             CompactionCancelledError.name,
           ),
           502: {
-            description: "Upstream provider failure or incomplete compaction summary",
+            description: "Upstream provider failure, context overflow, or incomplete compaction summary",
             content: {
               "application/json": {
-                schema: resolver(
-                  z.union([
-                    Message.CompactionSummaryInvalidError.Schema,
-                    Message.CompactionContinuationMissingError.Schema,
-                    Message.APIError.Schema,
-                  ]),
-                ),
+                schema: resolver(z.union([...CompactionUpstreamErrorSchemas])),
               },
             },
           },
         },
       }),
+      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",
@@ -571,10 +574,7 @@ export function SessionMessageRoutes() {
       validateEmptyOptionalJsonBody,
       async (c) => {
         const params = c.req.valid("param")
-        await Session.getInProject({
-          sessionID: params.sessionID,
-          projectID: PersistedProjectContext.currentProject().id,
-        })
+        await assertActiveProjectSession(params.sessionID)
         return mutateContent(params.sessionID, () => Session.removeMessage(params)).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )
