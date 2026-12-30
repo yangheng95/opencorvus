@@ -26,7 +26,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     setOutlineQuery, editorNavigation, setError, draftRevision, commitCell, markdownPreview, markdownNavigation,
     markdownOutlineOpen, setMarkdownOutlineOpen, acceptedContent, content, loading, target, tabRevealRevision, revealFocusOrigin, fileTitle,
     textContent, previewableFile, tableFormat, markdownSplitVisible, previewVisible, markdownPreviewVisible,
-    imageSource, pdfSource, jsonPreviewPayload, svgPreviewUrl, writable, identityOf, officeSource, zipSource,
+    imageSource, pdfSource, jsonPreviewPayload, svgPreviewUrl, storedHtmlPreview, writable, identityOf, officeSource, zipSource,
     decodeFailureEncoding, originalDownloadFailure, downloadable,
   } = preview
 
@@ -68,8 +68,10 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
       })
     }
   }
+  const expandablePreview = () =>
+    Boolean(officeSource() || pdfSource() || (previewVisible() && previewableFile() === "html") || storedHtmlPreview())
   createEffect(() => {
-    if (expanded() && (!props.active() || !(officeSource() || pdfSource()))) closeArtifactWorkspace(readerFrame)
+    if (expanded() && (!props.active() || !expandablePreview())) closeArtifactWorkspace(readerFrame)
   })
   const previewFocusTarget = () =>
     markdownPreviewVisible()
@@ -376,7 +378,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     ...preview,
     isBusy, activeEditor, retireDownload, resourceReady, missingLinkedSection, reportMarkdownSectionNavigation, switchTextView,
     revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget, runTextNavigation,
-    findInFile, replaceInFile, closePreviewFind, closeSourceFind, handleGoToLineShortcut, expanded, expandLabel, syncExpanded, withDownload,
+    findInFile, replaceInFile, closePreviewFind, closeSourceFind, handleGoToLineShortcut, expandablePreview, expanded, expandLabel, syncExpanded, withDownload,
     downloadCurrentFile, previewFocusTarget, ownsRenderedPreview, claimPreviewFocus, setLastPane, lastPane, inPreview,
     resetObservation, advanceLoadGeneration, refs,
   }

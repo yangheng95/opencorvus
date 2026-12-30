@@ -67,6 +67,28 @@
   background: var(--hover-wash);
 }
 
+.browser-live-status {
+  column-gap: var(--ui-gap-3xs);
+  row-gap: var(--ui-gap-3xs);
+  padding-inline: var(--ui-gap-xs);
+}
+
+.browser-live-status .oc-button {
+  --oc-button-height: var(--oc-density-chip-height);
+  --oc-button-padding-x: var(--ui-gap-3xs);
+  gap: var(--ui-gap-3xs);
+  font-size: var(--ui-font-caption);
+}
+
+.browser-live-status .oc-button[data-size="icon"] {
+  width: calc(22px * var(--ui-scale));
+  min-width: calc(22px * var(--ui-scale));
+}
+
+.browser-live-status .browser-preview-viewport-bar__badge {
+  padding-inline: var(--ui-gap-xs);
+}
+
 .browser-live-status > span:first-child {
   display: inline-flex;
   align-items: center;

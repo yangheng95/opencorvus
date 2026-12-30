@@ -73,6 +73,17 @@
   border-bottom: calc(2 * var(--oc-border-width)) solid transparent;
 }
 
+@container browser-preview (max-width: 36em) {
+  .bd-header {
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .bd-tabs button {
+    padding-inline: var(--ui-gap-xs);
+    font-size: var(--ui-font-caption);
+  }
+}
+
 .bd-tabs button[aria-pressed="true"] {
   border-color: var(--text-strong);
   color: var(--text-strong);

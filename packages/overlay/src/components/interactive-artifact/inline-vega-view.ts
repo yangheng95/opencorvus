@@ -23,11 +23,14 @@ import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactV
 import {
   artifactVegaResponsiveConfig,
   isCompactVegaLayout,
+  resolveBaseVegaAxisPolicy,
   resolveResponsiveCategoryAxisLayout,
   resolveResponsiveLegendLayout,
+  resolveScaledVegaTypography,
   type ResponsiveCategoryAxisLayout,
   type ResponsiveLegendLayout,
 } from "../../services/artifact-vega-layout"
+import { currentUIScale } from "../../utils/layout-tokens"
 import { artifactVegaPosition, setArtifactVegaPosition } from "../../store/conversation-ui"
 
 type Size = { width: number; height: number }
@@ -39,10 +42,13 @@ function artifactVegaConfig(
   compact: boolean,
   axisLayout: ResponsiveCategoryAxisLayout,
   legendLayout: ResponsiveLegendLayout,
+  uiScale: number,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const locale = sanitizeLocale(localeTag())
   const responsive = artifactVegaResponsiveConfig(compact, containerSized)
+  const typography = resolveScaledVegaTypography(uiScale)
+  const baseAxisPolicy = resolveBaseVegaAxisPolicy(uiScale)
   const defaults = {
     description: label,
     countTitle: artifactVegaCountTitle(locale),
@@ -59,13 +65,12 @@ function artifactVegaConfig(
       gridOpacity: 0.58,
       labelColor: theme.muted,
       labelFont: theme.font,
-      labelFontSize: 11,
+      ...baseAxisPolicy,
       labelPadding: 8,
       tickColor: theme.border,
       tickSize: 4,
       titleColor: theme.muted,
       titleFont: theme.font,
-      titleFontSize: 11,
       titleFontWeight: 500,
       titlePadding: 12,
     },
@@ -74,11 +79,11 @@ function artifactVegaConfig(
     legend: {
       labelColor: theme.muted,
       labelFont: theme.font,
-      labelFontSize: 11,
+      labelFontSize: typography.legendLabel,
       symbolSize: 70,
       titleColor: theme.textStrong,
       titleFont: theme.font,
-      titleFontSize: 11,
+      titleFontSize: typography.legendTitle,
       titleFontWeight: 600,
       ...responsive.legend,
       ...legendLayout.legend,
@@ -95,7 +100,7 @@ function artifactVegaConfig(
       color: theme.textStrong,
       subtitleColor: theme.muted,
       font: theme.font,
-      fontSize: 14,
+      fontSize: typography.title,
       fontWeight: 600,
       offset: 14,
       ...responsive.title,
@@ -136,6 +141,8 @@ export function createInlineVegaView(input: {
   let compactLayout: boolean | undefined
   let axisLayoutKey: string | undefined
   let legendLayoutKey: string | undefined
+  let appliedScale: number | undefined
+  let scaleObserver: MutationObserver | undefined
   let disposed = false
   let repaint = true
   let running = false
@@ -305,12 +312,15 @@ export function createInlineVegaView(input: {
       // width/height signals can belong to its children (including their brushes).
       const normalized = normalize(nextSource as unknown as TopLevelSpec)
       const containerSized = "mark" in normalized || "layer" in normalized
+      const nextScale = currentUIScale()
+      const nextTypography = resolveScaledVegaTypography(nextScale)
       const nextCompact = isCompactVegaLayout(measured.width, containerSized)
       const nextAxisLayout = resolveResponsiveCategoryAxisLayout({
         spec: nextSource,
         data: nextData,
         measuredWidth: measured.width,
         containerSized,
+        fontSize: nextTypography.axisLabel,
       })
       const nextLegendLayout = resolveResponsiveLegendLayout({
         spec: nextSource,
@@ -326,7 +336,8 @@ export function createInlineVegaView(input: {
         data !== nextData ||
         compactLayout !== nextCompact ||
         axisLayoutKey !== nextAxisLayout.key ||
-        legendLayoutKey !== nextLegendLayout.key
+        legendLayoutKey !== nextLegendLayout.key ||
+        appliedScale !== nextTypography.scale
       ) {
         const state = current && source === nextSource && data === nextData
           ? artifactVegaInteractionState(current)
@@ -354,6 +365,7 @@ export function createInlineVegaView(input: {
             nextCompact,
             nextAxisLayout,
             nextLegendLayout,
+            nextTypography.scale,
             config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {},
           ),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
@@ -379,6 +391,7 @@ export function createInlineVegaView(input: {
         compactLayout = nextCompact
         axisLayoutKey = nextAxisLayout.key
         legendLayoutKey = nextLegendLayout.key
+        appliedScale = nextTypography.scale
         if (state) {
           current.view.setState(artifactVegaInteractionChanges(state, current.view.getState()))
           await current.view.runAsync()
@@ -431,6 +444,16 @@ export function createInlineVegaView(input: {
       repaint = true
       schedule()
     })
+    if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+      scaleObserver = new MutationObserver(() => {
+        const nextScale = resolveScaledVegaTypography(currentUIScale()).scale
+        if (appliedScale !== undefined && nextScale !== appliedScale) {
+          repaint = true
+          schedule()
+        }
+      })
+      scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] })
+    }
     resize = new ResizeObserver(() => {
       const next = input.measure()
       if (!size || Math.abs(next.width - size.width) > 2 || Math.abs(next.height - size.height) > 2) schedule()
@@ -515,6 +538,7 @@ export function createInlineVegaView(input: {
     if (frame !== undefined) cancelAnimationFrame(frame)
     resize?.disconnect()
     intersection?.disconnect()
+    scaleObserver?.disconnect()
     stopTheme?.()
     stopActionsEscape?.()
     stopKeyboardInspect?.()

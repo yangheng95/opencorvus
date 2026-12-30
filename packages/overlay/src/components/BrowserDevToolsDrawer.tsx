@@ -517,20 +517,41 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     panel.style.overflowY = "auto"
     let panelBars: Element[]
     let drawerBars: Element[]
+    let lastPanelBarsHeight: number | undefined
+    let revealFrame = 0
     const totalHeight = (bars: Element[]) => bars.reduce((sum, bar) => sum + bar.getBoundingClientRect().height, 0)
+    const scheduleReveal = () => {
+      if (revealFrame) cancelAnimationFrame(revealFrame)
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = 0
+        if (!el.isConnected || !panel.isConnected) return
+        const panelRect = panel.getBoundingClientRect()
+        const drawerRect = el.getBoundingClientRect()
+        if (drawerRect.bottom > panelRect.bottom || drawerRect.top >= panelRect.bottom) {
+          const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight)
+          const desiredTop = Math.max(0, el.offsetTop - Math.max(0, panel.clientHeight - drawerRect.height))
+          panel.scrollTop = Math.min(maxScroll, desiredTop)
+        }
+      })
+    }
     const measure = () => {
       const panelHeight = panel.clientHeight
       if (panelHeight <= 0) return
       const scale = currentUIScale()
       const stageFloor = Math.ceil(104 * scale)
       const listRow = 48 * scale
+      const barsHeight = totalHeight(panelBars)
       const floor = Math.ceil(totalHeight(drawerBars) + listRow)
-      const budget = Math.floor(panelHeight - totalHeight(panelBars) - stageFloor)
+      const budget = Math.floor(panelHeight - barsHeight - stageFloor)
       stage.style.minHeight = `${stageFloor}px`
       batch(() => {
         setEffectiveMin(Math.max(tools.bounds.min, floor))
         setAvailableMax(Math.min(tools.bounds.max, budget))
       })
+      if (lastPanelBarsHeight !== undefined && barsHeight > lastPanelBarsHeight + 2) {
+        scheduleReveal()
+      }
+      lastPanelBarsHeight = barsHeight
     }
     const observer = new ResizeObserver(measure)
     const observeBars = () => {
@@ -546,17 +567,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     mutation.observe(el, { childList: true })
     const selection = createMemo(() => tools.element()?.selector)
     createEffect(on([tools.tab, selection], observeBars))
-    let revealFrame = requestAnimationFrame(() => {
-      revealFrame = 0
-      if (!el.isConnected || !panel.isConnected) return
-      const panelRect = panel.getBoundingClientRect()
-      const drawerRect = el.getBoundingClientRect()
-      if (drawerRect.bottom > panelRect.bottom || drawerRect.top >= panelRect.bottom) {
-        const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight)
-        const desiredTop = Math.max(0, el.offsetTop - Math.max(0, panel.clientHeight - drawerRect.height))
-        panel.scrollTop = Math.min(maxScroll, desiredTop)
-      }
-    })
+    scheduleReveal()
     onCleanup(() => {
       if (revealFrame) cancelAnimationFrame(revealFrame)
       observer.disconnect()

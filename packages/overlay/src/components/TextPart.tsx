@@ -176,6 +176,7 @@ function StreamingMarkdownPart(props: {
                   class="md-frozen-block"
                   html={html()}
                   images={props.images}
+                  streaming={props.streaming}
                 />
               }
             >

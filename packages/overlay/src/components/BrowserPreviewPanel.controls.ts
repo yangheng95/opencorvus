@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { selectAutoAttachAgentSession, type BrowserDockMode } from "../utils/browser-dock"
+import { carryableEmbedUrl, selectAutoAttachAgentSession, type BrowserDockMode } from "../utils/browser-dock"
 import {
   clampCustomBrowserViewport, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
@@ -151,8 +151,13 @@ export function createBrowserControls(
     setAddressFeedback(undefined)
     setAddressDirty(false)
     setBrowserEngine(next)
-    if (next === "embed") disconnectLive()
-    else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
+    if (next === "embed") {
+      disconnectLive()
+      const carry = carryableEmbedUrl(url)
+      if (carry) requestAddressNavigation(carry)
+      return
+    }
+    if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
     else address.focus()
   }
   function selectDockMode(next: BrowserDockMode, explicitUrl?: string) {
@@ -164,6 +169,8 @@ export function createBrowserControls(
     if (next === "embed") {
       setBrowserEngine("embed")
       disconnectLive()
+      const carry = carryableEmbedUrl(currentUrl)
+      if (carry) requestAddressNavigation(carry)
       return
     }
     const switchingBucket = targetBucket() !== next

@@ -11,6 +11,7 @@ import { FilePart } from "./FilePart"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { OriginalFileDownload } from "./OriginalFileDownload"
+import { MarkdownMermaidBlock } from "./MarkdownMermaidBlock"
 
 type AttachmentFilename = (url: string, label: string) => string | undefined
 export const MarkdownAttachmentFilename = createContext<AttachmentFilename>()
@@ -82,6 +83,15 @@ function markdownFragment(html: string, documentImages: boolean, filename?: Atta
     anchor.removeAttribute("data-api-resource-url")
     anchor.replaceWith(slot)
     slot.append(anchor)
+  }
+  for (const codeBlock of template.content.querySelectorAll<HTMLElement>('.md-code[data-lang="mermaid"]')) {
+    const codeEl = codeBlock.querySelector("pre > code")
+    const sourceText = codeEl?.textContent ?? ""
+    if (!sourceText.trim()) continue
+    const slot = document.createElement("div")
+    slot.className = "md-mermaid-slot"
+    slot.dataset.markdownMermaidSource = sourceText
+    codeBlock.append(slot)
   }
   return template.content
 }
@@ -174,7 +184,7 @@ export function MarkdownBlock(props: {
   source?: MarkdownBlockSource
   taskSource?: string
   onTask?: (task: TaskMarker, source: string) => boolean
-  ordinal?: number; html: string; class: string; images?: MarkdownImageReader }) {
+  ordinal?: number; html: string; class: string; images?: MarkdownImageReader; streaming?: boolean }) {
   let host!: HTMLDivElement
   const filename = useContext(MarkdownAttachmentFilename)
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
@@ -198,9 +208,11 @@ export function MarkdownBlock(props: {
     })
   })
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
+  const [mermaids, setMermaids] = createSignal<HTMLElement[]>([])
   createEffect(() => {
     const fragment = markdownFragment(props.html, !!props.images, filename)
     const previous = untrack(slots)
+    const previousMermaids = untrack(mermaids)
     const active = document.activeElement
     const prevScrolls = Array.from(host.querySelectorAll<HTMLElement>(".md-table-wrap, .md-code pre")).map((el) => ({
       left: el.scrollLeft,
@@ -211,6 +223,7 @@ export function MarkdownBlock(props: {
       active instanceof HTMLButtonElement ? prevCopyButtons.indexOf(active) : -1
     const images = Array.from(fragment.querySelectorAll<HTMLElement>("[data-document-image-path]"))
     const links = Array.from(fragment.querySelectorAll<HTMLElement>(".md-document-download-slot"))
+    const mermaidSlots = Array.from(fragment.querySelectorAll<HTMLElement>(".md-mermaid-slot"))
     // A paragraph can grow on every stream tick. Keep each unchanged image's
     // portal, loaded resource, and preview trigger alive as its siblings change.
     for (const [index, slot] of images.entries()) {
@@ -219,6 +232,12 @@ export function MarkdownBlock(props: {
           old.dataset.documentImageAlt !== slot.dataset.documentImageAlt) continue
       slot.replaceWith(old)
       images[index] = old
+    }
+    for (const [index, slot] of mermaidSlots.entries()) {
+      const old = previousMermaids[index]
+      if (!old || old.dataset.markdownMermaidSource !== slot.dataset.markdownMermaidSource) continue
+      slot.replaceWith(old)
+      mermaidSlots[index] = old
     }
     const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]'))
     host.replaceChildren(fragment)
@@ -231,6 +250,7 @@ export function MarkdownBlock(props: {
     setCheckboxes(boxes)
     setSlots(images)
     setDownloads(links)
+    setMermaids(mermaidSlots)
     if (active instanceof HTMLElement && document.activeElement === document.body) {
       if (host.contains(active)) {
         active.focus({ preventScroll: true })
@@ -249,6 +269,13 @@ export function MarkdownBlock(props: {
     <For each={downloads()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
       <OriginalFileDownload url={slot.dataset.documentDownloadUrl!} name={slot.dataset.documentDownloadName!}
         trigger={slot.querySelector("a")!} />
+    </Portal>}</For>
+    <For each={mermaids()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
+      <MarkdownMermaidBlock
+        source={slot.dataset.markdownMermaidSource ?? ""}
+        streaming={props.streaming}
+        preElement={slot.parentElement?.querySelector<HTMLElement>(":scope > pre") ?? null}
+      />
     </Portal>}</For>
   </>
 }

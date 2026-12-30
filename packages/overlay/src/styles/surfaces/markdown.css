@@ -316,6 +316,28 @@
   border: 0;
   border-radius: 0;
 }
+.md-mermaid-slot {
+  display: block;
+}
+.md-mermaid__bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
+}
+.md-mermaid__stage {
+  display: flex;
+  justify-content: center;
+  padding: var(--ui-gap-lg);
+  overflow-x: auto;
+  background: var(--surface);
+}
+.md-mermaid__stage svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
 .oc-button[data-ui="markdown-code-copy"] {
   --oc-button-height: calc(22px * var(--ui-scale));
   --oc-button-padding-x: 0;

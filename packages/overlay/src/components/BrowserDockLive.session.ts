@@ -10,7 +10,7 @@ import {
   type BrowserScreenshot, type BrowserTabs,
 } from "../services/browser"
 import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { browserDockOpenInput, browserDockScopeTransition } from "../utils/browser-dock"
+import { browserDockOpenInput, browserDockScopeTransition, browserLiveFailureSummaryKey } from "../utils/browser-dock"
 import { feedbackText, type LocalizedFeedback } from "../utils/i18n"
 import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
 import { createBrowserSessions, createBrowserLiveStream, type LiveTarget } from "../services/browser-live-stream"
@@ -146,7 +146,7 @@ export function createDockBrowser(props: {
       return
     }
     const detail = browserFailureDetail(cause)
-    setFailure({ kind, url, summary: { key: "browser_preview.live.error" }, detail })
+    setFailure({ kind, url, summary: { key: browserLiveFailureSummaryKey(kind) }, detail })
   }
 
   // Keep transport ordering even when a wheel burst, a key chord and a tab

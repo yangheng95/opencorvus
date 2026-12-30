@@ -3,9 +3,44 @@ const VEGA_TITLE_LIMIT_EXPRESSION =
   "containerSize()[0] > 0 ? max(160, containerSize()[0] - 88) : max(160, width)"
 
 const DEFAULT_AXIS_FONT_SIZE = 11
+const DEFAULT_TITLE_FONT_SIZE = 14
 const DEFAULT_PLOT_CHROME_RESERVE_PX = 76
 const CATEGORY_LABEL_MIN_GAP_PX = 8
 const MIN_HORIZONTAL_LABEL_LIMIT_PX = 28
+
+export interface ScaledVegaTypography {
+  scale: number
+  axisLabel: number
+  axisTitle: number
+  legendLabel: number
+  legendTitle: number
+  title: number
+  labelSeparation: number
+}
+
+export function resolveScaledVegaTypography(rawScale: number): ScaledVegaTypography {
+  const scale = Number.isFinite(rawScale) ? Math.min(1.6, Math.max(0.85, rawScale)) : 1
+  return {
+    scale,
+    axisLabel: Math.round(DEFAULT_AXIS_FONT_SIZE * scale),
+    axisTitle: Math.round(DEFAULT_AXIS_FONT_SIZE * scale),
+    legendLabel: Math.round(DEFAULT_AXIS_FONT_SIZE * scale),
+    legendTitle: Math.round(DEFAULT_AXIS_FONT_SIZE * scale),
+    title: Math.round(DEFAULT_TITLE_FONT_SIZE * scale),
+    labelSeparation: Math.max(6, Math.round(CATEGORY_LABEL_MIN_GAP_PX * scale)),
+  }
+}
+
+export function resolveBaseVegaAxisPolicy(rawScale: number): Record<string, unknown> {
+  const typography = resolveScaledVegaTypography(rawScale)
+  return {
+    labelFontSize: typography.axisLabel,
+    labelOverlap: "greedy",
+    labelSeparation: typography.labelSeparation,
+    labelFlush: false,
+    titleFontSize: typography.axisTitle,
+  }
+}
 
 const LEGEND_CHANNELS = ["color", "fill", "stroke", "shape", "size", "opacity", "strokeDash"] as const
 const LEGEND_PLOT_INSET_PX = 92

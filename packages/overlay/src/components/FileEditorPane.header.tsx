@@ -61,6 +61,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
       officeSource,
       originalDownloadOnly,
       downloadable,
+      expandablePreview,
       expanded,
       expandLabel,
       pdfSource,
@@ -215,7 +216,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
               <Icon name="config-expert-squad-details" size="compact" />
             </Button>
           </Show>
-          <Show when={officeSource() || pdfSource()}>
+          <Show when={expandablePreview()}>
             <Button
               ref={(element) => { refs.expandTrigger = element }}
               type="button"

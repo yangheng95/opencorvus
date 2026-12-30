@@ -189,3 +189,18 @@ export function resolveLiveDockStage(input: {
   if (input.hasError) return "live-error"
   return input.bucket === "real" ? "extension" : "empty"
 }
+
+export function carryableEmbedUrl(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim()
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function browserLiveFailureSummaryKey(kind: "reload" | "navigate" | "connection" | "action"): string {
+  return kind === "navigate" ? "browser_preview.address.navigation_failed" : "browser_preview.live.error"
+}
