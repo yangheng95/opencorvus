@@ -142820,11 +142820,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "DeclarativeHookBlockedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Forbidden when the request Origin header is not allowed"
+            "description": "Compaction blocked by a declarative hook"
           },
           "404": {
             "content": {

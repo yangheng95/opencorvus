@@ -46461,9 +46461,16 @@ export type SessionSummarizeErrors = {
    */
   401: UnauthorizedError
   /**
-   * Forbidden when the request Origin header is not allowed
+   * Compaction blocked by a declarative hook
    */
-  403: RequestOriginForbiddenError
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DeclarativeHookBlockedError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Not found
    */
