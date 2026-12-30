@@ -20,7 +20,7 @@ import { localeTag, t } from "../utils/i18n"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { buildDisambiguatedTaskTitles, buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../utils/task-display-title"
-import type { BoardSource } from "../store/board"
+import type { BoardSource } from "../store/board.selection"
 
 export const WORK_LEDGER_SEARCH_DELAY_MS = 150
 

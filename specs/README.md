@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 0.3.18 正式版发布](records/2026-12/2026-12-30-release-0.3.18.md)
 - [Mission 子任务 500 修复、隐藏 Delegated Message / Control Context 与任务完成态状态栏收敛方案](records/2026-12/2026-12-30-mission-subtask-500-and-transcript-chrome-cleanup.md)
 - [创建新 Chat 多秒卡顿根因分析与全链路延迟优化方案](records/2026-12/2026-12-30-new-chat-creation-latency-optimization.md)
 - [项目删除时缺失且未记账受管工作树与 Workspace 子项收敛修复方案](records/2026-12/2026-12-30-project-delete-missing-managed-worktree-settlement.md)

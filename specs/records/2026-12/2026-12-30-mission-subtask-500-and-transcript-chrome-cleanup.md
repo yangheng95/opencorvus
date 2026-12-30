@@ -99,3 +99,17 @@
   3. `03-completed-multi-turn-chat.png`（多轮 Chat，库内含主通道 `kind: "control"` 消息）：`GET /session/:id/conversation` 返回 200，控制消息与空白气泡零显示，`turnControlCount: 1`（仅第二轮末尾回复显示）。
   4. `04-running-mission-child-task.png`（运行中 Mission 子任务，含未结算 `dispatch_lineage`）：`GET /task/:id/conversation` 返回 200（无 500 报错），消息正常呈现，隐藏项零显示，`turnControlCount: 0`（运行中零左下角状态栏）。
   - 全程 `pageErrors: []`。
+- **真实大模型（`openai/gpt-5.6-luna`）端到端 Chat + Mission + 子 Task 可见 GUI（`headless: false`）验收与增量修复**：
+  - **验收中发现并根治一处真实 Mission 缺陷**：在首轮真实 Mission 验收中，Mission 派发子 Task 后控制会话暂时进入 `idle`，但顶栏仍显示 `Running` 且子 Task 正在运行；旧版 `isConversationSettled()` 仅判断 `board.status !== "active"`，导致中间的“已派发子任务”气泡提前显示了左下角状态栏。
+  - **单源修复**：调整 `packages/overlay/src/services/work-ledger.ts` 的 `BoardSource` 类型导入为 `../store/board.selection` 以保持零环拓扑，并在 `packages/overlay/src/store/board.ts` 的 `isConversationSettled()` 中接入与顶栏 `TaskStatusHeader` 同一事实来源的 `workLedgerPresentationStatus()`（Mission 含 `row.interruptible || row.taskStats.running > 0`，Task 含 `activityStatus === "running"`）。经 `bun run check:module-topology`（0 静/动态环）、`bun run --cwd packages/overlay typecheck`（0 错误）与 `bun run --cwd packages/overlay build:vite` 验证通过。
+  - **真实双轮 Chat 验收（隔离 `OPENCORVUS_HOME` + 完整 `models.json`，实际持久化模型 `openai/gpt-5.6-luna`）**：
+    - 新建项目内 Chat 耗时 `87–91ms`；Turn 1 真实阅读并修复 `src/ledger.ts` 折扣计算 bug（磁盘复测 `bun test`：`2 pass / 0 fail`）；Turn 2 真实更新 `README.md` 增加 Usage 示例（磁盘校验通过）。
+    - 4 张高分辨率截图人工审图确认：Turn 1/Turn 2 运行中 `turnControlCount: 0`（第二轮开始后第一轮的状态栏立即消失），Turn 1/Turn 2 完成后仅末尾气泡显示 `turnControlCount: 1`；全程零 `Delegated message`/`Control context`、零 `Update failed`、零 `apiErrors`/`pageErrors`/`consoleErrors`。
+  - **真实 Mission + 派发真实子 Task 全程完结验收（实际持久化模型 `openai/gpt-5.6-luna`，总耗时 `288.6s`，`missionOutcome: "accepted"`）**：
+    - Mission 派发真实子 Task `tsk_g00VfHJUNt00cTRLjNrv`（`Implement currency formatter tests`），子 Task 经 `dynamic-builder` 与 `dynamic-verifier` 真实创建 `src/currency.ts` 与 `test/currency.test.ts` 并经磁盘独立运行 `bun test` 全部通过（`4 pass / 0 fail`），随后唤醒 Mission 并完成最终验收总结。
+    - 5 张高分辨率截图人工审图确认：
+      1. `01-mission-running.png`（Mission 初始运行）：`turnControlCount: 0`，零隐藏上下文。
+      2. `02-mission-waiting-on-child.png`（Mission 派发子 Task 后进入等待，顶栏仍显示 `Running`）：验证新修复生效，`turnControlCount: 0`（中间分段零提前状态栏）。
+      3. `03-mission-child-task-running.png`（展开侧栏实际点击进入运行中子 Task）：`/task/:id/conversation*` 11/11 次 HTTP 200（零 500），实时显示编排器与 `dynamic-builder` 进展，`turnControlCount: 0`，零隐藏上下文。
+      4. `04-mission-child-task-completed.png`（子 Task 完成后，3 段编排器消息 + `Agent delivery` + `File changes`）：前两段零状态栏，仅最终完成段落显示 `turnControlCount: 1`，零隐藏上下文。
+      5. `05-mission-completed.png`（Mission `Completed` 终态，多轮唤醒分段 + `Agent delivery`）：前序分段零状态栏，仅最终完成总结段落显示 `turnControlCount: 1`，零 `Delegated message`/`Control context`；全程 `work-ledger` 25/25 HTTP 200、零 `Update failed`、零 `apiErrors`/`pageErrors`/`consoleErrors`。

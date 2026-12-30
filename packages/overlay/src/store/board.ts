@@ -13,6 +13,11 @@ import type {
 import { validateBoardData } from "./board.snapshot"
 import { reconcileTaskItems, taskUpdatedAt, taskIDForGlobalOrder, sortedTasks } from "./board.items"
 import { boardStore, setBoardStore, activeTaskID, agreedTaskDirectory, cancelledTaskExecutionEndedAt } from "./board.selection"
+import {
+  workLedgerPresentationStatus,
+  workLedgerSessionExecution,
+  workLedgerTaskExecution,
+} from "../services/work-ledger"
 
 export type { Board, TaskRow, TaskBoard, LoadBoardOptions, LoadTasksOptions } from "./board.types"
 export { validateBoardData } from "./board.snapshot"
@@ -571,8 +576,17 @@ export function isTaskActive(): boolean {
 export function isConversationSettled(): boolean {
   const board = boardStore.board
   if (!board) return false
-  if (board.kind === "session") return board.status !== "active"
-  return !isTaskActive()
+  if (board.kind === "session") {
+    if (board.status === "active") return false
+    const execution = workLedgerSessionExecution(String(board.sessionID || ""))
+    if (execution && workLedgerPresentationStatus(execution) === "active") return false
+    return true
+  }
+  if (isTaskActive()) return false
+  const taskID = String(boardStore.board?.task?.id || "")
+  const execution = taskID ? workLedgerTaskExecution(taskID) : null
+  if (execution && workLedgerPresentationStatus(execution) === "active") return false
+  return true
 }
 
 /**
