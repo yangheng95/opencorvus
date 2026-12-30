@@ -211,6 +211,7 @@ export type AttachmentInvalidImageError = {
   data: {
     message: string
     mime: string
+    reason?: "empty" | "format_mismatch" | "unreadable"
     size: number
   }
   name: "AttachmentInvalidImageError"
@@ -9385,6 +9386,15 @@ export type VcsInfo = {
 
 export type VcsPushResult = {
   info: VcsInfo
+}
+
+export type VcsReviewComparison = {
+  additions: number
+  base?: string
+  changes: Array<VcsFileDiff>
+  deletions: number
+  files: number
+  head: string
 }
 
 export type VcsReviewConflictError = {
@@ -59288,13 +59298,7 @@ export type VcsReviewResponses = {
   /**
    * Resolved revisions and diff statistics
    */
-  200: {
-    additions: number
-    base?: string
-    deletions: number
-    files: number
-    head: string
-  }
+  200: VcsReviewComparison
 }
 
 export type VcsReviewResponse = VcsReviewResponses[keyof VcsReviewResponses]

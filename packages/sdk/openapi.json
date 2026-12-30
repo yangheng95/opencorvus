@@ -769,6 +769,14 @@
               "mime": {
                 "type": "string"
               },
+              "reason": {
+                "enum": [
+                  "empty",
+                  "format_mismatch",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
               "size": {
                 "maximum": 9007199254740991,
                 "minimum": 0,
@@ -33812,6 +33820,39 @@
         },
         "required": [
           "info"
+        ],
+        "type": "object"
+      },
+      "VcsReviewComparison": {
+        "properties": {
+          "additions": {
+            "type": "number"
+          },
+          "base": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/VcsFileDiff"
+            },
+            "type": "array"
+          },
+          "deletions": {
+            "type": "number"
+          },
+          "files": {
+            "type": "number"
+          },
+          "head": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "head",
+          "files",
+          "additions",
+          "deletions",
+          "changes"
         ],
         "type": "object"
       },
@@ -185351,30 +185392,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "additions": {
-                      "type": "number"
-                    },
-                    "base": {
-                      "type": "string"
-                    },
-                    "deletions": {
-                      "type": "number"
-                    },
-                    "files": {
-                      "type": "number"
-                    },
-                    "head": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "head",
-                    "files",
-                    "additions",
-                    "deletions"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/VcsReviewComparison"
                 }
               }
             },
