@@ -8,7 +8,7 @@ import {
   type McpConnection,
 } from "./contracts"
 import { createHash } from "node:crypto"
-import { canonicalConfigValue, projectMcpRuntimeNames } from "./identity"
+import { canonicalConfigValue, MCP_PROMPT_NAME_SEPARATOR, MCP_TOOL_NAME_SEPARATOR, projectMcpRuntimeNames } from "./identity"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { toolDefinitionDigest } from "./tool-binding"
 import {
@@ -109,7 +109,7 @@ function assertValidServerCapabilityInventory(
   const ownerRef = connection.catalogOwnerRef ?? `mcp-server:${connection.key}`
   projectMcpRuntimeNames({
     ownerRef,
-    separator: "_",
+    separator: MCP_TOOL_NAME_SEPARATOR,
     capabilities: snapshot.tool_definitions.map((tool) => ({
       serverID: connection.key,
       capabilityName: tool.name,
@@ -118,7 +118,7 @@ function assertValidServerCapabilityInventory(
   })
   projectMcpRuntimeNames({
     ownerRef: `${ownerRef}:prompt`,
-    separator: "_",
+    separator: MCP_PROMPT_NAME_SEPARATOR,
     capabilities: snapshot.prompt_definitions.map((prompt) => ({
       serverID: connection.key,
       capabilityName: prompt.name,

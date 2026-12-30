@@ -197,7 +197,7 @@ function nonRetryableProviderErrorForGoal(scope: GoalScope, reply: GoalReply, go
   if (info.finish !== "error" || info.error?.name !== "APIError") return undefined
   const detail =
     typeof info.error.data.message === "string" && info.error.data.message.trim()
-      ? sliceUtf16(info.error.data.message.trim(), 500)
+      ? sliceUtf16(info.error.data.message.trim(), 0, 500)
       : "Provider rejected the request with a non-retryable API error."
   return `provider_request_rejected: ${detail}`
 }

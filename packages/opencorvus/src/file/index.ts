@@ -11,7 +11,7 @@ import { withKeyedLock } from "../util/lock"
 import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
-import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, fileEntryChanged, isObservedFileEntryChangedError, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor } from "./paths"
+import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, fileEntryChanged, isObservedFileEntryChangedError, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor, hasProtectedGitSegment } from "./paths"
 import { assertLosslessEditableText, isTargetWritable, readResolvedContent, readOnlyFile } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
@@ -420,10 +420,12 @@ export namespace File {
     using _ = log.time("upload", { targetDir: input.targetDir, files: input.files.map((file) => file.name) })
     const targetDir = input.targetDir
     if (targetDir) {
-      if (targetDir.includes("\0") || path.isAbsolute(targetDir) || /^[a-zA-Z]:/.test(targetDir)) {
+      if (targetDir.includes("\0") || path.isAbsolute(targetDir) || /^[a-zA-Z]:/.test(targetDir) || hasProtectedGitSegment(targetDir)) {
         throw new UploadInvalidTargetError({
           targetDir,
-          message: `Invalid upload target directory: ${targetDir}`,
+          message: hasProtectedGitSegment(targetDir)
+            ? `Access denied: .git internals cannot be accessed or modified: ${targetDir}`
+            : `Invalid upload target directory: ${targetDir}`,
         })
       }
       const segments = targetDir.split(/[\\/]+/).filter(Boolean)
@@ -438,10 +440,12 @@ export namespace File {
     }
     const fullTargetDir = targetDir ? path.join(Instance.directory, targetDir) : Instance.directory
 
-    if (!(await isPathAllowed(fullTargetDir))) {
+    if (!(await isPathAllowed(fullTargetDir)) || hasProtectedGitSegment(relativePathFor(fullTargetDir))) {
       throw new UploadInvalidTargetError({
         targetDir,
-        message: `Access denied: upload target escapes project directory`,
+        message: hasProtectedGitSegment(relativePathFor(fullTargetDir))
+          ? `Access denied: .git internals cannot be accessed or modified: ${targetDir}`
+          : `Access denied: upload target escapes project directory`,
       })
     }
 
@@ -457,6 +461,12 @@ export namespace File {
     const writes: Array<{ name: string; relativePath: string; fullPath: string; bytes: Buffer }> = []
     for (const file of input.files) {
       const name = assertUploadFileName(file.name)
+      if (hasProtectedGitSegment(name)) {
+        throw new Contracts.UploadInvalidNameError({
+          name,
+          message: `Access denied: .git internals cannot be accessed or modified: ${name}`,
+        })
+      }
       const key = entryNameKey(name)
       const fullPath = path.join(fullTargetDir, name)
       const relativePath = relativePathFor(fullPath)

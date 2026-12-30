@@ -19,7 +19,7 @@ import {
 } from "@/engine/process-liveness"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
-import { ArchivedSessionMutationError, assertSessionArchiveTarget } from "@/session/archive-target"
+import { ArchiveTargetChangedError, ArchivedSessionMutationError, assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { Database, and, eq, sql } from "@/storage/db"
@@ -160,7 +160,11 @@ export async function commitMissionArchiveRetention(input: {
           const priorEvent = ProtocolStore.projectEvent(priorRow)
           const priorPayload = priorEvent.payload as { missionID?: unknown; requestID?: unknown } | undefined
           if (priorPayload?.missionID === input.missionID && priorPayload?.requestID === input.requestID) {
-            return { status: "committed" as const, value: Session.fromRow(currentRow) }
+            throw new ArchiveTargetChangedError({
+              message: `Mission ${input.missionID} was archived again after restore request ${input.requestID}.`,
+              expectedArchivedAt: 0,
+              actualArchivedAt: currentRow.time_archived,
+            })
           }
         }
       }
@@ -202,6 +206,38 @@ export async function commitMissionArchiveRetention(input: {
       }
       if (currentRow.time_archived !== null) {
         return { status: "committed" as const, value: Session.fromRow(currentRow) }
+      }
+      if (input.requestID) {
+        if (closure.source === "mission.archive" && closure.requestID === input.requestID) {
+          throw new ArchiveTargetChangedError({
+            message: `Mission ${input.missionID} was restored after archive request ${input.requestID}.`,
+            expectedArchivedAt: 0,
+            actualArchivedAt: null,
+          })
+        }
+        const priorArchiveRows = db
+          .select()
+          .from(ProtocolEventTable)
+          .where(
+            and(
+              eq(ProtocolEventTable.aggregate_type, "session"),
+              eq(ProtocolEventTable.aggregate_id, input.sessionID),
+              eq(ProtocolEventTable.source, "mission.archive"),
+              eq(ProtocolEventTable.type, "mission.archive.applied"),
+            ),
+          )
+          .all()
+        for (const priorRow of priorArchiveRows) {
+          const priorEvent = ProtocolStore.projectEvent(priorRow)
+          const priorPayload = priorEvent.payload as { missionID?: unknown; requestID?: unknown } | undefined
+          if (priorPayload?.missionID === input.missionID && priorPayload?.requestID === input.requestID) {
+            throw new ArchiveTargetChangedError({
+              message: `Mission ${input.missionID} was restored after archive request ${input.requestID}.`,
+              expectedArchivedAt: 0,
+              actualArchivedAt: null,
+            })
+          }
+        }
       }
     }
     pauseGoal?.({ sessionID: input.sessionID })

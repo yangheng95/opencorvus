@@ -15,6 +15,7 @@ import {
   errorMessage,
   requireMcpEntry,
   canonicalConfigValue,
+  MCP_PROMPT_NAME_SEPARATOR,
   projectMcpRuntimeNames,
   mcpNotFound,
   isMcpConfigured,
@@ -184,7 +185,7 @@ async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, default
     )
   ).flat()
   return Object.fromEntries(
-    projectMcpRuntimeNames({ ownerRef: "mcp-config", separator: ":", capabilities: inventories }).map(
+    projectMcpRuntimeNames({ ownerRef: "mcp-config", separator: MCP_PROMPT_NAME_SEPARATOR, capabilities: inventories }).map(
       ({ runtimeName, value }) => [runtimeName, value],
     ),
   )

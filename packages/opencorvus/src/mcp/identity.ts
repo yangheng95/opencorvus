@@ -6,6 +6,9 @@ import { NotFoundError } from "../storage/db"
 import { McpAuth } from "./auth"
 import { Instance } from "../project/instance"
 
+export const MCP_TOOL_NAME_SEPARATOR = "_" as const
+export const MCP_PROMPT_NAME_SEPARATOR = ":" as const
+
 function sanitizeMcpRuntimeIdentifier(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, "_")
 }

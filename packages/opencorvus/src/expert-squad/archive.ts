@@ -1,5 +1,6 @@
 import { BlobWriter, Uint8ArrayReader, ZipWriter } from "@zip.js/zip.js"
 import { createHash } from "node:crypto"
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import type { EmbeddedPackageSource } from "./registry/contract"
 import { loadEmbeddedPackageDeclaration } from "./registry/embedded"
@@ -52,6 +53,7 @@ export namespace ExpertSquadArchive {
   export function normalizeEntryPath(value: string) {
     if (
       !value ||
+      !value.isWellFormed() ||
       value.includes("\\") ||
       value.startsWith("/") ||
       value.includes(":") ||
@@ -60,7 +62,15 @@ export namespace ExpertSquadArchive {
       throw new Error(`Expert Squad archive entry must be a canonical relative path: ${value}`)
     }
     const segments = value.split("/")
-    if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    if (
+      segments.some(
+        (segment) =>
+          !segment ||
+          segment === "." ||
+          segment === ".." ||
+          classifyEntryBasename(segment, true) !== "valid",
+      )
+    ) {
       throw new Error(`Expert Squad archive entry contains an unsafe path segment: ${value}`)
     }
     return value.normalize("NFC")

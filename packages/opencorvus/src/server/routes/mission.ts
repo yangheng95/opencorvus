@@ -120,7 +120,12 @@ async function validateNewMissionWakeModel(c: Context, session: Session.Info | u
   try {
     const stored = Config.parseStoredOverlay(session?.metadata?.configOverlay)
     const preview = Config.previewOverlayUpdate(await Config.get(), stored, missionOperatorConfigPatch(stored, patch))
-    await validateConfigModelReferences(preview.effective, "mission.configOverlay", "project", !!patch.variant)
+    await validateConfigModelReferences(
+      preview.effective,
+      "mission.configOverlay",
+      "project",
+      Boolean(patch.variant || (patch.model && preview.effective.variant)),
+    )
   } catch (error) {
     missionWakeBadRequest(c, error)
   }
@@ -247,8 +252,11 @@ export function MissionRoutes() {
           // projection, while a later request over an already-closed Mission
           // enters the monotonic retention writer below.
           if (archived && closure?.source === "mission.archive" && closure.requestID === requestID) {
-            updated = await Session.get(session.id)
-            continue
+            const current = await Session.get(session.id)
+            if (current.time.archived !== undefined) {
+              updated = current
+              continue
+            }
           }
           const committed = await commitMissionArchiveRetention({
             missionID,

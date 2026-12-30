@@ -161,6 +161,14 @@ export function patchJsonc(input: string, patch: unknown, path: string[] = [], l
     current = isRecord(current) && Object.hasOwn(current, segment) ? current[segment] : undefined
   }
   if (!isRecord(current)) {
+    const hasMaterialValue = (value: unknown): boolean => {
+      if (value === null || value === undefined) return false
+      if (!isRecord(value)) return true
+      const values = Object.values(value)
+      if (values.length === 0) return true
+      return values.some(hasMaterialValue)
+    }
+    if (!hasMaterialValue(patch)) return input
     input = applyEdits(input, modify(input, path, {}, { formattingOptions: { insertSpaces: true, tabSize: 2 } }))
   }
 

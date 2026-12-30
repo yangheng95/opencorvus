@@ -574,14 +574,19 @@ async function assertPublicInput(
         },
       ])
     }
-    if (!allowMissingTarget && session.kind === "mission" && !currentMissionExecutionClosureInTransaction(db, target.sessionId)) {
-      throw new z.ZodError([
-        {
-          code: "custom",
-          path: ["target", "sessionId"],
-          message: "Mission draft must be started before scheduling an automation against its session",
-        },
-      ])
+    if (!allowMissingTarget && session.kind === "mission") {
+      const closure = currentMissionExecutionClosureInTransaction(db, target.sessionId)
+      if (!closure || closure.state !== "opened") {
+        throw new z.ZodError([
+          {
+            code: "custom",
+            path: ["target", "sessionId"],
+            message: closure
+              ? "Mission must be open before scheduling an automation against its session"
+              : "Mission draft must be started before scheduling an automation against its session",
+          },
+        ])
+      }
     }
     return session
   }

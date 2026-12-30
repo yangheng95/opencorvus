@@ -27,6 +27,8 @@ import {
   errorMessage,
   mcpConfigIdentity,
   isMcpConfigured,
+  MCP_PROMPT_NAME_SEPARATOR,
+  MCP_TOOL_NAME_SEPARATOR,
   projectMcpRuntimeNames,
   requireMcpEntry,
   mcpNotFound,
@@ -46,7 +48,7 @@ function validateProjectInventory(state: McpState, name: string, candidate: Scop
   for (const kind of ["tool_definitions", "prompt_definitions"] as const) {
     projectMcpRuntimeNames({
       ownerRef: kind === "tool_definitions" ? "mcp-config" : "mcp-config:prompt",
-      separator: "_",
+      separator: kind === "tool_definitions" ? MCP_TOOL_NAME_SEPARATOR : MCP_PROMPT_NAME_SEPARATOR,
       capabilities: inventories.flatMap(({ serverID, snapshot }) =>
         snapshot[kind].map(({ name: capabilityName }) => ({ serverID, capabilityName, value: null })),
       ),

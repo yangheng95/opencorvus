@@ -640,13 +640,12 @@ export namespace Recurrence {
         invalid(rule, `Nonexistent local ${property} in timezone ${timeZone}: ${value}`)
       }
       if (
-        property === "DTSTART" &&
-        (local.year !== year ||
-          local.month !== month ||
-          local.day !== day ||
-          local.hour !== hour ||
-          local.minute !== minute ||
-          local.second !== second)
+        local.year !== year ||
+        local.month !== month ||
+        local.day !== day ||
+        local.hour !== hour ||
+        local.minute !== minute ||
+        local.second !== second
       ) {
         invalid(rule, `Nonexistent local ${property} in timezone ${timeZone}: ${value}`)
       }

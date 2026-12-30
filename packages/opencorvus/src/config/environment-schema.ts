@@ -131,11 +131,23 @@ export const ExecutionCapacity = z
 
 export type ExecutionCapacity = z.infer<typeof ExecutionCapacity>
 
+const ENV_VAR_NAME_RE = /^[^\u0000=]+$/
+const ENV_VAR_VALUE_RE = /^[^\u0000]*$/
+
+const LocalEnvironmentVariableName = z
+  .string()
+  .min(1)
+  .regex(ENV_VAR_NAME_RE, "Environment variable name must not be empty or contain '=' or NUL bytes.")
+
+const LocalEnvironmentVariableValue = z
+  .string()
+  .regex(ENV_VAR_VALUE_RE, "Environment variable value must not contain NUL bytes.")
+
 export const LocalEnvironment = z
   .object({
     name: z.string().trim().min(1).describe("Display name for this project-local environment"),
     variables: z
-      .record(z.string(), z.string())
+      .record(LocalEnvironmentVariableName, LocalEnvironmentVariableValue)
       .optional()
       .describe("Environment variables for Bash and session shell commands"),
     setup_script: z

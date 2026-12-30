@@ -157,7 +157,7 @@ function recordGoalBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: str
     // Domain cancellation can pause the projection without a new Goal intent.
     if (current?.id === goal.id && current.revision === goal.revision && current.status === "paused") return "paused"
     updateContinuousGoal(owner, {
-      requestID: `${goal.id}:${goal.revision}:${sliceUtf16(reason, 120)}`,
+      requestID: sliceUtf16(`${goal.id}:${goal.revision}:${sliceUtf16(reason, 0, 120)}`, 0, 200),
       goalID: goal.id,
       expectedRevision: goal.revision,
       status: "blocked",
