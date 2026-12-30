@@ -7561,6 +7561,7 @@ export class Rsi extends HeyApiClient {
    */
   public asset<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       scope?: "global" | "project"
       directory?: string
       projectID?: string
@@ -7573,6 +7574,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
@@ -7686,6 +7688,7 @@ export class Rsi extends HeyApiClient {
    */
   public conversations<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -7698,6 +7701,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -7767,6 +7771,7 @@ export class Rsi extends HeyApiClient {
    */
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       after?: number
       scope?: "global" | "project"
@@ -7781,6 +7786,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "after" },
             { in: "query", key: "scope" },
@@ -7968,6 +7974,7 @@ export class Rsi extends HeyApiClient {
    */
   public generationDiff<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -7981,6 +7988,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -8009,6 +8017,7 @@ export class Rsi extends HeyApiClient {
    */
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -8021,6 +8030,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -8048,6 +8058,7 @@ export class Rsi extends HeyApiClient {
    */
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       scope?: "global" | "project"
       projectID?: string
@@ -8077,6 +8088,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
@@ -8167,6 +8179,7 @@ export class Rsi extends HeyApiClient {
    */
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -8178,6 +8191,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -8362,6 +8376,7 @@ export class Rsi extends HeyApiClient {
    */
   public skills<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
     },
@@ -8372,6 +8387,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
           ],
@@ -9847,6 +9863,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public asset<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       scope?: "global" | "project"
       directory?: string
       projectID?: string
@@ -9859,6 +9876,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
@@ -9970,6 +9988,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public conversations<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -9982,6 +10001,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -10051,6 +10071,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       after?: number
       scope?: "global" | "project"
@@ -10065,6 +10086,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "after" },
             { in: "query", key: "scope" },
@@ -10252,6 +10274,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public generationDiff<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -10265,6 +10288,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -10293,6 +10317,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public generations<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -10305,6 +10330,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -10332,6 +10358,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       scope?: "global" | "project"
       projectID?: string
@@ -10361,6 +10388,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
@@ -10451,6 +10479,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public overview<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
       scope?: "global" | "project"
@@ -10462,6 +10491,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
             { in: "query", key: "scope" },
@@ -10646,6 +10676,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public skills<ThrowOnError extends boolean = false>(
     parameters?: {
+      "x-opencorvus-directory"?: string
       directory?: string
       projectID?: string
     },
@@ -10656,6 +10687,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "query", key: "projectID" },
           ],

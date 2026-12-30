@@ -8420,7 +8420,9 @@ export type SkillBatchMountInput = {
 
 export type SkillImportError = {
   data: {
+    existingSource?: string
     message: string
+    name?: string
     reason:
       | "invalid_zip"
       | "invalid_archive"
@@ -23802,10 +23804,16 @@ export type GatewayControlMessageResponse = GatewayControlMessageResponses[keyof
 
 export type GatewayRsiAssetData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query: {
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     directory?: string
@@ -24055,12 +24063,18 @@ export type GatewayRsiResolveBudgetResponse = GatewayRsiResolveBudgetResponses[k
 
 export type GatewayRsiConversationsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     limit?: number
@@ -24261,6 +24275,12 @@ export type GatewayRsiConversationStreamResponse =
 
 export type GatewayRsiEventsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -24268,6 +24288,9 @@ export type GatewayRsiEventsData = {
      * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
      */
     after?: number
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
+     */
     scope?: "global" | "project"
     projectID?: string
     /**
@@ -24539,12 +24562,18 @@ export type GatewayRsiEvolveResponse = GatewayRsiEvolveResponses[keyof GatewayRs
 
 export type GatewayRsiGenerationDiffData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     commitSha: string
@@ -24648,12 +24677,18 @@ export type GatewayRsiGenerationDiffResponse =
 
 export type GatewayRsiGenerationsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     limit?: number
@@ -24751,6 +24786,12 @@ export type GatewayRsiGenerationsResponse = GatewayRsiGenerationsResponses[keyof
 
 export type GatewayRsiLogsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -25010,12 +25051,18 @@ export type GatewayRsiCancelOperationResponse =
 
 export type GatewayRsiOverviewData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
   }
@@ -25654,6 +25701,12 @@ export type GatewayRsiRollbackResponse = GatewayRsiRollbackResponses[keyof Gatew
 
 export type GatewayRsiSkillsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory= for resolving contextual project skills.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -28766,10 +28819,16 @@ export type GlobalPublicationReadResponse = GlobalPublicationReadResponses[keyof
 
 export type GlobalRsiAssetData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query: {
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     directory?: string
@@ -29019,12 +29078,18 @@ export type GlobalRsiResolveBudgetResponse = GlobalRsiResolveBudgetResponses[key
 
 export type GlobalRsiConversationsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     limit?: number
@@ -29225,6 +29290,12 @@ export type GlobalRsiConversationStreamResponse =
 
 export type GlobalRsiEventsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -29232,6 +29303,9 @@ export type GlobalRsiEventsData = {
      * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
      */
     after?: number
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
+     */
     scope?: "global" | "project"
     projectID?: string
     /**
@@ -29503,12 +29577,18 @@ export type GlobalRsiEvolveResponse = GlobalRsiEvolveResponses[keyof GlobalRsiEv
 
 export type GlobalRsiGenerationDiffData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     commitSha: string
@@ -29611,12 +29691,18 @@ export type GlobalRsiGenerationDiffResponse = GlobalRsiGenerationDiffResponses[k
 
 export type GlobalRsiGenerationsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
     limit?: number
@@ -29714,6 +29800,12 @@ export type GlobalRsiGenerationsResponse = GlobalRsiGenerationsResponses[keyof G
 
 export type GlobalRsiLogsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -29973,12 +30065,18 @@ export type GlobalRsiCancelOperationResponse =
 
 export type GlobalRsiOverviewData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to "project"; mutually exclusive with scope="global" (returns 400 invalid_request).
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
     projectID?: string
     /**
-     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise "global". Combining scope="global" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.
      */
     scope?: "global" | "project"
   }
@@ -30617,6 +30715,12 @@ export type GlobalRsiRollbackResponse = GlobalRsiRollbackResponses[keyof GlobalR
 
 export type GlobalRsiSkillsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory= for resolving contextual project skills.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path?: never
   query?: {
     directory?: string
@@ -31697,7 +31801,7 @@ export type GlobalUserMemoryGetData = {
      */
     cursorNoteID?: string
     /**
-     * Optional case-insensitive substring filter over note content.
+     * Optional NFC-normalized, case-insensitive substring filter over note content.
      */
     search?: string
   }

@@ -30582,7 +30582,13 @@
         "properties": {
           "data": {
             "properties": {
+              "existingSource": {
+                "type": "string"
+              },
               "message": {
+                "type": "string"
+              },
+              "name": {
                 "type": "string"
               },
               "reason": {
@@ -74242,7 +74248,7 @@
         "operationId": "gateway.rsi.asset",
         "parameters": [
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -74276,6 +74282,14 @@
             "schema": {
               "minLength": 1,
               "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -75088,7 +75102,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -75107,6 +75121,14 @@
               "maximum": 50,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -75594,6 +75616,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -75633,6 +75656,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -76744,7 +76775,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -76769,6 +76800,14 @@
             "name": "baseCommitSha",
             "schema": {
               "pattern": "^(factory|[0-9a-f]{40})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -77198,7 +77237,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -77217,6 +77256,14 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -77688,6 +77735,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -78379,7 +78434,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -78387,6 +78442,14 @@
                 "global",
                 "project"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -81039,6 +81102,14 @@
             "schema": {
               "minLength": 1,
               "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory= for resolving contextual project skills.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -89908,7 +89979,7 @@
         "operationId": "global.rsi.asset",
         "parameters": [
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -89942,6 +90013,14 @@
             "schema": {
               "minLength": 1,
               "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -90754,7 +90833,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -90773,6 +90852,14 @@
               "maximum": 50,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -91260,6 +91347,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -91299,6 +91387,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -92410,7 +92506,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -92435,6 +92531,14 @@
             "name": "baseCommitSha",
             "schema": {
               "pattern": "^(factory|[0-9a-f]{40})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -92864,7 +92968,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -92883,6 +92987,14 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -93354,6 +93466,14 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -94045,7 +94165,7 @@
             }
           },
           {
-            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID, ?directory=, or the x-opencorvus-directory header is provided, otherwise \"global\". Combining scope=\"global\" with projectID, ?directory=, or x-opencorvus-directory returns 400 invalid_request.",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -94053,6 +94173,14 @@
                 "global",
                 "project"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory=: when scope is omitted, defaults the read scope to \"project\"; mutually exclusive with scope=\"global\" (returns 400 invalid_request).",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -96705,6 +96833,14 @@
             "schema": {
               "minLength": 1,
               "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional project directory selector header (literal unencoded absolute path; do not percent-encode). Equivalent to ?directory= for resolving contextual project skills.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "schema": {
               "type": "string"
             }
           }
@@ -100118,7 +100254,7 @@
             }
           },
           {
-            "description": "Optional case-insensitive substring filter over note content.",
+            "description": "Optional NFC-normalized, case-insensitive substring filter over note content.",
             "in": "query",
             "name": "search",
             "schema": {
