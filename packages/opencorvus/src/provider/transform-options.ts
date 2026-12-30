@@ -521,7 +521,7 @@ export function sdkOutputBudget(
     delete adjusted[field]
     return { maxOutputTokens: total, options: adjusted }
   }
-  const sdkMax = bedrock ? total - clampedBudget : total
+  const sdkMax = Math.max(1, total - clampedBudget)
   const adjustedOptions =
     clampedBudget === config.budgetTokens
       ? options

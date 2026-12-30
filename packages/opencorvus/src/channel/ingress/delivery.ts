@@ -72,23 +72,49 @@ export const DeliveryResponse = z.object({
   ),
 })
 
+export class ChannelConversationRootConflictError extends Error {
+  override readonly name = "ChannelConversationRootConflictError"
+  constructor(
+    readonly platform: string,
+    readonly channel: string,
+    readonly reference: string,
+    readonly threads: readonly string[],
+  ) {
+    super(
+      `Conflicting confirmed conversation roots for ${platform}/${channel} provider message ${reference}: ${threads.join(", ")}`,
+    )
+  }
+}
+
+export function resolveConfirmedConversationRoots(
+  db: Database.TxOrDb,
+  platform: string,
+  channel: string,
+  reference: string,
+): string[] {
+  const rows = db
+    .select({ thread: delivery.thread })
+    .from(delivery)
+    .where(
+      and(
+        eq(delivery.project_id, Instance.project.id),
+        eq(delivery.project_generation, Instance.projectGeneration),
+        eq(delivery.platform, platform),
+        eq(delivery.channel, channel),
+        eq(delivery.provider_id, reference),
+        eq(delivery.status, "confirmed"),
+      ),
+    )
+    .all()
+  return [...new Set(rows.map((row) => row.thread))]
+}
+
 export function conversationRoot(db: Database.TxOrDb, platform: string, channel: string, reference: string) {
-  return (
-    db
-      .select({ thread: delivery.thread })
-      .from(delivery)
-      .where(
-        and(
-          eq(delivery.project_id, Instance.project.id),
-          eq(delivery.project_generation, Instance.projectGeneration),
-          eq(delivery.platform, platform),
-          eq(delivery.channel, channel),
-          eq(delivery.provider_id, reference),
-          eq(delivery.status, "confirmed"),
-        ),
-      )
-      .get()?.thread ?? reference
-  )
+  const roots = resolveConfirmedConversationRoots(db, platform, channel, reference)
+  if (roots.length > 1) {
+    throw new ChannelConversationRootConflictError(platform, channel, reference, roots)
+  }
+  return roots[0] ?? reference
 }
 
 // The persisted envelope is local evidence. Only the schema's public error
@@ -288,6 +314,18 @@ export function operateDelivery({
         })
         .run()
       return { status: "rejected_local" as const, parts: [] }
+    }
+    if (command.kind === "confirmed" && command.providerID) {
+      const targetRow = db
+        .select({ channel: delivery.channel, thread: delivery.thread })
+        .from(delivery)
+        .where(and(owner, id, eq(delivery.status, "ambiguous"), eq(delivery.attempt, command.attempt)))
+        .get()
+      if (!targetRow) return conflict
+      const existingRoots = resolveConfirmedConversationRoots(db, platform, targetRow.channel, command.providerID)
+      if (existingRoots.some((rootThread) => rootThread !== targetRow.thread)) {
+        return conflict
+      }
     }
     const change =
       command.kind === "confirmed"

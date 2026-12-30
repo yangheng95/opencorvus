@@ -481,6 +481,24 @@ export async function testProviderConnection(
         }
       : snapshot
   scope.signal?.throwIfAborted()
+  if (scope.protocol || scope.npm) {
+    const baseline = await Provider.operationProjection(providerID, { config: snapshot, global: scope.global }, modelID)
+    scope.signal?.throwIfAborted()
+    if (baseline.code !== undefined) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          status: "error",
+          code: baseline.code,
+          providerID,
+          modelID: modelID ?? "",
+          message: ProviderError.redactSensitiveProviderText(baseline.message),
+          output: "",
+        },
+      }
+    }
+  }
   const result = await Provider.operationProjection(providerID, { config, global: scope.global }, modelID)
   scope.signal?.throwIfAborted()
   if (result.code !== undefined) {

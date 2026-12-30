@@ -10,6 +10,7 @@ import {
   settledRecoveryReplyExistsInTransaction
 } from "@/session/completed-reply"
 import { mapBounded } from "@/util/queue"
+import { sliceUtf16 } from "@/util/utf8"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -156,7 +157,7 @@ function recordGoalBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: str
     // Domain cancellation can pause the projection without a new Goal intent.
     if (current?.id === goal.id && current.revision === goal.revision && current.status === "paused") return "paused"
     updateContinuousGoal(owner, {
-      requestID: `${goal.id}:${goal.revision}:${reason.slice(0, 120)}`,
+      requestID: `${goal.id}:${goal.revision}:${sliceUtf16(reason, 120)}`,
       goalID: goal.id,
       expectedRevision: goal.revision,
       status: "blocked",

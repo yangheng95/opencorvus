@@ -205,8 +205,32 @@ export async function validateConfigModelReferences(
   const protocols = Object.values(input.provider ?? {}).some(
     (p) => p.protocol || Object.values(p.models ?? {}).some((m) => m.provider?.protocol),
   )
-  if (!protocols && refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return true
+  const hasModelLimits = Object.values(input.provider ?? {}).some((p) =>
+    Object.values(p.models ?? {}).some((m) => m.limit !== undefined),
+  )
+  if (!protocols && !hasModelLimits && refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return true
   const catalog = await Provider.validationCatalog(input, providerScope)
+  for (const [providerID, providerConfig] of Object.entries(input.provider ?? {})) {
+    if (!providerConfig?.models) continue
+    const resolvedProvider = catalog.providers[providerID]
+    if (!resolvedProvider) continue
+    for (const [modelID, modelConfig] of Object.entries(providerConfig.models)) {
+      if (!modelConfig?.limit) continue
+      const resolvedModel = resolvedProvider.models[modelID]
+      if (!resolvedModel?.limit) continue
+      const { context, output, input: inputLimit } = resolvedModel.limit
+      if (context > 0 && output > context) {
+        throw new ConfigCandidateValidationError({
+          message: `${root}.provider.${providerID}.models.${modelID}.limit.output: output limit (${output}) cannot exceed context limit (${context}).`,
+        })
+      }
+      if (context > 0 && inputLimit !== undefined && inputLimit > context) {
+        throw new ConfigCandidateValidationError({
+          message: `${root}.provider.${providerID}.models.${modelID}.limit.input: input limit (${inputLimit}) cannot exceed context limit (${context}).`,
+        })
+      }
+    }
+  }
   const conflict = catalog.issues.find((issue) => issue.code && issue.providerID && input.provider?.[issue.providerID])
   if (conflict)
     throw new ConfigCandidateValidationError({

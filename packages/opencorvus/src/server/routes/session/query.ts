@@ -301,9 +301,23 @@ export function SessionQueryRoutes() {
           return c.json(badRequestBody("Session security requires an active standalone assistant root"), 400)
         }
         const { session, effective } = await withSessionConfigReferences(() =>
-          Session.mergeConfigOverlayInProject({ sessionID, projectID, patch, rejectArchived: true }, async (base, config) => {
+          Session.mergeConfigOverlayInProject({ sessionID, projectID, patch, rejectArchived: true }, async (base, config, nextOverlay) => {
             await validateSessionConfigBase(base)
-            await validateConfigModelReferences(config, "configOverlay", "project", !!patch.variant)
+            let validationConfig = config
+            if (nextOverlay.model && nextOverlay.agent && config.agent) {
+              const patchedAgents = { ...config.agent }
+              let adjusted = false
+              for (const [role, overlayAgent] of Object.entries(nextOverlay.agent)) {
+                if (!overlayAgent || overlayAgent.model !== undefined || overlayAgent.variant === undefined) continue
+                const mergedAgent = patchedAgents[role]
+                if (!mergedAgent || mergedAgent.model === undefined) continue
+                const { model: _shadowedBaseRoleModel, ...rest } = mergedAgent
+                patchedAgents[role] = rest
+                adjusted = true
+              }
+              if (adjusted) validationConfig = { ...config, agent: patchedAgents }
+            }
+            await validateConfigModelReferences(validationConfig, "configOverlay", "project", !!patch.variant)
             try {
               await PromptProfileResolver.assertKnownProfileID({
                 projectDirectory: Instance.project.worktree,

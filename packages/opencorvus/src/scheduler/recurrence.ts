@@ -636,14 +636,17 @@ export namespace Recurrence {
         hour > 23 || minute > 59 || second > 59) invalid(rule, `Invalid ${property} value: ${value}`)
     if (timeZone) {
       const local = DateTime.fromObject({ year, month, day, hour, minute, second }, { zone: timeZone })
+      if (!local.isValid) {
+        invalid(rule, `Nonexistent local ${property} in timezone ${timeZone}: ${value}`)
+      }
       if (
-        !local.isValid ||
-        local.year !== year ||
-        local.month !== month ||
-        local.day !== day ||
-        local.hour !== hour ||
-        local.minute !== minute ||
-        local.second !== second
+        property === "DTSTART" &&
+        (local.year !== year ||
+          local.month !== month ||
+          local.day !== day ||
+          local.hour !== hour ||
+          local.minute !== minute ||
+          local.second !== second)
       ) {
         invalid(rule, `Nonexistent local ${property} in timezone ${timeZone}: ${value}`)
       }

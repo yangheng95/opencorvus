@@ -1,4 +1,5 @@
 import { alias } from "drizzle-orm/sqlite-core"
+import { sliceUtf16 } from "@/util/utf8"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { ProtocolStore } from "@/protocol/store"
 import { SessionStatus } from "@/session/status"
@@ -190,10 +191,13 @@ function nonRetryableProviderErrorForGoal(scope: GoalScope, reply: GoalReply, go
   if (!assistant || !info || assistant.retryable) return undefined
   const boundary = goalReplyBoundary(owner.sessionID, goal.revision)
   if (assistant.settledSeq === null || assistant.settledSeq <= boundary) return undefined
+  if (info.finish === "content-filter") {
+    return "provider_content_filtered"
+  }
   if (info.finish !== "error" || info.error?.name !== "APIError") return undefined
   const detail =
     typeof info.error.data.message === "string" && info.error.data.message.trim()
-      ? info.error.data.message.trim().slice(0, 500)
+      ? sliceUtf16(info.error.data.message.trim(), 500)
       : "Provider rejected the request with a non-retryable API error."
   return `provider_request_rejected: ${detail}`
 }
@@ -262,7 +266,7 @@ function idleGoalFrontier(
   if (!reply) return "start"
   const { user, assistant, info } = reply
   const retryableFailure = assistant?.retryable
-  if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
+  if (info && (((info.finish === "stop" || info.finish === "length") && !info.error) || retryableFailure)) {
     if (retryableFailure || supervised) {
       const boundary = goal ? goalReplyBoundary(owner.sessionID, goal.revision) : 0
       if (assistant?.settledSeq == null)
