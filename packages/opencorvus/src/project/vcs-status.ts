@@ -31,6 +31,7 @@ import {
   defaultBranchRef,
   mergeBase,
   diffAgainstRef,
+  diffRevisions,
   diffWithoutHead,
 } from "./vcs-diff"
 
@@ -458,13 +459,18 @@ export async function info(options?: { abort?: AbortSignal }): Promise<Info> {
   }
 }
 
-export const ReviewComparison = z.object({
-  head: z.string(),
-  base: z.string().optional(),
-  files: z.number(),
-  additions: z.number(),
-  deletions: z.number(),
-})
+export const ReviewComparison = z
+  .object({
+    head: z.string(),
+    base: z.string().optional(),
+    files: z.number(),
+    additions: z.number(),
+    deletions: z.number(),
+    changes: DiffSchema.array(),
+  })
+  .meta({
+    ref: "VcsReviewComparison",
+  })
 
 async function requireBranchHead(cwd: string) {
   if (!(await hasHead(cwd))) {
@@ -504,15 +510,13 @@ export async function review(kind: "base" | "commit", revision: string): Promise
     head = (await gitText(run(["rev-parse", "--verify", "HEAD"]), "vcs HEAD")).trim()
     base = await mergeBase(cwd, refs[0]!.text().trim(), head)
   }
-  const comparison = base ? ["diff", base, head] : ["diff-tree", "--root", "-r", "--no-commit-id", head]
-  const stats = parseNumstat(await gitText(git([...comparison, "--no-ext-diff", "--no-renames", "--numstat", "-z", "--", "."],
-    { cwd, timeoutProfile: "default" }), "vcs review numstat"))
+  const changes = await diffRevisions(cwd, base, head)
   let additions = 0, deletions = 0
-  for (const item of stats.values()) {
+  for (const item of changes) {
     additions += item.additions
     deletions += item.deletions
   }
-  return { head, base, files: stats.size, additions, deletions }
+  return { head, base, files: changes.length, additions, deletions, changes }
 }
 
 export async function diff(mode: Mode, options?: DiffOptions): Promise<PhysicalFileDiff[]> {

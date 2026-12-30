@@ -513,5 +513,23 @@ test("F-201 valid base review reports an unborn HEAD and later compares committe
   await runFixtureGit(directory, ["update-ref", "HEAD", head])
   const compared = await review()
   expect(compared.status).toBe(200)
-  expect(await compared.json()).toEqual({ base, head, files: 1, additions: 2, deletions: 1 })
+  const payload = await compared.json()
+  expect(payload).toMatchObject({
+    base,
+    head,
+    files: 1,
+    additions: 2,
+    deletions: 1,
+    changes: [
+      {
+        file: "inventory",
+        status: "modified",
+        additions: 2,
+        deletions: 1,
+      },
+    ],
+  })
+  expect(payload.changes[0]?.patch).toContain("-old")
+  expect(payload.changes[0]?.patch).toContain("+new")
+  expect(payload.changes[0]?.patch).toContain("+line")
 }, 60_000)

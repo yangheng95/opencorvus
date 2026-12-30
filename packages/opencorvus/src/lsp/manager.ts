@@ -53,6 +53,8 @@ interface LspConfigInput {
   >
 }
 
+export const EMBEDDED_TYPESCRIPT_SERVER_ID = "ts"
+
 const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
   {
     id: "typescript",
@@ -202,6 +204,40 @@ function resolveServerCatalog(config?: LspConfigInput | false): LspServerSpec[] 
     })
   }
   return [...byID.values()].filter((spec) => spec.disabled !== true)
+}
+
+function declaredLanguageServiceState(
+  filePath: string,
+  config?: LspConfigInput | false,
+): "active" | "disabled" | "none" {
+  const ext = path.extname(filePath).toLowerCase()
+  const byID = new Map<string, LspServerSpec>()
+  for (const spec of BUILTIN_LSP_SERVERS) {
+    byID.set(spec.id, spec)
+  }
+  if (config && typeof config === "object") {
+    for (const [id, custom] of Object.entries(config.servers ?? {})) {
+      byID.set(id, {
+        id,
+        command: custom.command,
+        extensions: custom.extensions,
+        env: custom.env,
+        disabled: custom.disabled,
+        initializationOptions: custom.initialization_options,
+      })
+    }
+  }
+  const matching = ext
+    ? [...byID.values()].filter((spec) => spec.extensions.some((candidate) => candidate.toLowerCase() === ext))
+    : []
+  const supportsEmbeddedTs = scripts.supportsScript(filePath)
+  const embeddedTsDisabled = Boolean(config && typeof config === "object" && config.servers?.typescript?.disabled)
+  if (!supportsEmbeddedTs && matching.length === 0) return "none"
+  if (!enabled(config)) return "disabled"
+  if ((supportsEmbeddedTs && !embeddedTsDisabled) || matching.some((spec) => spec.disabled !== true)) {
+    return "active"
+  }
+  return "disabled"
 }
 
 function findServerForFile(
@@ -464,7 +500,7 @@ async function queryCodeIntelligence(input: {
         registerWorkspaceForInstanceCleanup(input.workspaceRoot)
         const embeddedTsIdle = (input.config && input.config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS
         const result = scripts.workspaceSymbols(input.workspaceRoot, input.query ?? "", absPath, embeddedTsIdle)
-        return { serverID: "typescript", result }
+        return { serverID: EMBEDDED_TYPESCRIPT_SERVER_ID, result }
       }
       throw new Error(
         "No active LSP server for workspace_symbols. Pass a representative filePath (e.g. a .ts/.py/.rs/.go file) or configure config.lsp.servers.",
@@ -517,7 +553,7 @@ async function queryCodeIntelligence(input: {
         })()
         const items = scripts.diagnostics(input.workspaceRoot, canonicalAbsPath, undefined, embeddedTsIdle)
         return {
-          serverID: "ts",
+          serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
           result: {
             uri: filePathToUri(canonicalAbsPath),
             file: canonicalAbsPath,
@@ -525,7 +561,7 @@ async function queryCodeIntelligence(input: {
               range: toWireRange(item),
               severity: toWireSeverity(item.severity),
               code: item.code,
-              source: item.source ?? "ts",
+              source: item.source ?? EMBEDDED_TYPESCRIPT_SERVER_ID,
               message: item.message,
             })),
           },
@@ -585,7 +621,7 @@ async function queryCodeIntelligence(input: {
             embeddedTsIdle,
           )
           return {
-            serverID: "ts",
+            serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
             result: hit.found
               ? {
                   contents: { kind: "markdown", value: hit.contents ?? "" },
@@ -603,7 +639,7 @@ async function queryCodeIntelligence(input: {
           embeddedTsIdle,
         )
         return {
-          serverID: "ts",
+          serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
           result: locations.map((loc) => ({
             uri: filePathToUri(path.resolve(input.workspaceRoot, loc.path)),
             range: toWireRange(loc),
@@ -611,7 +647,7 @@ async function queryCodeIntelligence(input: {
         }
       }
       throw new Error(
-        `Embedded TypeScript service supports diagnostics, hover, and definition for '${path.basename(absPath)}'; configure an external language server for '${input.action}'.`,
+        `Embedded TypeScript service supports diagnostics, hover, definition, and workspace_symbols for '${path.basename(absPath)}'; configure an external language server for '${input.action}'.`,
       )
     }
     throw unavailableServer(absPath)
@@ -801,7 +837,7 @@ async function inspectDocument(input: EditorDocument, file: string, resolved?: L
     const items = scripts.documentDiagnostics(input.workspaceRoot, file, input.content, service.idle)
     return {
       file: input.path,
-      server: "ts",
+      server: EMBEDDED_TYPESCRIPT_SERVER_ID,
       status: "ok" as const,
       diagnostics: items,
       totalErrors: items.filter((item) => item.severity === "error").length,
@@ -904,16 +940,17 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
     .filter((item) => item.kind === "missing")
     .map((item) => ({ path: item.relative, reason: "unavailable" as const }))
   if (!enabled(config)) {
+    const disabledSkipped = existing
+      .filter((item) => declaredLanguageServiceState(item.absolute, config) !== "none")
+      .map((item) => ({ path: item.relative, reason: "disabled" as const }))
+    const skippedFiles = [...disabledSkipped, ...missingSkipped]
     return {
       files: [],
       totalErrors: 0,
       totalWarnings: 0,
       truncated: false,
-      incomplete: true,
-      skippedFiles: [
-        ...existing.map((item) => ({ path: item.relative, reason: "disabled" as const })),
-        ...missingSkipped,
-      ],
+      incomplete: requested.length === 0 || skippedFiles.length > 0,
+      skippedFiles,
     }
   }
   if (requested.length > 0 && existing.length === 0) {
@@ -936,6 +973,25 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
     async inspect(file) {
       await new Promise<void>((resolve) => setImmediate(resolve))
       input.signal?.throwIfAborted()
+      const declared = declaredLanguageServiceState(file, config)
+      if (declared === "none") {
+        return {
+          diagnostics: [],
+          totalErrors: 0,
+          totalWarnings: 0,
+          incomplete: false,
+          status: "ok" as const,
+        }
+      }
+      if (declared === "disabled") {
+        return {
+          diagnostics: [],
+          totalErrors: 0,
+          totalWarnings: 0,
+          incomplete: true,
+          status: "disabled" as const,
+        }
+      }
       const ext = path.extname(file)
       if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config, which, workspaceRoot) ?? null)
       const relative = scripts.workspaceRelative(workspaceRoot, file) ?? path.relative(workspaceRoot, file).replace(/\\/g, "/")

@@ -12,7 +12,7 @@ import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
 import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, fileEntryChanged, isObservedFileEntryChangedError, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor } from "./paths"
-import { assertLosslessEditableText, readResolvedContent, readOnlyFile } from "./read"
+import { assertLosslessEditableText, isTargetWritable, readResolvedContent, readOnlyFile } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
 import * as Indexing from "./indexing"
@@ -134,7 +134,15 @@ export namespace File {
         const stamp = entryStamp(await fs.promises.lstat(full, { bigint: true }))
         if (stamp.entryKind !== "file" || stamp.entryIdentity !== expectedEntryIdentity) throw conflict()
       }
-      await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
+      try {
+        await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
+      } catch (error) {
+        const afterStat = await fs.promises.stat(currentPhysical).catch(() => undefined)
+        if (afterStat && !(await isTargetWritable(currentPhysical, afterStat))) {
+          throw readOnlyFile(file)
+        }
+        throw error
+      }
       const formatting = await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })
       const committed = await readResolvedContent(file, currentPhysical, identity, full)
       if (committed.revision && committed.revision !== expectedRevision) {

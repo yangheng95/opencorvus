@@ -108,6 +108,7 @@ export const InvalidImageError = NamedError.create(
   z.object({
     mime: z.string(),
     size: z.number().int().nonnegative(),
+    reason: z.enum(["empty", "format_mismatch", "unreadable"]).optional(),
     message: z.string(),
   }),
 )
@@ -137,6 +138,7 @@ function validateWindowsBmpBytes(bytes: Buffer, mime: string): void {
     new InvalidImageError({
       mime,
       size: bytes.byteLength,
+      reason: "unreadable",
       message: detail ?? `Uploaded image/bmp attachment is not a valid readable image.`,
     })
   if (bytes.byteLength < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) throw invalid()
@@ -172,6 +174,7 @@ export async function validateUploadImageBytes(bytes: Buffer, mime: string): Pro
     throw new InvalidImageError({
       mime,
       size: 0,
+      reason: "empty",
       message: `Uploaded ${mediaType} attachment is empty (0 bytes).`,
     })
   }
@@ -189,6 +192,7 @@ export async function validateUploadImageBytes(bytes: Buffer, mime: string): Pro
       throw new InvalidImageError({
         mime,
         size: bytes.byteLength,
+        reason: "format_mismatch",
         message: `Uploaded attachment declared as ${mediaType} does not match detected image format (${detectedMime ?? metadata.format ?? "unknown"}).`,
       })
     }
@@ -199,6 +203,7 @@ export async function validateUploadImageBytes(bytes: Buffer, mime: string): Pro
       {
         mime,
         size: bytes.byteLength,
+        reason: "unreadable",
         message: `Uploaded ${mediaType} attachment is not a valid readable image.`,
       },
       { cause },

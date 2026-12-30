@@ -181,7 +181,7 @@ export async function readResolvedContent(file: string, full: string, identity?:
     ...entryIdentityField,
     ...((delimitedTextFormat(mimeType) || mimeType === "image/svg+xml") && { mimeType }),
   }
-  if (reference || identity === undefined || !isUtf8Text(bytes)) return text
+  if (reference || identity === undefined || !isUtf8Text(bytes) || !(await isTargetWritable(full, stat))) return text
   return { ...text, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
 }
 
@@ -398,8 +398,22 @@ export function readOnlyFile(file: string) {
   return fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
 }
 
-/** A published original remains immutable even when the caller can write its parent directory. */
+/** Single source of truth for editability across read projections and write admission. */
+export async function isTargetWritable(target: string, existingStat?: fs.Stats | fs.BigIntStats): Promise<boolean> {
+  if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) return false
+  const info = existingStat ?? (await fs.promises.stat(target).catch(() => undefined))
+  if (!info) return false
+  if ((Number(info.mode) & 0o222) === 0) return false
+  try {
+    await fs.promises.access(target, fs.constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Published originals and read-only targets remain immutable even when the caller can write their parent directory. */
 export async function assertEditableTarget(file: string, physical?: string) {
   const target = physical ?? await canonicalPath(file)
-  if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) throw readOnlyFile(file)
+  if (!(await isTargetWritable(target))) throw readOnlyFile(file)
 }

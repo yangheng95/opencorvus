@@ -602,7 +602,8 @@ describe("Round 15 Astra real-machine remediation (BI-01..BK-11)", () => {
       expect(diagJson.diagnostics[0]?.code).toBe(2322)
     }
 
-    // BK-11: unsupported/missing language server surfaces explicit status="unavailable" and incomplete=true
+    // BK-11: single-file diagnostics on an unconfigured extension reports status="unavailable",
+    // while workspaceProblems distinguishes inapplicable files from a declared server whose binary is missing.
     await fs.writeFile(path.join(dir, "sample.unknown_r15"), "def broken(:\n  pass\n", "utf8")
     const unavailDiag = (await (
       await req("http://localhost/lsp/diagnostics", {
@@ -614,7 +615,7 @@ describe("Round 15 Astra real-machine remediation (BI-01..BK-11)", () => {
     expect(unavailDiag.status).toBe("unavailable")
     expect(unavailDiag.diagnostics).toEqual([])
 
-    const unavailProb = (await (
+    const unconfiguredProb = (await (
       await req("http://localhost/lsp/problems", {
         method: "POST",
         headers,
@@ -625,6 +626,23 @@ describe("Round 15 Astra real-machine remediation (BI-01..BK-11)", () => {
       incomplete: boolean
       skippedFiles: Array<{ path: string; reason: string }>
     }
+    expect(unconfiguredProb.incomplete).toBe(false)
+    expect(unconfiguredProb.skippedFiles).toEqual([])
+
+    const { LspManager } = await import("@/lsp/manager")
+    const unavailProb = await LspManager.workspaceProblems({
+      workspaceRoot: dir,
+      paths: ["sample.unknown_r15"],
+      config: {
+        enabled: true,
+        servers: {
+          "missing-r15": {
+            command: ["nonexistent-lsp-binary-round15"],
+            extensions: [".unknown_r15"],
+          },
+        },
+      },
+    })
     expect(unavailProb.incomplete).toBe(true)
     expect(unavailProb.skippedFiles).toEqual([{ path: "sample.unknown_r15", reason: "unavailable" }])
   }, 60_000)

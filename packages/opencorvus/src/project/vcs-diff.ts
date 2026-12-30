@@ -415,6 +415,85 @@ export async function diffWithoutHead(cwd: string, options?: DiffOptions): Promi
   return diffAgainstRef(cwd, await emptyTree(cwd), options)
 }
 
+/** Diff two immutable Git tree-ishes (or root commit against the repository empty tree). */
+export async function diffRevisions(
+  cwd: string,
+  base: string | undefined,
+  head: string,
+  options?: DiffOptions,
+): Promise<PhysicalFileDiff[]> {
+  const fromRef = base ?? (await emptyTree(cwd))
+  const [nameStatus, numstat] = await Promise.all([
+    gitText(
+      git(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", fromRef, head, "--", "."], {
+        cwd,
+        timeoutProfile: "default",
+      }),
+      "vcs review diff name-status",
+    ),
+    gitText(
+      git(["diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", fromRef, head, "--", "."], {
+        cwd,
+        timeoutProfile: "default",
+      }),
+      "vcs review diff numstat",
+    ),
+  ])
+  const items = mergeDiffItems(parseNameStatus(nameStatus))
+  const stats = parseNumstat(numstat)
+  const result: PhysicalFileDiff[] = []
+  let total = 0
+  let aggregateCapped = false
+
+  for (let index = 0; index < items.length; index += PATCH_LOAD_CONCURRENCY) {
+    const batch = items.slice(index, index + PATCH_LOAD_CONCURRENCY)
+    const loaded = await joinAll(
+      batch.map(async (item) => {
+        const stat = stats.get(item.file)
+        if (!stat) throw new Error(`vcs review diff numstat omitted ${item.file}`)
+        if (stat.binary || aggregateCapped || options?.patch === false) return { item, stat, rawPatch: undefined }
+        const rawPatch = await gitText(
+          git(
+            [
+              "diff",
+              "--no-ext-diff",
+              "--no-renames",
+              `--unified=${patchContext(options)}`,
+              fromRef,
+              head,
+              "--",
+              `:(literal)${item.file}`,
+            ],
+            { cwd, timeoutProfile: "default" },
+          ),
+          `vcs review diff patch for ${item.file}`,
+        )
+        return { item, stat, rawPatch }
+      }),
+    )
+
+    for (const { item, stat, rawPatch } of loaded) {
+      const patchBytes = Buffer.byteLength(rawPatch ?? "")
+      const patchTruncated =
+        !stat.binary && (aggregateCapped || patchBytes > MAX_PATCH_BYTES || total + patchBytes > MAX_TOTAL_PATCH_BYTES)
+      if (!aggregateCapped && rawPatch !== undefined && total + patchBytes > MAX_TOTAL_PATCH_BYTES) {
+        aggregateCapped = true
+      }
+      if (rawPatch !== undefined && !patchTruncated) total += patchBytes
+      result.push({
+        file: item.file,
+        ...(rawPatch !== undefined && !patchTruncated ? { patch: rawPatch } : {}),
+        ...(patchTruncated ? { patchTruncated: true } : {}),
+        additions: stat.additions,
+        deletions: stat.deletions,
+        status: item.status,
+      })
+    }
+  }
+
+  return result
+}
+
 async function diffFiles(
   cwd: string,
   items: DiffItem[],

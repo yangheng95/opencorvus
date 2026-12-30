@@ -187,7 +187,8 @@ export async function planReplace(
       chunks.push(bytes.subarray(cursor))
       let nextContent: string
       try {
-        nextContent = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
+        // Retain a leading UTF-8 BOM (EF BB BF) byte-for-byte, matching file/read.ts.
+        nextContent = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))
       } catch {
         throw new File.InvalidPathError({
           path: file,
