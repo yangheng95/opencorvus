@@ -15,8 +15,10 @@ import {
 } from "../src/services/tree-writer"
 import { resolveTurnForkBoundary, setTurnForkEnabled } from "../src/services/session-fork"
 import { collectCardAnswerText } from "../src/utils/card-tree"
+import { installRealOverlayI18n } from "./fixtures/i18n"
 
 beforeAll(() => {
+  installRealOverlayI18n()
   if (typeof globalThis.requestAnimationFrame !== "function") {
     ;(globalThis as { requestAnimationFrame?: (cb: FrameRequestCallback) => number }).requestAnimationFrame = (cb) => {
       cb(0)

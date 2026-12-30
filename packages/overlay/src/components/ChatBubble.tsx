@@ -433,7 +433,7 @@ export function ChatBubble(props: {
     () =>
       !showTurnControl() &&
       props.showTurnActions === true &&
-      !isUser() &&
+      (!isUser() || (!messageParticipant(props.node) && Boolean(turnForkBoundary()))) &&
       props.node.status !== "pending" &&
       props.node.status !== "running" &&
       hasTurnActions(),
