@@ -467,7 +467,6 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
-      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",
