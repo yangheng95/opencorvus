@@ -72,17 +72,27 @@ function decodeExactTask(result: unknown, taskID: string): Exclude<GlobalTaskLoo
   return { kind: "found", directory: task.directory.trim() }
 }
 
+/** A Task URL carries only its ID. Resolve its owner independently of the current project and activity page. */
+export async function resolveTaskLocationDirectory(
+  taskID: string,
+  authority: ApiAuthority,
+  selectionEpoch: number,
+): Promise<string | undefined> {
+  const lookup = await lookupGlobalTaskDirectory(taskID, authority, selectionEpoch)
+  if (lookup.kind === "superseded") return undefined
+  if (lookup.kind === "absent") {
+    throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
+  }
+  return lookup.directory
+}
+
 async function restoreTaskSelection(taskID: string, authority: ApiAuthority): Promise<boolean> {
   const selectionEpoch = beginWorkspaceSelection()
   try {
     let directory: string | undefined
     if (taskID) {
-      const lookup = await lookupGlobalTaskDirectory(taskID, authority, selectionEpoch)
-      if (lookup.kind === "superseded") return false
-      if (lookup.kind === "absent") {
-        throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
-      }
-      directory = lookup.directory
+      directory = await resolveTaskLocationDirectory(taskID, authority, selectionEpoch)
+      if (!directory || !isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return false
     }
     await selectTask(taskID, { directory, selectionEpoch, authority })
   } catch (error) {

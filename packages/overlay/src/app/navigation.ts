@@ -26,6 +26,7 @@ import {
 import { workLedgerActiveItem } from "../services/work-ledger"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { selectTask } from "../services/task"
+import { resolveTaskLocationDirectory } from "../services/init.restore"
 import { productPillarFromConversationExperience, type ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { bumpWorkspaceEpoch, settingsStore } from "../store/settings"
 import { selectConversationSession } from "../services/conversation-session"
@@ -38,7 +39,6 @@ import {
   replaceWorkspaceLocation,
   withWorkspaceHistoryNavigation,
   workspaceLocationFromSearch,
-  type ClientWorkspaceLocation,
   type WorkspaceLocation,
 } from "../services/workspace-location"
 import { stopSSE, startSSE } from "../services/sse"
@@ -485,7 +485,7 @@ function replaySettingsDismissal(owns: () => boolean): WorkspaceSettingsDismissa
 }
 
 export async function restoreClientLocation(
-  location: ClientWorkspaceLocation, authority: ApiAuthority, ownsReplay: () => boolean = () => true,
+  location: WorkspaceLocation, authority: ApiAuthority, ownsReplay: () => boolean = () => true,
 ): Promise<void> {
   if (!ownsReplay()) return
   assertApiAuthorityCurrent(authority)
@@ -542,6 +542,15 @@ export async function restoreClientLocation(
     ownsReplay() && isApiAuthorityCurrent(authority) &&
     boardStore.selectEpoch === selectionEpoch &&
     settingsStore.workspaceEpoch === workspaceEpoch
+  if (location.kind === "task") {
+    const directory = await resolveTaskLocationDirectory(location.taskID, authority, selectionEpoch).catch(error => {
+      if (owns()) throw error
+      return undefined
+    })
+    if (!directory || !owns()) return
+    await selectTaskWithUILifecycle(location.taskID, directory, replaySettingsDismissal(ownsReplay))
+    return
+  }
   let mission: Awaited<ReturnType<typeof loadMissionStatus>>
   try {
     const session = await apiJson<{ kind: string; metadata?: { mission?: { id?: string } } }>(
@@ -582,11 +591,6 @@ export function installWorkspaceHistoryNavigation(): () => void {
         }
         if (!location) {
           setPrimaryWorkspaceSurface("conversation")
-          return
-        }
-        if (location.kind === "task") {
-          const directory = activeDirectory().trim()
-          await selectTaskWithUILifecycle(location.taskID, directory, replaySettingsDismissal(ownsReplay))
           return
         }
         await restoreClientLocation(location, authority, ownsReplay)

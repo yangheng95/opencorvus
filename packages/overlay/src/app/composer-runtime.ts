@@ -26,7 +26,7 @@ export const [logOpen, setLogOpen] = createSignal(false)
 
 export type PrimaryCenterPanel = "task" | "mission" | "chat"
 
-type PrimaryWorkspaceSurface = "conversation" | "mission-board" | "space"
+export { primaryWorkspaceSurface, setPrimaryWorkspaceSurface } from "../store/board.selection"
 
 export const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
 
@@ -82,9 +82,6 @@ const initialComposerIntent = projectComposerIntent(settingsStore.serverUrl, act
 export const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryCenterPanel>(
   initialComposerIntent.conversationTarget === "mission" ? "mission" : "chat",
 )
-
-export const [primaryWorkspaceSurface, setPrimaryWorkspaceSurface] =
-  createSignal<PrimaryWorkspaceSurface>("conversation")
 
 export const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal(0)
 

@@ -9,6 +9,7 @@ import {
 } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { restoreInitialWorkspace, restoreInitialWorkspaceLocation } from "../src/services/init"
+import { resolveTaskLocationDirectory } from "../src/services/init.restore"
 import type { PersistedOverlaySettings } from "../src/services/persisted-overlay-settings"
 import { deleteTask } from "../src/services/task"
 import {
@@ -184,6 +185,14 @@ test("cold-start restore retires an absent persisted workspaceTaskID and keeps c
     confirmedTaskID: undefined,
     saveCount: 1,
   })
+})
+
+test("explicit task location resolves the exact owner across projects with an empty activity page", async () => {
+  await seedPersisted({ directory: PROJECT_A })
+  reply = async () => ok({ tasks: [{ task: { id: STALE_TASK_ID, directory: PROJECT_B } }] })
+  const directory = await resolveTaskLocationDirectory(STALE_TASK_ID, captureApiAuthority(), boardStore.selectEpoch)
+  expect(directory).toBe(PROJECT_B)
+  expect(requests.at(-1)).toMatchObject({ path: "global/tasks", query: { taskID: STALE_TASK_ID, limit: "1" } })
 })
 
 test("explicit task URL location reports WorkspaceLocationError when target task is absent", async () => {
