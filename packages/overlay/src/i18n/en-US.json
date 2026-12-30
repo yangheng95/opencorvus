@@ -1869,6 +1869,8 @@
   "settings.page_load_failed": "Could not display this settings page",
   "settings.page_load_retry": "Check your connection and try again, or open another settings page.",
   "tool.file_write_conflict": "File changed; read it again",
+  "tool.mission_state_conflict": "Mission state version conflict",
+  "tool.mission_state_conflict_hint": "The update used a different version of the Mission state. This attempt left the saved state unchanged.",
   "tool.file_not_found": "File or folder not found",
   "tool.file_read_only": "File is read-only",
   "tool.file_read_only_hint": "Cannot edit read-only file: {{path}}",

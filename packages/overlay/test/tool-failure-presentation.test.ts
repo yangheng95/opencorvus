@@ -1,7 +1,23 @@
 import { describe, expect, test } from "bun:test"
 import { toolFailurePresentation } from "../src/utils/tool.failure"
+import { installRealOverlayI18n } from "./fixtures/i18n"
+
+installRealOverlayI18n()
 
 describe("toolFailurePresentation", () => {
+  test("retains the Mission revision conflict and both version identities in the diagnostic", () => {
+    const failure = {
+      kind: "tool-execution",
+      name: "MissionStateRevisionConflictError",
+      message: "Mission state changed after snapshot revision-A. Read revision-B.",
+      originSite: "session.processor.tool-error",
+      classification: "tool-execution",
+    }
+    const result = toolFailurePresentation(failure)
+    expect(result.diagnostic).toContain(failure.name)
+    expect(result.diagnostic).toContain(failure.message)
+  })
+
   test("identifies an execution failure and retains its diagnostic", () => {
     const result = toolFailurePresentation({
       kind: "tool-execution",

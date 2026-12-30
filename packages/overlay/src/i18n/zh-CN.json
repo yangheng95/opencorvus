@@ -1869,6 +1869,8 @@
   "settings.page_load_failed": "无法显示此设置页",
   "settings.page_load_retry": "请检查连接后重试，也可以切换到其他设置页。",
   "tool.file_write_conflict": "文件已更改，请重新读取",
+  "tool.mission_state_conflict": "多步任务状态版本冲突",
+  "tool.mission_state_conflict_hint": "这次更新使用的版本与当前保存的版本不一致，未写入更改。",
   "tool.file_not_found": "找不到文件或文件夹",
   "tool.file_read_only": "文件为只读",
   "tool.file_read_only_hint": "无法编辑只读文件：{{path}}",

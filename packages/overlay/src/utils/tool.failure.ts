@@ -90,6 +90,14 @@ export function toolFailurePresentation(value: unknown): {
         cancelled: false,
       }
     }
+    if (parsed.data.kind === "tool-execution" && parsed.data.name === "MissionStateRevisionConflictError") {
+      return {
+        headline: t("tool.mission_state_conflict"),
+        message: t("tool.mission_state_conflict_hint"),
+        diagnostic: renderToolFailureCause(parsed.data),
+        cancelled: false,
+      }
+    }
     const metadata = parsed.data.data?.canonical_error_metadata
     if (parsed.data.kind === "tool-execution" && record(metadata)) {
       const text = nativeFailureText(parsed.data.name, (metadata as Record<string, unknown>).code)
