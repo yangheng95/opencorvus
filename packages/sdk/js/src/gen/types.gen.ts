@@ -4671,7 +4671,7 @@ export type InvalidAutomationRecurrenceError = {
 export type InvalidDirectoryError = {
   data: {
     message: string
-    reason: "windows-path-on-posix" | "posix-path-on-windows" | "invalid-null-byte"
+    reason: "windows-path-on-posix" | "posix-path-on-windows" | "invalid-null-byte" | "relative-path"
     value: string
   }
   name: "InvalidDirectoryError"
@@ -35598,7 +35598,7 @@ export type MissionDispatchData = {
   body?: {
     model?: string
     requestID?: string
-    variant?: string
+    variant?: string | null
   }
   headers?: {
     /**
@@ -45894,6 +45894,7 @@ export type SessionRewindResponses = {
     affectedFiles: Array<string>
     checkpointCount?: number
     completeness: "complete" | "partial"
+    coverageIncomplete?: boolean
     evictedCount: number
     filesReverted: boolean
     forkedSession?: Session
@@ -45901,6 +45902,10 @@ export type SessionRewindResponses = {
     patchCount: number
     previewToken: string
     sessionID: string
+    skippedFileDetails?: Array<{
+      path: string
+      reason: "external_change" | "backup_incomplete"
+    }>
     skippedFiles?: Array<string>
     targetMessageID: string
     uncheckpointedFiles?: Array<string>

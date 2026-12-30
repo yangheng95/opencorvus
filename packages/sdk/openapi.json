@@ -17624,7 +17624,8 @@
                 "enum": [
                   "windows-path-on-posix",
                   "posix-path-on-windows",
-                  "invalid-null-byte"
+                  "invalid-null-byte",
+                  "relative-path"
                 ],
                 "type": "string"
               },
@@ -110826,9 +110827,15 @@
                     "type": "string"
                   },
                   "variant": {
-                    "minLength": 1,
-                    "nullable": true,
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
@@ -140936,6 +140943,9 @@
                       ],
                       "type": "string"
                     },
+                    "coverageIncomplete": {
+                      "type": "boolean"
+                    },
                     "evictedCount": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -140963,6 +140973,28 @@
                     },
                     "sessionID": {
                       "type": "string"
+                    },
+                    "skippedFileDetails": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "enum": [
+                              "external_change",
+                              "backup_incomplete"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "skippedFiles": {
                       "items": {

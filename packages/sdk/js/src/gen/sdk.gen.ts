@@ -14637,7 +14637,7 @@ export class Mission extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
-      variant?: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
