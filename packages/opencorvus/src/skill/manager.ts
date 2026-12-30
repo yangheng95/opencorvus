@@ -361,25 +361,35 @@ export namespace SkillManager {
         // the calling project, all registered projects, and global config before
         // publishing globally, independent of whether a policy was passed.
         const catalog = Instance.current() ? await Skill.all() : undefined
+        const currentIssues = Instance.current() ? await Skill.warnings() : []
         const currentDir = Instance.current()?.directory
         const registeredCatalogs: Skill.Info[][] = []
+        const registeredIssues: Awaited<ReturnType<typeof Skill.warnings>>[] = []
         for (const directory of registeredDirectories()) {
           if (currentDir && Filesystem.normalizeForCompare(directory) === Filesystem.normalizeForCompare(currentDir)) {
             continue
           }
           try {
-            registeredCatalogs.push(
-              await Instance.provideProjectIdentity({ directory, fn: () => Skill.all() }),
-            )
+            const [skills, issues] = await Instance.provideProjectIdentity({
+              directory,
+              fn: async () => [await Skill.all(), await Skill.warnings()] as const,
+            })
+            registeredCatalogs.push(skills)
+            registeredIssues.push(issues)
           } catch {
             // Skip inaccessible or unmounted historical project directories during preflight.
           }
         }
+        const allIssues = [...currentIssues, ...registeredIssues.flat()]
         for (const { name } of definitions) {
           const owner =
             catalog?.find((skill) => skill.name === name) ??
             registeredCatalogs.flatMap((items) => items).find((skill) => skill.name === name)
-          const existing = owner?.location ?? (await configuredGlobalSkillDefinition(name, target))
+          const duplicateIssue = allIssues.find(
+            (issue) => issue.kind === "duplicate_explicit_skill" && issue.skillName === name,
+          )
+          const existing =
+            owner?.location ?? duplicateIssue?.path ?? (await configuredGlobalSkillDefinition(name, target))
           if (!existing) continue
           const sameSource =
             path.isAbsolute(existing) &&

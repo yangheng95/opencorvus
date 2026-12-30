@@ -14,6 +14,7 @@ import {
   mcpRequestOptions,
 } from "./contracts"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
+import { findMcpServerRuntimeNameCollision } from "./identity"
 import {
   intentionalConnectionClosures,
   queueConnectionCleanup,
@@ -515,6 +516,22 @@ export async function connect(name: string) {
       }
 
       const enabledMcp = { ...mcp, enabled: true } as Config.Mcp
+      const effectiveMcpMap: Record<string, Config.Mcp> = {}
+      for (const [serverName, serverCfg] of Object.entries(cfg.mcp ?? {})) {
+        if (!serverCfg || typeof serverCfg !== "object" || !("type" in serverCfg)) continue
+        const override = s.runtimeConnectionOverrides[serverName]
+        const candidate = override ? override.config : serverCfg
+        if (candidate.enabled === false) continue
+        effectiveMcpMap[serverName] = candidate
+      }
+      effectiveMcpMap[name] = enabledMcp
+      const collision = findMcpServerRuntimeNameCollision(effectiveMcpMap)
+      if (collision) {
+        throw new ConfigInvalidError({
+          mcpName: name,
+          message: `MCP server "${collision.right}" collides with "${collision.left}" after runtime name sanitization ("${collision.projected}"). Use distinct alphanumeric server names.`,
+        })
+      }
       const identity = mcpConfigIdentity(enabledMcp)
       const ownedCleanup = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
         (connection) => connection.configIdentity === identity && connection.ownerGeneration === ownerGeneration,

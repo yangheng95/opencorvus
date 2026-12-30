@@ -427,6 +427,12 @@ export function updatePartRow(
   const assertProvidedPartOrderKey = (canonicalOrderKey: string) => {
     const supplied = typeof providedOrderKey === "string" ? providedOrderKey.trim() : ""
     if (supplied && supplied !== canonicalOrderKey) {
+      if (options.external) {
+        throw new ImmutableContentError(
+          `orderKey does not match canonical part orderKey for part ${id}`,
+          "immutable_part",
+        )
+      }
       throw new HostProcessingFaultError(`Session.updatePart: part ${id} orderKey drift between input and persisted row`)
     }
   }
@@ -689,6 +695,9 @@ export function updatePartRow(
       orderKey: canonicalOrderKey,
     } as Message.Part
     if (existingPart && jsonEquivalent(existingPart.data, data)) return
+    if (options.external) {
+      assertSideChatInheritedMutable(db, { sessionID, messageID, partID: id })
+    }
     if (options.snapshot && existingPart && parent.role === "user") {
       throw new ImmutableContentError(`Snapshot conflicts with user Part ${id}`)
     }

@@ -348,15 +348,24 @@ function parseSkillRoots(files: NormalizedSkillFile[]) {
     })
   }
 
-  const roots = new Set(skillFiles.map((file) => path.posix.dirname(file.path)))
+  const rootByKey = new Map<string, string>()
+  for (const file of skillFiles) {
+    const dir = path.posix.dirname(file.path)
+    const key = dir.toLowerCase()
+    if (!rootByKey.has(key)) rootByKey.set(key, dir)
+  }
   const partitions = new Map<string, NormalizedSkillFile[]>()
   for (const file of files) {
     let owner = path.posix.dirname(file.path)
-    while (!roots.has(owner) && owner !== ".") owner = path.posix.dirname(owner)
-    if (!roots.has(owner)) continue
-    const partition = partitions.get(owner) ?? []
+    let matchedRoot = rootByKey.get(owner.toLowerCase())
+    while (!matchedRoot && owner !== ".") {
+      owner = path.posix.dirname(owner)
+      matchedRoot = rootByKey.get(owner.toLowerCase())
+    }
+    if (!matchedRoot) continue
+    const partition = partitions.get(matchedRoot) ?? []
     partition.push(file)
-    partitions.set(owner, partition)
+    partitions.set(matchedRoot, partition)
   }
   return skillFiles.map((skillFile) => {
     const rootPath = path.posix.dirname(skillFile.path)

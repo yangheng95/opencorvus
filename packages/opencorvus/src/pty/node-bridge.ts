@@ -22,7 +22,7 @@ const Pty = require(payload.nodePtyRequirePath)
 let readySent = false
 let exiting = false
 function send(message, flushed) {
-  process.stdout.write(JSON.stringify(message) + "\n", flushed)
+  process.stdout.write(JSON.stringify(message).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n", flushed)
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
@@ -225,10 +225,14 @@ async function resolvePtyNodeRuntime() {
   throw new Error(`PTY Node runtime is missing. Expected ${packaged.nodeExecutable} beside the opencorvus executable.`)
 }
 
+function encodeBridgeFrame(message: unknown): string {
+  return JSON.stringify(message).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n"
+}
+
 function bridgeMessage(child: ChildProcess, message: unknown) {
   if (!child.stdin?.writable || child.stdin.destroyed || child.exitCode !== null) return
   try {
-    child.stdin.write(JSON.stringify(message) + "\n")
+    child.stdin.write(encodeBridgeFrame(message))
   } catch {
     // The bridge process can exit between the writable check and write.
   }

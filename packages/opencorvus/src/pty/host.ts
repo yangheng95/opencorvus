@@ -1,7 +1,7 @@
 import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "@/util/utf8"
 import { Identifier } from "@/id/id"
-import { Instance, runOutsideInstanceContext } from "@/project/instance"
+import { Instance, runInstanceBackgroundWork, runOutsideInstanceContext } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
@@ -37,6 +37,7 @@ interface HostSession {
   updatedAt: number
   removing?: boolean
   removalPromise?: Promise<void>
+  releaseLifetime?: () => void
 }
 
 const state = createInstanceState(
@@ -160,6 +161,8 @@ async function closeSession(session: HostSession, reason: string) {
     if (session.process === process) session.process = null
     session.status = "exited"
     session.updatedAt = Date.now()
+    session.releaseLifetime?.()
+    session.releaseLifetime = undefined
   }
   const failures = [...closeFailures, ...(processFailure ? [processFailure] : [])]
   if (failures.length > 0) {
@@ -238,6 +241,8 @@ async function spawnPrepared(owner: ReturnType<typeof state>, signal: AbortSigna
     session.process = null
     session.exitCode = event.exitCode
     session.updatedAt = Date.now()
+    session.releaseLifetime?.()
+    session.releaseLifetime = undefined
     for (const connection of [...session.connections]) {
       try {
         connection.close({ type: "exit", exitCode: event.exitCode })
@@ -290,7 +295,34 @@ export namespace PtyHost {
       const session = await spawnPrepared(s, signal, {
         ...input, cols: input.cols ?? 100, rows: input.rows ?? 30,
       })
-      if (session.status === "running") s.sessions.set(session.id, session)
+      if (session.status === "running") {
+        s.sessions.set(session.id, session)
+        let released = false
+        let resolveLifetime: (() => void) | undefined
+        const release = () => {
+          if (released) return
+          released = true
+          resolveLifetime?.()
+        }
+        session.releaseLifetime = release
+        void runInstanceBackgroundWork(`pty-session:${session.id}`, (teardownSignal) =>
+          new Promise<void>((resolve) => {
+            resolveLifetime = resolve
+            if (released || session.status !== "running") {
+              resolve()
+              return
+            }
+            const onTeardown = () => {
+              void closeSession(session, "PTY host stopped").finally(() => release())
+            }
+            if (teardownSignal.aborted) {
+              onTeardown()
+              return
+            }
+            teardownSignal.addEventListener("abort", onTeardown, { once: true })
+          }),
+        ).catch(() => undefined)
+      }
       return info(session)
     })
   }

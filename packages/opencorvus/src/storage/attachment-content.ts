@@ -132,6 +132,39 @@ const RASTER_MIME_BY_SHARP_FORMAT: Record<string, string> = {
   heif: "image/avif",
 }
 
+function validateWindowsBmpBytes(bytes: Buffer, mime: string): void {
+  const invalid = (detail?: string) =>
+    new InvalidImageError({
+      mime,
+      size: bytes.byteLength,
+      message: detail ?? `Uploaded image/bmp attachment is not a valid readable image.`,
+    })
+  if (bytes.byteLength < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) throw invalid()
+  const pixelOffset = bytes.readUInt32LE(10)
+  const dibSize = bytes.readUInt32LE(14)
+  if (dibSize < 40 || pixelOffset < 14 + dibSize || pixelOffset >= bytes.byteLength) throw invalid()
+  const width = bytes.readInt32LE(18)
+  const rawHeight = bytes.readInt32LE(22)
+  const height = Math.abs(rawHeight)
+  const planes = bytes.readUInt16LE(26)
+  const bpp = bytes.readUInt16LE(28)
+  const compression = bytes.readUInt32LE(30)
+  if (
+    width <= 0 ||
+    width > 65536 ||
+    height <= 0 ||
+    height > 65536 ||
+    planes !== 1 ||
+    ![1, 4, 8, 16, 24, 32].includes(bpp)
+  ) {
+    throw invalid()
+  }
+  if (compression === 0 || compression === 3) {
+    const rowStride = Math.floor((bpp * width + 31) / 32) * 4
+    if (pixelOffset + rowStride * height > bytes.byteLength) throw invalid()
+  }
+}
+
 export async function validateUploadImageBytes(bytes: Buffer, mime: string): Promise<void> {
   const mediaType = mediaTypeOf(mime)
   if (!VALIDATED_RASTER_IMAGE_MIMES.has(mediaType)) return
@@ -141,6 +174,10 @@ export async function validateUploadImageBytes(bytes: Buffer, mime: string): Pro
       size: 0,
       message: `Uploaded ${mediaType} attachment is empty (0 bytes).`,
     })
+  }
+  if (mediaType === "image/bmp") {
+    validateWindowsBmpBytes(bytes, mime)
+    return
   }
   try {
     const metadata = await sharp(bytes, { failOn: "error" }).metadata()
