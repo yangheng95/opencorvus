@@ -194,8 +194,12 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
   const oldSessionID = snapshot.info.id
   const newSessionID = Identifier.descending("session")
   const messageIDMap = new Map<string, string>()
+  const partIDMap = new Map<string, string>()
   for (const entry of snapshot.messages) {
     messageIDMap.set(entry.info.id, Identifier.ascending("message"))
+    for (const part of entry.parts) {
+      partIDMap.set(part.id, Identifier.ascending("part"))
+    }
   }
   const artifactIDMap = new Map<string, string>()
   for (const artifact of snapshot.artifacts ?? []) {
@@ -223,6 +227,13 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
             id: newMessageID,
             sessionID: newSessionID,
             parentID: remappedParentID!,
+            ...(Array.isArray(entry.info.acceptedInputMessageIDs)
+              ? {
+                  acceptedInputMessageIDs: entry.info.acceptedInputMessageIDs.map(
+                    (id) => messageIDMap.get(id) ?? id,
+                  ),
+                }
+              : {}),
             orderKey: infoOrderKey,
           }
         : {
@@ -232,7 +243,7 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
             orderKey: infoOrderKey,
           }
     const parts = entry.parts.map((part) => {
-      const newPartID = Identifier.ascending("part")
+      const newPartID = partIDMap.get(part.id) ?? Identifier.ascending("part")
       const partOrderKey = part.orderKey
         ? timelineOrderKey({
             domain: "part",
@@ -240,9 +251,14 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
             id: newPartID,
           })
         : undefined
+      const remappedToolPartID =
+        "toolPartID" in part && typeof part.toolPartID === "string"
+          ? { toolPartID: partIDMap.get(part.toolPartID) ?? part.toolPartID }
+          : {}
       if (part.type === "interactive-artifact") {
         return {
           ...part,
+          ...remappedToolPartID,
           id: newPartID,
           sessionID: newSessionID,
           messageID: newMessageID,
@@ -250,8 +266,32 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
           ...(partOrderKey ? { orderKey: partOrderKey } : {}),
         }
       }
+      if (part.type === "compaction") {
+        return {
+          ...part,
+          id: newPartID,
+          sessionID: newSessionID,
+          messageID: newMessageID,
+          ...(part.anchor_id ? { anchor_id: messageIDMap.get(part.anchor_id) ?? part.anchor_id } : {}),
+          ...(part.tail_start_id ? { tail_start_id: messageIDMap.get(part.tail_start_id) ?? part.tail_start_id } : {}),
+          ...(Array.isArray(part.covered_parts)
+            ? {
+                covered_parts: part.covered_parts.map((entry) => ({
+                  ...entry,
+                  messageID: messageIDMap.get(entry.messageID) ?? entry.messageID,
+                  parts: entry.parts.map((covered) => ({
+                    ...covered,
+                    partID: partIDMap.get(covered.partID) ?? covered.partID,
+                  })),
+                })),
+              }
+            : {}),
+          ...(partOrderKey ? { orderKey: partOrderKey } : {}),
+        }
+      }
       return {
         ...part,
+        ...remappedToolPartID,
         id: newPartID,
         sessionID: newSessionID,
         messageID: newMessageID,
@@ -269,6 +309,15 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
       copy.rolloutImportedMessageIDs = copy.rolloutImportedMessageIDs.map((id) =>
         typeof id === "string" ? (messageIDMap.get(id) ?? id) : id,
       )
+    }
+    if (copy.sideChat && typeof copy.sideChat === "object" && !Array.isArray(copy.sideChat)) {
+      const sideChatCopy = { ...(copy.sideChat as Record<string, unknown>) }
+      if (Array.isArray(sideChatCopy.inheritedMessageIDs)) {
+        sideChatCopy.inheritedMessageIDs = sideChatCopy.inheritedMessageIDs.map((id) =>
+          typeof id === "string" ? (messageIDMap.get(id) ?? id) : id,
+        )
+      }
+      copy.sideChat = sideChatCopy
     }
     remappedMetadata = copy as typeof rawMetadata
   }

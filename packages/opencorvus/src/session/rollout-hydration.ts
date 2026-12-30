@@ -404,6 +404,7 @@ export function emptyRolloutProject(db: Database.TxOrDb, sessionID: string) {
   const target = db
     .select({
       projectID: SessionTable.project_id,
+      timeArchived: SessionTable.time_archived,
       hasMessages: sql<number>`exists(select 1 from ${MessageTable} where ${MessageTable.session_id} = ${sessionID})`,
       hasEvents: sql<number>`exists(select 1 from ${SessionEventTable} where ${SessionEventTable.session_id} = ${sessionID})`,
     })
@@ -411,6 +412,9 @@ export function emptyRolloutProject(db: Database.TxOrDb, sessionID: string) {
     .where(eq(SessionTable.id, sessionID))
     .get()
   if (!target) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+  if (target.timeArchived !== null) {
+    invalidRollout(`Archived Session cannot receive rollout import until restored: ${sessionID}`)
+  }
   if (target.hasMessages || target.hasEvents) {
     throw new RolloutImportError({
       code: "target_not_empty",

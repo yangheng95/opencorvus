@@ -13,10 +13,12 @@ import {
   MessageTable,
   PartTable,
   ProviderActivityRequestTable,
+  SessionTable,
   ToolPartRequestTable,
   ToolPartOutcomeTable,
   type PartData,
 } from "./session.sql"
+import { ArchivedSessionMutationError } from "./archive-target"
 import { Message } from "./message"
 import { settleMcpAppsInTransaction } from "@/interactive-artifact/persist"
 import { settleCompletedReply, assistantAcceptsInputSql } from "./completed-reply"
@@ -403,9 +405,21 @@ export function assertSideChatInheritedMutable(
 /** The external mutation fence is also used for ordinary creation. Only a
  * targeted edit requires an existing fact and publishes under the same lock. */
 export function editExistingPart(part: Message.Part) {
-  return mutations.withExternalMutationTransaction(part.sessionID, (db) =>
-    updatePartRow(part, { publish: true, external: true, operation: "edit" }, db).outputPart,
-  )
+  return mutations.withExternalMutationTransaction(part.sessionID, (db) => {
+    const sessionArchive = db
+      .select({ timeArchived: SessionTable.time_archived })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, part.sessionID))
+      .get()
+    if (sessionArchive && sessionArchive.timeArchived !== null) {
+      throw new ArchivedSessionMutationError({
+        sessionID: part.sessionID,
+        archivedAt: sessionArchive.timeArchived,
+        message: `Session ${part.sessionID} is archived and cannot edit parts until restored`,
+      })
+    }
+    return updatePartRow(part, { publish: true, external: true, operation: "edit" }, db).outputPart
+  })
 }
 
 export function updatePartRow(

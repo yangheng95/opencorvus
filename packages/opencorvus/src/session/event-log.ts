@@ -9,6 +9,7 @@ import * as metrics from "./event-log-scorecard"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { findDuplicateJsonObjectKey } from "@/util/json-duplicate-key"
 import { Log } from "@/util/log"
+import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import {
   SessionEventKindSchema,
   SessionEventRolloutLineSchema,
@@ -253,6 +254,7 @@ export namespace SessionEventLog {
     let imported: SessionEventRecord[] = []
     await prepared.commitAttachments((publishAttachments) => {
       imported = Database.immediateTransaction((db) => {
+        assertSessionDeletionAdmissionInTransaction(db, targetSessionID)
         if (emptyRolloutProject(db, targetSessionID) !== prepared.projectID) invalidRollout("Target project changed")
         insertRolloutMessages(db, prepared)
         const { msgIdMap, partIdMap } = prepared

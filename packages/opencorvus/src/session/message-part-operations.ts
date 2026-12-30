@@ -21,6 +21,7 @@ import * as PartStorage from "./part-storage"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ArtifactSpace } from "@/artifact-space"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
+import { ArchivedSessionMutationError } from "./archive-target"
 import { ImmutableContentError, withExternalMutationTransaction, withoutProcessorWrites } from "./message-mutations"
 import { SessionSummary } from "./summary"
 
@@ -34,6 +35,23 @@ export const removeMessage = fn(
     let removedRole: string | undefined
     withExternalMutationTransaction(input.sessionID, (db) => {
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+      const sessionOwner = db
+        .select({
+          projectID: SessionTable.project_id,
+          directory: SessionTable.directory,
+          timeArchived: SessionTable.time_archived,
+        })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, input.sessionID))
+        .get()
+      if (!sessionOwner) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
+      if (sessionOwner.timeArchived !== null) {
+        throw new ArchivedSessionMutationError({
+          sessionID: input.sessionID,
+          archivedAt: sessionOwner.timeArchived,
+          message: `Session ${input.sessionID} is archived and cannot delete messages until restored`,
+        })
+      }
       const current = db
         .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
         .from(MessageTable)
@@ -47,15 +65,15 @@ export const removeMessage = fn(
         { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
         current.timeCreated,
       )
+      if (info.role === "assistant" && info.time.completed !== undefined) {
+        throw new ImmutableContentError(
+          `Message ${input.messageID} is immutable after assistant completion`,
+          "immutable_message",
+        )
+      }
       removedRole = info.role
       SessionRolloutMemory.invalidateConversation(db, input.sessionID)
       ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
-      const sessionOwner = db
-        .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, input.sessionID))
-        .get()
-      if (!sessionOwner) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
       const removed = db
         .delete(MessageTable)
         .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
@@ -85,6 +103,18 @@ export function removePartInTransaction(
 ) {
   Database.requireActiveTransaction("removePartInTransaction")
   assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+  const sessionArchive = db
+    .select({ timeArchived: SessionTable.time_archived })
+    .from(SessionTable)
+    .where(eq(SessionTable.id, input.sessionID))
+    .get()
+  if (sessionArchive && sessionArchive.timeArchived !== null) {
+    throw new ArchivedSessionMutationError({
+      sessionID: input.sessionID,
+      archivedAt: sessionArchive.timeArchived,
+      message: `Session ${input.sessionID} is archived and cannot delete parts until restored`,
+    })
+  }
   assertMutationOwner(db, input.sessionID, true)
   const target = db.select({
     partID: PartTable.id,

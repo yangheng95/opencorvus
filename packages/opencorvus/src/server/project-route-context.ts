@@ -179,11 +179,13 @@ const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
   "POST /skill/install",
   "POST /skill/import-file",
   "POST /mission-skill/directory",
+  "POST /channel/message",
 ])
 
 const PROJECT_REGISTRATION_ROUTE_PATTERNS = [
   /^POST \/experimental\/workspace\/[^/]+$/,
   /^POST \/provider\/[^/]+\/(?:test|auth\/prompts|auth\/execute|oauth\/authorize|oauth\/callback)$/,
+  /^POST \/gateway\/channel\/[^/]+\/message$/,
 ]
 
 /** Selects the least-capable Project authority required by the exact route. */

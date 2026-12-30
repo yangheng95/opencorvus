@@ -107,8 +107,27 @@ export namespace ChannelAttachment {
     })
     .strict()
 
+const SAFE_CHANNEL_ATTACHMENT_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+  "text/plain",
+])
+
   export async function create(raw: z.input<typeof Input>) {
     const input = Input.parse(raw)
+    const normalizedMime = input.mime.split(";")[0]?.trim().toLowerCase() ?? ""
+    if (!SAFE_CHANNEL_ATTACHMENT_MIMES.has(normalizedMime)) {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["mime"],
+          message: `Channel attachment media type is not allowed: ${normalizedMime || input.mime}`,
+        },
+      ])
+    }
     const base = await publicUrl()
     if (!base) {
       throw new ConfigError({

@@ -436,7 +436,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     priorBoundaries,
     priorRestores,
   })
-  const eligibility = await FileCheckpoints.inspectRevertEligibility(rewindFiles)
+  const eligibility = await FileCheckpoints.inspectRevertEligibility(rewindFiles, sessionID)
   const skippedKeys = new Set(eligibility.skippedFiles.map((file) => Filesystem.normalizeForCompare(file)))
   const skippedFileDetails: SessionRewindSkippedFile[] = eligibility.skippedFileDetails
     .map(({ filePath, reason }) => ({

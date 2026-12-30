@@ -1,5 +1,6 @@
 import { EvidenceLocatorListSchema, type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { BusEvent } from "@/bus/bus-event"
+import { GlobalBus } from "@/bus/global"
 import { EngineProtocol } from "@/engine/protocol"
 import { Event } from "@/engine/model"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -638,7 +639,7 @@ function emitMailboxAcknowledgement(source: ProtocolEventRow, messageID: string,
 }
 
 export function acknowledgeMailboxItem(input: { messageID: string; action: MailboxAction }) {
-  return Database.immediateTransaction(() => {
+  const result = Database.immediateTransaction(() => {
     const source = mailboxSourceEvent(input.messageID)
     if (!source || !protocolEventTaskID(source)) throw new MailboxItemNotFoundError(input.messageID)
     const state = mailboxState().get(input.messageID)
@@ -651,10 +652,24 @@ export function acknowledgeMailboxItem(input: { messageID: string; action: Mailb
     const event = emitMailboxAcknowledgement(source, input.messageID, input.action)
     return { changed: true, eventID: event.id, messageID: input.messageID, action: input.action }
   })
+  if (result.changed) {
+    GlobalBus.emit("event", {
+      directory: "global",
+      payload: {
+        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
+        properties: {
+          messageID: result.messageID,
+          action: result.action,
+          eventID: result.eventID,
+        },
+      },
+    })
+  }
+  return result
 }
 
 export function acknowledgeAllMailboxItemsRead(): MailboxReadAllResult {
-  return Database.immediateTransaction(() => {
+  const result = Database.immediateTransaction(() => {
     const state = mailboxState()
     let changedCount = 0
     for (const row of allMailboxSourceRows()) {
@@ -666,11 +681,21 @@ export function acknowledgeAllMailboxItemsRead(): MailboxReadAllResult {
     }
     return MailboxReadAllResult.parse({ changedCount })
   })
+  if (result.changedCount > 0) {
+    GlobalBus.emit("event", {
+      directory: "global",
+      payload: {
+        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
+        properties: { action: "read", changedCount: result.changedCount },
+      },
+    })
+  }
+  return result
 }
 
 export function deleteMailboxItems(input: { messageIDs: string[] }): MailboxDeleteResult {
   const messageIDs = [...new Set(input.messageIDs)]
-  return Database.immediateTransaction(() => {
+  const result = Database.immediateTransaction(() => {
     const sources = messageIDs.map((messageID) => {
       const source = mailboxSourceEvent(messageID)
       if (!source || !protocolEventTaskID(source)) throw new MailboxItemNotFoundError(messageID)
@@ -685,6 +710,16 @@ export function deleteMailboxItems(input: { messageIDs: string[] }): MailboxDele
     }
     return MailboxDeleteResult.parse({ changedCount })
   })
+  if (result.changedCount > 0) {
+    GlobalBus.emit("event", {
+      directory: "global",
+      payload: {
+        type: MAILBOX_ACKNOWLEDGEMENT_EVENT_TYPE,
+        properties: { action: "delete", messageIDs, changedCount: result.changedCount },
+      },
+    })
+  }
+  return result
 }
 
 export function isMailboxChangeEventType(type: string, payload?: unknown): boolean {

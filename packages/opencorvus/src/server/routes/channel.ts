@@ -204,10 +204,15 @@ export const ChannelRoutes = lazy(() =>
         const file = await ChannelAttachment.get(id)
         if (!file) throw new NotFoundError({ message: `Channel attachment not found: ${id}` })
         const maxAge = Math.max(0, Math.floor((file.expires_at - Date.now()) / 1000))
+        const baseMime = file.mime.split(";")[0]?.trim().toLowerCase() ?? ""
+        const inlineSafe =
+          baseMime === "image/png" || baseMime === "image/jpeg" || baseMime === "image/webp" || baseMime === "image/gif"
         return new Response(file.bytes, {
           headers: {
             "content-type": file.mime,
-            "content-disposition": formatContentDisposition("inline", file.filename),
+            "content-disposition": formatContentDisposition(inlineSafe ? "inline" : "attachment", file.filename),
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
             "cache-control": `public, max-age=${maxAge}`,
           },
         })

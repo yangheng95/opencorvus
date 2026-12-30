@@ -201,7 +201,12 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
   }
   const candidate: OperatorPolicy = { ...beforeNormalized }
   if (input.allowedModules) candidate.allowedModules = canonicalAllowedModules(input.allowedModules)
-  if (input.minEvidence !== undefined) candidate.minEvidence = input.minEvidence
+  if (input.minEvidence !== undefined) {
+    if (input.minEvidence < evolutionLimits.minEvidence) {
+      throw new RsiDomainError("operator_policy_denied")
+    }
+    candidate.minEvidence = input.minEvidence
+  }
   if (input.autoEvolveEnabled !== undefined) {
     candidate.autoEvolveEnabled = input.autoEvolveEnabled
   }

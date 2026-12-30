@@ -651,7 +651,7 @@ function buildRevertChains(files: readonly RewindFile[]): Map<string, RevertChai
   return changes
 }
 
-async function evaluateRevertChain(chain: RevertChain): Promise<
+async function evaluateRevertChain(chain: RevertChain, sessionID?: string): Promise<
   | { status: "skipped"; filePath: string; reason: RevertSkipReason }
   | { status: "at_target"; filePath: string }
   | { status: "eligible"; filePath: string; current: NonNullable<Observation>; change: PreparedChange }
@@ -672,6 +672,14 @@ async function evaluateRevertChain(chain: RevertChain): Promise<
   if (!continuous || (first.existedBefore && !first.beforeHash)) {
     return { status: "skipped", filePath, reason: "backup_incomplete" }
   }
+  if (first.existedBefore && first.beforeHash && sessionID) {
+    const bytes = first.snapshot
+      ? await first.snapshot.readBefore()
+      : await smallRegularFile(blobPath(sessionID, first.beforeHash))
+    if (!bytes || sha256(bytes) !== first.beforeHash) {
+      return { status: "skipped", filePath, reason: "backup_incomplete" }
+    }
+  }
   const current = await observeTarget(filePath)
   if (matchesBefore(first, current)) return { status: "at_target", filePath }
   const change: PreparedChange = { filePath, afterBaseName, caseRename, after, executableAfter, afterMode }
@@ -681,7 +689,7 @@ async function evaluateRevertChain(chain: RevertChain): Promise<
   return { status: "eligible", filePath, current, change }
 }
 
-async function inspectRevertEligibility(files: readonly RewindFile[]): Promise<{
+async function inspectRevertEligibility(files: readonly RewindFile[], sessionID?: string): Promise<{
   eligibleFiles: string[]
   skippedFiles: string[]
   skippedFileDetails: RevertSkippedFile[]
@@ -693,7 +701,7 @@ async function inspectRevertEligibility(files: readonly RewindFile[]): Promise<{
   const skippedFileDetails: RevertSkippedFile[] = []
   const atTargetFiles: string[] = []
   for (const chain of chains.values()) {
-    const verdict = await evaluateRevertChain(chain)
+    const verdict = await evaluateRevertChain(chain, sessionID)
     if (verdict.status === "eligible") eligibleFiles.push(verdict.filePath)
     else if (verdict.status === "skipped") {
       skippedFiles.push(verdict.filePath)
@@ -734,7 +742,7 @@ async function revertFiles(
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
       for (const chain of changes.values()) {
-        const verdict = await evaluateRevertChain(chain)
+        const verdict = await evaluateRevertChain(chain, sessionID)
         if (verdict.status === "skipped") {
           skippedFiles.push(verdict.filePath)
           skippedFileDetails.push({ filePath: verdict.filePath, reason: verdict.reason })
