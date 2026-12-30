@@ -155,6 +155,8 @@ export function createCatalogState() {
         installedOpenerKey = key
         setSelectedSquadID(key)
         setDetailOpen(true)
+        setNotice("")
+        setNoticeTone("")
       },
       () => {
         const back = refs.installedBackButton
@@ -244,6 +246,8 @@ export function createCatalogState() {
       () => {
         installedOpenerKey = ""
         setDetailOpen(false)
+        setNotice("")
+        setNoticeTone("")
       },
       () => (!detailOpen() ? (installedRow(key) ?? selectedInstalledFilter()) : undefined),
     )

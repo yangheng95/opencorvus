@@ -113,6 +113,9 @@
 }
 
 .mission-skill-item {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
   align-items: center;
   padding: var(--ui-gap-md) var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);

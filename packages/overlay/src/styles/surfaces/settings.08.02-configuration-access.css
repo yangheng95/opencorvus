@@ -35,7 +35,23 @@
 }
 
 .expert-squad-configuration-field {
-  align-items: flex-end;
+  align-items: stretch;
+}
+
+.expert-squad-configuration-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+}
+
+.expert-squad-configuration-input-row > .oc-text-field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.expert-squad-configuration-input-row > .oc-button {
+  flex: 0 0 auto;
 }
 
 .expert-squad-configuration-boolean {

@@ -10,6 +10,14 @@
   box-shadow: var(--ui-focused-popup-shadow);
 }
 
+.oc-select-content.oc-combobox-content {
+  width: 100%;
+  max-width: min(
+    var(--kb-popper-content-available-width, 100cqw),
+    calc(100cqw - (var(--ui-gap-md) * 2))
+  );
+}
+
 .oc-select-trigger,
 .oc-combobox-control {
   --oc-select-surface: var(--surface-inset);

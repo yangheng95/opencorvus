@@ -265,6 +265,8 @@ export function createSkillController(scope: ResourceScope) {
     let confirmed = false
     try {
       confirmed = await nativeConfirm(t("skill.delete_confirm", { name }), {
+        title: t("common.delete"),
+        okLabel: t("common.delete"),
         okTone: "danger",
         openingGuard: () => skillScope() === owner && canMutateSkills(),
       })

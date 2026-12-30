@@ -224,6 +224,9 @@ export function ProjectMemorySection(props: ProjectMemorySectionProps) {
             </>
           )}
         </Show>
+        <Show when={!selectedProject() && loadingProjects()}>
+          <SettingsEmpty>{t("common.loading")}</SettingsEmpty>
+        </Show>
         <Show when={!selectedProject() && !loadingProjects()}>
           <SettingsEmpty>{t("memory.none_unselected")}</SettingsEmpty>
         </Show>

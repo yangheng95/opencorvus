@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button"
 import { Disclosure } from "../../ui/Disclosure"
 import { Icon } from "../../ui/Icon"
 import { SettingsGroup, SettingsPanel } from "../layout"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "../SettingsProjectFolderButton"
 import { handleInlineFormEscape } from "../inline-form-escape"
 import { type ExpertSquadModel } from "./actions"
 import { InstalledList } from "./InstalledList"
@@ -46,7 +47,16 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
     runDiagnosticAction,
     reloadCatalog,
     updateMarketItem,
+    currentScope,
   } = input.model
+  const projectFolderPicker = createSettingsProjectFolderPicker({
+    directory: () => {
+      const scope = currentScope()
+      return scope.kind === "project" || scope.kind === "session" ? scope.directory : ""
+    },
+    projectScopeTrigger: () =>
+      refs.installedLayout?.querySelector<HTMLElement>('[data-ui="expert-squad-catalog-filter"]'),
+  })
   return (
     <>
       <Show when={notice()}>
@@ -218,8 +228,15 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
               {(status) => (
                 <div class="expert-squad-recovery" data-ui="expert-squad-scope-state" data-status={status().status}>
                   <Icon name="info-circle" size="medium" />
-                  <span class="expert-squad-recovery-title">{status().title}</span>
-                  <span class="expert-squad-recovery-body">{status().body}</span>
+                  <div class="expert-squad-recovery-content">
+                    <span class="expert-squad-recovery-title">{status().title}</span>
+                    <span class="expert-squad-recovery-body">{status().body}</span>
+                    <Show when={currentScope().kind === "unavailable"}>
+                      <div>
+                        <SettingsProjectFolderButton picker={projectFolderPicker} primary />
+                      </div>
+                    </Show>
+                  </div>
                 </div>
               )}
             </Show>

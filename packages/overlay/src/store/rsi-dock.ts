@@ -57,11 +57,43 @@ export const RSI_DOCK_DEFAULT_WIDTH = 500
 export const RSI_DOCK_MIN_WIDTH = 380
 export const RSI_DOCK_MAX_WIDTH = 960
 
+export const RSI_PROACTIVE_BUBBLES_STORAGE_KEY = "opencorvus.rsi.proactive_bubbles"
+
+interface RsiPreferenceStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+function defaultRsiStorage(): RsiPreferenceStorage | undefined {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function readRsiProactiveBubblesEnabled(storage = defaultRsiStorage()): boolean {
+  try {
+    const raw = storage?.getItem(RSI_PROACTIVE_BUBBLES_STORAGE_KEY)
+    if (raw === "false") return false
+    if (raw === "true") return true
+  } catch {}
+  return true
+}
+
+export function writeRsiProactiveBubblesEnabled(enabled: boolean, storage = defaultRsiStorage()): void {
+  try {
+    storage?.setItem(RSI_PROACTIVE_BUBBLES_STORAGE_KEY, enabled ? "true" : "false")
+  } catch {}
+}
+
 const [rsiDockOpen, setRsiDockOpenSignal] = createSignal(false)
 const [rsiDockExpanded, setRsiDockExpandedSignal] = createSignal(false)
 const [rsiDockWidth, setRsiDockWidthSignal] = createSignal<number>(RSI_DOCK_DEFAULT_WIDTH)
 const [rsiDockNavigation, setRsiDockNavigationSignal] = createSignal<RsiDockNavigationRequest | null>(null)
-const [rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabledSignal] = createSignal(true)
+const [rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabledSignal] = createSignal(
+  readRsiProactiveBubblesEnabled(),
+)
 export interface RsiDockProjection {
   authorityRevision: number
   gatewayInstanceID: string
@@ -130,5 +162,6 @@ export function setRsiDockNavigation(request: Omit<RsiDockNavigationRequest, "no
 }
 
 export function setRsiProactiveBubblesEnabled(enabled: boolean): void {
+  writeRsiProactiveBubblesEnabled(enabled)
   setRsiProactiveBubblesEnabledSignal(enabled)
 }

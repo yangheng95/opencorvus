@@ -477,14 +477,17 @@
 
 .knowledge-item-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--ui-gap-sm);
+  gap: var(--ui-gap-3xs) var(--ui-gap-sm);
   min-width: 0;
 }
 
 .knowledge-item-meta-row .knowledge-item-meta {
   flex: 0 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .knowledge-item-meta-row .knowledge-scope {

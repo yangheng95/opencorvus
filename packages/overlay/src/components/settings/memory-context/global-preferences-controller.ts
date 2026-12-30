@@ -87,6 +87,16 @@ export function createGlobalMemoryDocument() {
   return { globalState, setGlobalState, globalValue, globalRefreshToken, refreshGlobal }
 }
 
+export function resolveGlobalMemoryDisplayedTokens(input: {
+  editing: boolean
+  dirty: boolean
+  draft: string
+  serverTokenCount: number | undefined
+}): number {
+  if (!input.editing || !input.dirty) return input.serverTokenCount ?? 0
+  return estimateTokenCount(normalizeGlobalMemoryContent(input.draft))
+}
+
 export function createGlobalPreferencesController(props: {
   memory: ReturnType<typeof createGlobalMemoryDocument>
   number: (value: number) => string
@@ -104,7 +114,12 @@ export function createGlobalPreferencesController(props: {
   const globalEditDirty = createMemo(() => isGlobalMemoryDraftDirty(globalEditDraft(), globalEditInitial()))
   const clearingGlobalEdit = createMemo(() => isGlobalMemoryClearIntent(globalEditDraft(), globalEditInitial()))
   const displayedTokenCount = createMemo(() =>
-    editingGlobal() ? estimateTokenCount(normalizeGlobalMemoryContent(globalEditDraft())) : (globalValue()?.tokenCount ?? 0),
+    resolveGlobalMemoryDisplayedTokens({
+      editing: editingGlobal(),
+      dirty: globalEditDirty(),
+      draft: globalEditDraft(),
+      serverTokenCount: globalValue()?.tokenCount,
+    }),
   )
   const draftOverBudget = createMemo(() => {
     const limit = globalValue()?.tokenLimit

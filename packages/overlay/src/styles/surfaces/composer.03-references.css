@@ -264,8 +264,9 @@
 }
 
 .composer-reference-option-meta {
-  flex: 0 0 auto;
-  max-width: 44%;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 58%;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);

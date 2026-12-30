@@ -327,6 +327,11 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
         })
         if (!ownsLoad()) return
         setAcceptedRollouts({ owner, items: response.items })
+        if (pendingDeleteFocus && pendingDeleteFocus.owner === owner) {
+          const targetSessionID = pendingDeleteFocus.targetSessionID
+          pendingDeleteFocus = undefined
+          restorePostDeleteRolloutFocus(owner, targetSessionID)
+        }
         if (shouldRefreshProjectMemoryForRollouts(untrack(documentValue), query, response.items.length, rolloutLimit)) {
           void readDocument()
         }
@@ -445,6 +450,39 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
     }
   }
 
+  let pendingDeleteFocus: { owner: ReturnType<typeof rolloutOwner>; targetSessionID: string | undefined } | undefined
+
+  function restorePostDeleteRolloutFocus(
+    owner: ReturnType<typeof rolloutOwner>,
+    targetSessionID: string | undefined,
+  ) {
+    window.requestAnimationFrame(() => {
+      if (disposed || rolloutOwner() !== owner) return
+      const active = document.activeElement
+      const lostFocus = !active || active === document.body || active === document.documentElement
+      if (!lostFocus && !rolloutListElement?.contains(active)) return
+      if (targetSessionID) {
+        const nextAction = rolloutListElement?.querySelector<HTMLButtonElement>(
+          `[data-id="${CSS.escape(targetSessionID)}"] [data-ui="rollout-row-main"]:enabled`,
+        )
+        if (nextAction?.isConnected) {
+          nextAction.focus()
+          return
+        }
+      }
+      const firstAction = rolloutListElement?.querySelector<HTMLButtonElement>(
+        '[data-ui="rollout-row-main"]:enabled',
+      )
+      if (firstAction?.isConnected) {
+        firstAction.focus()
+        return
+      }
+      if (rolloutSearchField?.isConnected && !rolloutSearchField.disabled) {
+        rolloutSearchField.focus()
+      }
+    })
+  }
+
   async function handleDeleteRollout(sessionID: string) {
     const owner = rolloutOwner()
     const { directory } = owner
@@ -461,31 +499,23 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
     try {
       const receipt = await deleteProjectRollout(sessionID, { authority, directory })
       if (!owns()) return
-      setRolloutRefreshToken(v => v + 1)
-      if (!receipt.deleted || receipt.sessionID !== sessionID) return
+      if (!receipt.deleted || receipt.sessionID !== sessionID) {
+        setRolloutRefreshToken(v => v + 1)
+        return
+      }
       const shouldRestoreFocus = canRestoreFocus()
+      if (shouldRestoreFocus) {
+        pendingDeleteFocus = { owner, targetSessionID: adjacentSessionID }
+      }
       batch(() => {
         setAcceptedRollouts({ owner, items: rollouts().filter(item => item.sessionID !== sessionID) })
         if (expandedRolloutID() === sessionID) setExpandedRolloutID(null)
+        setRolloutRefreshToken(v => v + 1)
         void readDocument()
         props.refreshGlobal()
       })
       if (shouldRestoreFocus) {
-        window.requestAnimationFrame(() => {
-          if (!owns() || !canRestoreFocus()) return
-          if (adjacentSessionID) {
-            const nextAction = rolloutListElement?.querySelector<HTMLButtonElement>(
-              `[data-id="${CSS.escape(adjacentSessionID)}"] [data-ui="rollout-row-main"]:enabled`,
-            )
-            if (nextAction?.isConnected) {
-              nextAction.focus()
-              return
-            }
-          }
-          if (rolloutSearchField?.isConnected && !rolloutSearchField.disabled) {
-            rolloutSearchField.focus()
-          }
-        })
+        restorePostDeleteRolloutFocus(owner, adjacentSessionID)
       }
     } catch (cause) {
       if (owns()) {

@@ -592,7 +592,7 @@ export function App(props: AppProps) {
         id="providerDiscoveryBubbleHost"
         ariaLabel={t("rail_notice.tray_aria_label")}
       >
-        <Show when={!dialogStore.config.open}>
+        <Show when={!dialogStore.config.open && !rsiDockExpanded()}>
           <BrowserExtensionInstallPrompt />
           <ProviderDiscoveryBanner />
         </Show>

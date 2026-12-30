@@ -14,6 +14,7 @@ import { expertSquadDescription } from "../../utils/expert-squad-description"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import { createMarketModel, isMarketEntryInstalledInScope } from "./market-model"
 import { marketInstallActionKey, marketInstalledBadgeKey } from "./market-presentation"
 import { ExpertSquadMarketPreview } from "./ExpertSquadMarketPreview"
@@ -22,12 +23,16 @@ export default function ExpertSquadMarketPanel() {
   const cardIDPrefix = createUniqueId()
   const model = createMarketModel()
   const {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, previewNotice, previewError, localImportNotice, localImportError,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, cardNotice, cardError, localImportNotice, localImportError,
     galleryQuery, setGalleryQuery, galleryPillar, setGalleryPillar, loadingMore, marketRead, retryMarketRead,
     marketEntries, marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, openMarketPreview,
     marketCountText, importFolder, openArchivePicker, importArchive, installMarketEntry, installHostedHandoff,
-    scopeAvailable, galleryButtons, deferGalleryArrowIfPending, installing,
+    scopeAvailable, marketDirectory, galleryButtons, deferGalleryArrowIfPending, installing,
   } = model
+  const projectFolderPicker = createSettingsProjectFolderPicker({
+    directory: marketDirectory,
+    projectScopeTrigger: () => refs.gallerySearchInput ?? refs.marketBrowseLink,
+  })
 
   const galleryNavigation = createSearchResultNavigation(
     galleryButtons,
@@ -88,12 +93,15 @@ export default function ExpertSquadMarketPanel() {
             </div>
           </div>
           <div class="expert-squad-market-entry-actions">
+            <Show when={!marketDirectory()}>
+              <SettingsProjectFolderButton picker={projectFolderPicker} primary />
+            </Show>
             <LinkButton
               ref={(element) => { refs.marketBrowseLink = element }}
               class="expert-squad-market-web-action"
-              variant="solid"
+              variant={marketDirectory() ? "solid" : "outline"}
               size="md"
-              tone="accent"
+              tone={marketDirectory() ? "accent" : "neutral"}
               data-ui="expert-squad-market-web"
               href={expertSquadPublicPageURL({ locale: localeTag(), page: "market" })}
               target="_blank"
@@ -235,11 +243,11 @@ export default function ExpertSquadMarketPanel() {
                     <Show when={expertSquadDescription(entry)}>
                       {(description) => <p class="expert-squad-market-card__desc">{description()}</p>}
                     </Show>
-                    <Show when={previewNotice(entry)}>
-                      {(cardNotice) => <Feedback tone="success">{cardNotice()}</Feedback>}
+                    <Show when={cardNotice(entry)}>
+                      {(noticeText) => <Feedback tone="success">{noticeText()}</Feedback>}
                     </Show>
-                    <Show when={previewError(entry)}>
-                      {(cardError) => <Feedback tone="error">{cardError()}</Feedback>}
+                    <Show when={cardError(entry)}>
+                      {(errorText) => <Feedback tone="error">{errorText()}</Feedback>}
                     </Show>
                     <div class="expert-squad-market-card__foot">
                       <div class="expert-squad-market-card__tags">

@@ -54,10 +54,11 @@ export function squadRefreshSelectionAfterUninstall(
 
 /**
  * Resolve which Expert Squad IDs should query `/expert-squad/market/detail`.
- * Built-in squads never exist in the bundled package market and must be
- * skipped to avoid guaranteed HTTP 404 requests. When the bundled market index
- * is complete (`next_cursor === null`), only IDs present in that index need
- * detail enrichment, and IDs whose full detail has already been loaded are
+ * Built-in squads and non-bundled custom packages (namespace !== "builtin")
+ * never exist in the bundled package market and must be skipped to avoid
+ * guaranteed HTTP 404 requests. When the bundled market index is complete
+ * (`next_cursor === null`), only IDs present in that index need detail
+ * enrichment, and IDs whose full detail has already been loaded are
  * deduplicated.
  */
 export function expertSquadMarketDetailCandidateIDs(input: {
@@ -69,18 +70,22 @@ export function expertSquadMarketDetailCandidateIDs(input: {
   marketIndexComplete?: boolean
   loadedDetailIDs?: ReadonlySet<string>
 }): string[] {
-  const installedPackageIDs = new Set<string>()
-  const builtInOnlyIDs = new Set<string>()
+  const bundledMarketPackageIDs = new Set<string>()
+  const nonMarketIDs = new Set<string>()
   for (const squad of input.squads) {
-    if (squad.source.kind === "installed_package" && !squad.built_in) {
-      installedPackageIDs.add(squad.id)
-      builtInOnlyIDs.delete(squad.id)
-    } else if (!installedPackageIDs.has(squad.id)) {
-      builtInOnlyIDs.add(squad.id)
+    if (squad.source.kind === "installed_package" && !squad.built_in && squad.source.namespace === "builtin") {
+      bundledMarketPackageIDs.add(squad.id)
+      nonMarketIDs.delete(squad.id)
+    } else if (!bundledMarketPackageIDs.has(squad.id)) {
+      nonMarketIDs.add(squad.id)
     }
   }
-  if (input.activeSquadID && input.activePackageScope === "built_in" && !installedPackageIDs.has(input.activeSquadID)) {
-    builtInOnlyIDs.add(input.activeSquadID)
+  if (
+    input.activeSquadID &&
+    input.activePackageScope === "built_in" &&
+    !bundledMarketPackageIDs.has(input.activeSquadID)
+  ) {
+    nonMarketIDs.add(input.activeSquadID)
   }
 
   const result: string[] = []
@@ -89,10 +94,28 @@ export function expertSquadMarketDetailCandidateIDs(input: {
     const id = typeof rawID === "string" ? rawID.trim() : ""
     if (!id || seen.has(id)) continue
     seen.add(id)
-    if (builtInOnlyIDs.has(id)) continue
+    if (nonMarketIDs.has(id)) continue
     if (input.loadedDetailIDs?.has(id)) continue
     if (input.marketIndexComplete && input.marketIndexIDs && !input.marketIndexIDs.has(id)) continue
     result.push(id)
   }
   return result
+}
+
+export type MarketFeedbackPlacement = "preview" | "card" | "panel"
+
+/**
+ * Resolve the single surface that should display a Squad Market feedback banner
+ * so package-scoped install results never duplicate simultaneously across the
+ * top panel header, gallery card, and preview dialog.
+ */
+export function resolveMarketFeedbackPlacement(input: {
+  hasPackageKey: boolean
+  previewMatches: boolean
+  cardMatches: boolean
+}): MarketFeedbackPlacement {
+  if (!input.hasPackageKey) return "panel"
+  if (input.previewMatches) return "preview"
+  if (input.cardMatches) return "card"
+  return "panel"
 }

@@ -33,16 +33,17 @@ export function Preferences(input: { model: GenomeModel }) {
   let saveBudgetButton: HTMLButtonElement | undefined
   const saveBudget = () => {
     if (Boolean(busyAction()) || !budgetDirty()) return
+    const key = budgetKey()
+    const parsed = budgetValue()
+    if (parsed === undefined) return
     const hadSaveFocus = document.activeElement === saveBudgetButton
-    void runAction("save-budget", async () => {
-      const key = budgetKey()
-      const parsed = budgetValue()
-      if (parsed === undefined) return
-      const op = await updateRsiPolicy({
+    void runAction("save-budget", () =>
+      updateRsiPolicy({
         ...identity(effectiveScope()),
         dailyBudgetUsd: parsed,
-      })
-      if (op.state === "done") {
+      }),
+    ).then((op) => {
+      if (op?.state === "done") {
         setBudget(key, undefined)
         if (hadSaveFocus) {
           queueMicrotask(() => {
@@ -60,7 +61,6 @@ export function Preferences(input: { model: GenomeModel }) {
           })
         }
       }
-      return op
     })
   }
   return (

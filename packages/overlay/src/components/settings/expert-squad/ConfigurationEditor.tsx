@@ -122,40 +122,42 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                               <Badge tone="ok">{t("expert_squad.configuration_configured")}</Badge>
                             </Show>
                           </span>
-                          <TextField.Input
-                            type={field.type === "secret" ? "password" : "text"}
-                            name={`expert_squad_${current.id}_${field.key}`}
-                            value={clearing() ? "" : String(value() ?? "")}
-                            placeholder={field.placeholder ?? ""}
-                            disabled={clearing()}
-                            readOnly={configurationBusy()}
-                            spellcheck={false}
-                            autocomplete="off"
-                            onInput={(event) => updateConfigurationValue(field.key, event.currentTarget.value)}
-                            onKeyDown={(event) => {
-                              if (!isFormSubmitShortcut(event, false)) return
-                              event.preventDefault()
-                              if (canSaveConfiguration()) void saveConfiguration()
-                            }}
-                          />
+                          <div class="expert-squad-configuration-input-row">
+                            <TextField.Input
+                              type={field.type === "secret" ? "password" : "text"}
+                              name={`expert_squad_${current.id}_${field.key}`}
+                              value={clearing() ? "" : String(value() ?? "")}
+                              placeholder={field.placeholder ?? ""}
+                              disabled={clearing()}
+                              readOnly={configurationBusy()}
+                              spellcheck={false}
+                              autocomplete="off"
+                              onInput={(event) => updateConfigurationValue(field.key, event.currentTarget.value)}
+                              onKeyDown={(event) => {
+                                if (!isFormSubmitShortcut(event, false)) return
+                                event.preventDefault()
+                                if (canSaveConfiguration()) void saveConfiguration()
+                              }}
+                            />
+                            <Show when={field.configured || clearing()}>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                tone={clearing() ? "accent" : "neutral"}
+                                aria-disabled={configurationBusy() || undefined}
+                                onClick={() => {
+                                  if (!configurationBusy()) toggleConfigurationClear(field.key)
+                                }}
+                              >
+                                {clearing() ? t("expert_squad.configuration_keep") : t("expert_squad.configuration_clear")}
+                              </Button>
+                            </Show>
+                          </div>
                           <Show when={field.description}>
                             <TextField.Description>{field.description}</TextField.Description>
                           </Show>
                         </TextField.Root>
-                        <Show when={field.configured || clearing()}>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            tone={clearing() ? "accent" : "neutral"}
-                            aria-disabled={configurationBusy() || undefined}
-                            onClick={() => {
-                              if (!configurationBusy()) toggleConfigurationClear(field.key)
-                            }}
-                          >
-                            {clearing() ? t("expert_squad.configuration_keep") : t("expert_squad.configuration_clear")}
-                          </Button>
-                        </Show>
                       </div>
                     )
                   }}

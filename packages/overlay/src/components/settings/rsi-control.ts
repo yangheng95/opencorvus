@@ -2,10 +2,11 @@ import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { rsiDockScope, setRsiDockScope, refreshRsiOverview, rsiOverviewState } from "../../store/rsi-dock"
-import { overviewOwner } from "../../services/rsi-proactive-bubbles"
+import { overviewOwner, syncLiveProactiveOverview } from "../../services/rsi-proactive-bubbles"
 import { rsiGatewayInstance, rsiRevision } from "../../services/rsi-event-inbox"
 import {
   fetchRsiOperation,
+  fetchRsiOverview,
   triggerRsiEvolution,
   updateRsiPolicy,
   type RsiAssetKind,
@@ -301,6 +302,9 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
     if (busyAction()) return
     const action = ++actionSequence
     const authority = captureApiAuthority()
+    const requestedScope = effectiveScope()
+    const requestedDir = projectDirectory().trim()
+    const requestedProjectID = activePointer()?.projectID
     const owns = () => action === actionSequence && isApiAuthorityCurrent(authority)
     setTrackedID(undefined)
     setBusyAction(label)
@@ -309,7 +313,22 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
       const outcome = await task()
       if (!owns()) return
       if (outcome) showOperation(outcome)
-      refresh()
+      try {
+        const fresh = await fetchRsiOverview({
+          scope: requestedScope,
+          directory: requestedDir || undefined,
+          projectID: requestedScope === "project" ? requestedProjectID : undefined,
+          authority,
+        })
+        if (!owns()) return outcome || undefined
+        if (requestedScope === "project" ? fresh.project : fresh.global) {
+          syncLiveProactiveOverview(fresh, requestedScope, requestedDir, authority.revision)
+        } else {
+          refresh()
+        }
+      } catch {
+        if (owns()) refresh()
+      }
       return outcome || undefined
     } catch (error) {
       if (!owns()) return

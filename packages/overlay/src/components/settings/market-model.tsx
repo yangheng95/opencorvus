@@ -12,6 +12,7 @@ import {
   loadExpertSquadMarketDetail, type ExpertSquadInstallationScope, type ExpertSquadMarketIndexItem,
   type ExpertSquadMarketItem,
 } from "../../services/expert-squad"
+import { resolveMarketFeedbackPlacement } from "../../services/expert-squad-selection"
 import {
   clearExpertSquadInstallHandoff,
   downloadExpertSquadInstallArchive,
@@ -112,16 +113,46 @@ export function createMarketModel() {
     if (!value) return ""
     return "cause" in value ? formatErrorSummary(value.cause) : feedbackText(value)
   }
-  const notice = () => feedbackText(message()?.feedback)
-  const error = () => formatFailureText(failure()?.feedback)
+  const feedbackPlacement = (packageKey: MarketFeedbackPackageKey | undefined) => {
+    if (!packageKey) return "panel" as const
+    const scope = installationScope()
+    const preview = previewEntry()
+    const previewMatches = Boolean(preview && matchesMarketFeedbackPackage(packageKey, preview, scope))
+    const cardMatches = marketEntries().some((entry) => matchesMarketFeedbackPackage(packageKey, entry, scope))
+    return resolveMarketFeedbackPlacement({ hasPackageKey: true, previewMatches, cardMatches })
+  }
+  const notice = () => {
+    const current = message()
+    if (!current || feedbackPlacement(current.packageKey) !== "panel") return ""
+    return feedbackText(current.feedback)
+  }
+  const error = () => {
+    const current = failure()
+    if (!current || feedbackPlacement(current.packageKey) !== "panel") return ""
+    return formatFailureText(current.feedback)
+  }
   const previewNotice = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
     const current = message()
-    if (!current || !matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    if (!current || feedbackPlacement(current.packageKey) !== "preview") return ""
+    if (!matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
     return feedbackText(current.feedback)
   }
   const previewError = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
     const current = failure()
-    if (!current || !matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    if (!current || feedbackPlacement(current.packageKey) !== "preview") return ""
+    if (!matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    return formatFailureText(current.feedback)
+  }
+  const cardNotice = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
+    const current = message()
+    if (!current || feedbackPlacement(current.packageKey) !== "card") return ""
+    if (!matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    return feedbackText(current.feedback)
+  }
+  const cardError = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
+    const current = failure()
+    if (!current || feedbackPlacement(current.packageKey) !== "card") return ""
+    if (!matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
     return formatFailureText(current.feedback)
   }
   const localImportNotice = () => feedbackText(localImportNoticeState())
@@ -481,9 +512,19 @@ export function createMarketModel() {
   >(() => {
     const source = previewDetailSource()
     if (!source) return undefined
-    if (previewDetailRead.state === "unresolved" || previewDetailRead.state === "pending") return { kind: "loading" }
     const result = previewDetailRead.latest
-    if (!result || result.source !== source || !isApiAuthorityCurrent(source.authority)) return { kind: "loading" }
+    const matchesSamePackage =
+      result &&
+      result.kind === "ready" &&
+      result.source.directory === source.directory &&
+      samePackage(result.detail, source) &&
+      isApiAuthorityCurrent(source.authority)
+    if (previewDetailRead.state === "unresolved" || previewDetailRead.state === "pending") {
+      return matchesSamePackage ? { kind: "ready", detail: result.detail } : { kind: "loading" }
+    }
+    if (!result || result.source !== source || !isApiAuthorityCurrent(source.authority)) {
+      return matchesSamePackage ? { kind: "ready", detail: result.detail } : { kind: "loading" }
+    }
     return result.kind === "ready"
       ? { kind: "ready", detail: result.detail }
       : { kind: "failed", cause: result.cause }
@@ -759,12 +800,12 @@ export function createMarketModel() {
   const scopeAvailable = () => settingsScope().kind === "project"
 
   return {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, previewError, previewNotice, localImportNotice, localImportError,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, previewError, previewNotice, cardError, cardNotice, localImportNotice, localImportError,
     galleryQuery, setGalleryQuery, galleryButtons, deferGalleryArrowIfPending, installing,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
     previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
-    importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
+    importArchive, installMarketEntry, installHostedHandoff, scopeAvailable, marketDirectory,
   }
 }
 
