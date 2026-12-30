@@ -15,8 +15,10 @@ function parseRun(...args: string[]) {
 test("run validates explicit execution options before selecting a project or a command", () => {
   for (const name of ["attach", "dir", "model", "agent", "variant", "command"]) {
     const flag = `--${name}`
-    for (const args of [[flag], [flag + "="], [flag, "  "], [flag, "first", flag, "second"]]) {
-      expect(()=>parseRun(...args)).toThrow(flag+local(" requires one non-empty value"," 需要一个非空值"))
+    const invalidValue = flag + local(" requires one non-empty value", " 需要一个非空值")
+    expect(() => parseRun(flag)).toThrow(name === "command" ? invalidValue : "Not enough arguments following: " + name)
+    for (const args of [[flag + "="], [flag, "  "], [flag, "first", flag, "second"]]) {
+      expect(() => parseRun(...args)).toThrow(invalidValue)
     }
   }
   expect(() => parseRun("--file", "public.txt", "--file")).toThrow("Not enough arguments following: file")
