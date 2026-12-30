@@ -472,22 +472,11 @@
   transition: transform var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.work-row-shell[data-has-child-tasks="true"]:is(
-    [data-pointer-within="true"],
-    :focus-within,
-    [data-has-selected-child="true"]
-  )
-  .work-row-task-disclosure {
+.work-row-shell[data-children-open="true"] .work-row-task-disclosure {
   color: var(--text-soft);
 }
 
-.work-row-shell[data-has-child-tasks="true"]:is(
-    [data-pointer-within="true"],
-    :focus-within,
-    [data-has-selected-child="true"]
-  )
-  .work-row-task-disclosure
-  .oc-icon {
+.work-row-shell[data-children-open="true"] .work-row-task-disclosure .oc-icon {
   transform: rotate(90deg);
 }
 

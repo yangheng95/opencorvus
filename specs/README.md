@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [四路并行 Astra 真实大模型端到端 GUI 验收与实测缺陷根因修复方案](records/2026-12/2026-12-30-four-astra-gui-e2e-audit-and-fixes.md)
 - [对齐 Codex 的右侧栏浏览器（Side Browser）联动、默认无头隔离启动与对话会话复用方案](records/2026-12/2026-12-30-codex-aligned-side-browser-and-headless-default.md)
 - [GitHub Issues #64 与 #63 解决记录与方案](records/2026-12/2026-12-30-github-issues-63-64-resolution.md)
 - [OpenCorvus 0.3.18 正式版发布](records/2026-12/2026-12-30-release-0.3.18.md)

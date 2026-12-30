@@ -228,6 +228,10 @@ export function permissionModeIssue() {
   return currentRead("composer")?.issue
 }
 
+export function permissionModeLoading() {
+  return appStore.connected && !currentRead("composer")
+}
+
 export function settingsPermissionModeIssue() {
   return currentRead("settings")?.issue
 }

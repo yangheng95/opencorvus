@@ -236,10 +236,11 @@ export function WorkLedgerRowView(props: {
       data-kind={row().kind}
       data-row-key={ledgerRowKey(row())}
       data-has-child-tasks={hasMissionTasks() ? "true" : undefined}
+      data-children-open={showChildren() ? "true" : undefined}
       data-pointer-within={hasMissionTasks() && pointerWithinMission() ? "true" : undefined}
       data-has-selected-child={hasSelectedMissionTask() ? "true" : undefined}
       data-child-menu-open={hasMissionTasks() && childMenuOpenCount() > 0 ? "true" : undefined}
-      onFocusIn={() => setMissionFocused(hasMissionTasks())}
+      onFocusIn={() => setMissionFocused(true)}
       onFocusOut={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMissionFocused(false)
       }}

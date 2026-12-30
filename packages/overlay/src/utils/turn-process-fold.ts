@@ -93,6 +93,13 @@ function groupIsProcessOnly(group: CardDisplayGroup): boolean {
   return group.execution || group.runs.every((run) => run.collapsedContext)
 }
 
+function groupHasProcessWork(group: CardDisplayGroup): boolean {
+  return (
+    groupIsProcessOnly(group) ||
+    group.runs.some((run) => !run.collapsedContext && run.parts.some(isCollapsedExecutionMessagePart))
+  )
+}
+
 function groupHasPendingInteraction(group: CardDisplayGroup): boolean {
   return group.runs.some((run) =>
     run.parts.some(
@@ -203,7 +210,7 @@ export function resolveTurnProcessFold(input: TurnProcessFoldInput): TurnProcess
   if (trailingCount === 1 && !groups[groups.length - 1]!.execution) return unfolded()
 
   const processGroups = groups.slice(0, lastAnswerIndex)
-  if (!processGroups.some(groupIsProcessOnly)) return unfolded()
+  if (!processGroups.some(groupHasProcessWork)) return unfolded()
   if (processGroups.some(groupHasInteractiveArtifact)) return unfolded()
 
   const answerGroups = groups.slice(lastAnswerIndex)

@@ -100,8 +100,11 @@ export function foregroundStop(
     return { stopKind: "foreground", sessionID, directory, expectedInputMessageID }
   }
   if (execution?.status === "active") return
-  if (request?.target.kind === "session" && owns(request.target) && !request.messageID) {
-    return { stopKind: "preparing" as const, requestID: request.requestID }
+  if (request?.target.kind === "session" && owns(request.target)) {
+    if (!request.messageID) return { stopKind: "preparing" as const, requestID: request.requestID }
+    if (execution?.status !== "terminal") {
+      return { stopKind: "foreground", sessionID, directory, expectedInputMessageID: request.messageID }
+    }
   }
 }
 

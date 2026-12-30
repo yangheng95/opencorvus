@@ -12,7 +12,7 @@ import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
 import {
-  confirmedSecurity, modeOptions, pendingSecurity, permissionModeWriteIssue, presetOptions,
+  confirmedSecurity, modeOptions, pendingSecurity, permissionModeLoading, permissionModeWriteIssue, presetOptions,
   scopeLabel, securityScope, securitySummary, setPermissionMode, setSecurityPreset, type PermissionMode,
 } from "../services/permission-mode"
 
@@ -69,6 +69,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
   let trigger: HTMLButtonElement | undefined
   const security = createMemo(confirmedSecurity)
   const mode = () => security()?.permissionMode
+  const loading = () => !mode() && permissionModeLoading()
   const preset = () => security()?.securityPreset
   const readOnly = () => preset() === "read-only" || security()?.sandboxMode === "read-only"
   const disabled = () => props.disabled || !mode()
@@ -77,16 +78,18 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
     ...option, icon: MODE_ICON[option.permissionMode], title: t("permissions.security.preset_hint"),
   })))
   const activeLabel = createMemo(
-    () => modes().find(option => option.value === mode())?.label ?? t("permissions.mode_unavailable"),
+    () => modes().find(option => option.value === mode())?.label ?? (loading() ? t("common.loading") : t("permissions.mode_unavailable")),
   )
   const description = createMemo(() => {
     const confirmed = security()
-    return confirmed ? securitySummary(confirmed) : t("permissions.mode_unavailable_desc")
+    if (confirmed) return securitySummary(confirmed)
+    return loading() ? t("common.loading") : t("permissions.mode_unavailable_desc")
   })
   const activeIcon = createMemo<IconName>(() => {
     const confirmed = mode()
     if (readOnly()) return "interaction-permission"
-    return confirmed ? MODE_ICON[confirmed] : "interaction-question"
+    if (confirmed) return MODE_ICON[confirmed]
+    return loading() ? "loading" : "interaction-question"
   })
 
   createEffect(() => {
@@ -130,7 +133,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
         data-preset={preset()}
         data-pending-mode={pendingSecurity("authorization")?.patch.permission_mode}
         data-error={permissionModeWriteIssue() ? "true" : undefined}
-        aria-busy={Boolean(pendingSecurity()) || undefined}
+        aria-busy={Boolean(pendingSecurity()) || loading() || undefined}
         disabled={props.disabled}
         title={description()}
         aria-label={readOnly() ? t("permissions.security.read_only") : t("chat.permission_mode_aria", { mode: activeLabel() })}
