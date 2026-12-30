@@ -17826,6 +17826,7 @@ export class Session4 extends HeyApiClient {
   public abort<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-compaction-request"?: string
       sessionID: string
       directory?: string
       clearInbox?: boolean
@@ -17841,6 +17842,7 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-compaction-request" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "clearInbox" },
@@ -18708,6 +18710,7 @@ export class Session4 extends HeyApiClient {
   public summarize<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-compaction-request"?: string
       sessionID: string
       directory?: string
       auto?: boolean
@@ -18723,6 +18726,7 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-compaction-request" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "auto" },

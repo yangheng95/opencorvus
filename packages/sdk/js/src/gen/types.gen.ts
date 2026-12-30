@@ -3594,6 +3594,7 @@ export type FileInvalidPathError = {
   data: {
     message: string
     path: string
+    reason?: "read_only" | "managed_attachment"
   }
   name: "FileInvalidPathError"
 }
@@ -41464,6 +41465,10 @@ export type SessionAbortData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.
+     */
+    "x-opencorvus-compaction-request"?: string
   }
   path: {
     sessionID: string
@@ -46376,6 +46381,10 @@ export type SessionSummarizeData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.
+     */
+    "x-opencorvus-compaction-request"?: string
   }
   path: {
     /**
@@ -46460,9 +46469,9 @@ export type SessionSummarizeErrors = {
     | ConfigJsonError
     | ConfigInvalidError
   /**
-   * Upstream provider failure or incomplete compaction summary
+   * Upstream provider failure, context overflow, or incomplete compaction summary
    */
-  502: CompactionSummaryInvalidError | CompactionContinuationMissingError | ApiError
+  502: CompactionSummaryInvalidError | CompactionContinuationMissingError | ContextOverflowError | ApiError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -49612,7 +49621,7 @@ export type TaskCreateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding, package revision, or workspace inspection conflict
+   * Task project binding, package revision, active prompt controller, or workspace inspection conflict
    */
   409:
     | {
@@ -49662,6 +49671,12 @@ export type TaskCreateErrors = {
           [key: string]: unknown
         }
         name: "ExecutionCapsuleTreeInspectionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OwnedPromptControllersError"
       }
     | NonCanonicalConfigFileError
     | ConfigJsonError
