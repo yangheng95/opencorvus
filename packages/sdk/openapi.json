@@ -31358,6 +31358,38 @@
         ],
         "type": "object"
       },
+      "StructuredOutputUnsupportedModelError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "modelID": {
+                "type": "string"
+              },
+              "providerID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "providerID",
+              "modelID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "StructuredOutputUnsupportedModelError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "SymbolSource": {
         "properties": {
           "kind": {
@@ -137155,6 +137187,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/StructuredOutputUnsupportedModelError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -140107,6 +140142,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/StructuredOutputUnsupportedModelError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -141952,6 +141990,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StructuredOutputUnsupportedModelError"
                     },
                     {
                       "properties": {

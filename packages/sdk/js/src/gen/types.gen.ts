@@ -8662,6 +8662,15 @@ export type StructuredOutputPayloadError = {
   name: "StructuredOutputPayloadError"
 }
 
+export type StructuredOutputUnsupportedModelError = {
+  data: {
+    message: string
+    modelID: string
+    providerID: string
+  }
+  name: "StructuredOutputUnsupportedModelError"
+}
+
 export type SymbolSource = {
   kind: number
   name: string
@@ -44322,6 +44331,7 @@ export type SessionInboxEnqueueErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | StructuredOutputUnsupportedModelError
     | {
         data: {
           [key: string]: unknown
@@ -45304,6 +45314,7 @@ export type SessionPromptErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | StructuredOutputUnsupportedModelError
     | {
         data: {
           [key: string]: unknown
@@ -46129,6 +46140,7 @@ export type SessionShellErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | StructuredOutputUnsupportedModelError
     | {
         data: {
           [key: string]: unknown
