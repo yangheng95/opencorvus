@@ -598,13 +598,19 @@ export namespace Workspace {
       projectID: string
     },
     admission: ProjectDeletionRegistryAdmission,
-  ): Promise<DeleteEntry> {
+  ): Promise<DeleteEntry | undefined> {
     const existing = await WorkspaceLifecycle.get(input.projectID, input.id, "deleting")
     if (existing) return existing as DeleteEntry
     const row = persisted(input.id, input.projectID)
     if (!row) throw new NotFoundError({ message: `Workspace not found: ${input.id}` })
     const projectOccurrence = Project.occurrence(input.projectID)
     if (!projectOccurrence) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
+    if (
+      (await Worktree.directoryNamespaceMissing(row.config.directory)) &&
+      (await Worktree.isManagedWorktreeDirectory(projectOccurrence.project.worktree, row.config.directory))
+    ) {
+      return undefined
+    }
     const removal = await Worktree.captureManagedRemovalPlan({
       projectID: input.projectID,
       directory: row.config.directory,
@@ -616,6 +622,50 @@ export namespace Workspace {
       projectGeneration: projectOccurrence.generation,
       removal,
       projectDeletionAdmission: admission,
+    })
+  }
+
+  export async function retireMissingForProjectDeletion(
+    input: {
+      id: string
+      projectID: string
+    },
+    admission: ProjectDeletionRegistryAdmission,
+  ): Promise<Info | undefined> {
+    return WorkspaceLifecycle.withIdentityOwner(input.projectID, input.id, async () => {
+      const existing = await WorkspaceLifecycle.get(input.projectID, input.id, "deleting")
+      if (existing) {
+        throw new WorkspaceLifecyclePendingError({
+          workspaceID: input.id,
+          projectID: input.projectID,
+          stage: "workspace-retirement",
+          message: `Workspace deletion journal appeared during missing-child retirement: ${input.id}`,
+        })
+      }
+      requireCurrentProjectGeneration(input.projectID, admission.snapshot.generation, input.id)
+      const row = persisted(input.id, input.projectID)
+      if (!row) return undefined
+      await Worktree.retireMissingManagedWorktreeForProjectDeletion({
+        projectID: input.projectID,
+        projectGeneration: admission.snapshot.generation,
+        primaryDirectory: admission.snapshot.worktree,
+        directory: row.config.directory,
+        workspaceID: row.id,
+        workspaceBranch: row.branch,
+        projectDeletionAdmission: admission,
+        onSettle(db) {
+          const current = db.select().from(WorkspaceTable).where(eq(WorkspaceTable.id, row.id)).get()
+          if (current && !sameInfo(fromRow(current), row)) {
+            throw new WorkspaceLifecycleIdentityConflictError({
+              workspaceID: row.id,
+              projectID: row.projectID,
+              message: `Workspace row changed before retirement: ${row.id}`,
+            })
+          }
+          if (current) db.delete(WorkspaceTable).where(eq(WorkspaceTable.id, row.id)).run()
+        },
+      })
+      return row
     })
   }
 

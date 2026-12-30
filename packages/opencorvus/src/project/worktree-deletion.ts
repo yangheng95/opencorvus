@@ -147,7 +147,7 @@ export namespace ProjectWorktreeDeletion {
     projectID: string
     projectGeneration: string
     directory: string
-  }): Promise<ProjectWorktreeDeletionEntry> {
+  }): Promise<ProjectWorktreeDeletionEntry | undefined> {
     const databaseInstanceID = Database.Identity()
     const owner = subject({ databaseInstanceID, ...input })
     const scopeKey =
@@ -156,7 +156,8 @@ export namespace ProjectWorktreeDeletion {
     const scopedKind = kind({ databaseInstanceID, ...input, scopeKey })
     return store().withSubjectLock(scopedKind, owner, async () => {
       const observed = await ProjectDirectoryAdmission.observeDirectory(input.directory).catch((error) => {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === "ENOENT" || code === "ENOTDIR") return undefined
         throw error
       })
       const scopedOccurrences = await store().list(scopedKind)
@@ -204,7 +205,7 @@ export namespace ProjectWorktreeDeletion {
       }
       if (!observed) {
         if (heads[0]) return heads[0]
-        throw new Error(`Project worktree deletion cannot capture a missing unjournaled child: ${input.directory}`)
+        return undefined
       }
       if (heads[0] && !heads[0].terminal) {
         throw new Error(

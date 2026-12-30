@@ -230,7 +230,7 @@ export {
   RemoveFailedError,
   ResetFailedError,
 } from "./contracts"
-export { withGitLock, worktreesRoot } from "./git-operations"
+export { directoryNamespaceMissing, withGitLock, worktreesRoot } from "./git-operations"
 export {
   type RegisteredWorktreeEntry,
   readRegistry,
@@ -256,6 +256,6 @@ export {
   reconcileOrphanWorktreeOwners,
 } from "./owners"
 export { mergeSafely } from "./merge"
-export { assertNoDurableDirectoryOwner } from "./reclaim"
+export { assertNoDurableDirectoryOwner, retireMissingManagedWorktreeForProjectDeletion } from "./reclaim"
 export { reset } from "./reset"
 export { create } from "./create"

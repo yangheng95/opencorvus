@@ -71,7 +71,8 @@ export function namespacePresentSync(directory: string): boolean {
     fsSync.lstatSync(directory)
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return false
     throw error
   }
 }

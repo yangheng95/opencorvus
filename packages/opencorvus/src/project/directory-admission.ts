@@ -150,7 +150,8 @@ export namespace ProjectDirectoryAdmission {
         const physical = await fs.realpath(candidate)
         return resolvedDirectory(path.join(physical, ...missing.reverse()))
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw error
         const parent = path.dirname(candidate)
         if (parent === candidate) return resolvedDirectory(directory)
         missing.push(path.basename(candidate))
@@ -174,7 +175,8 @@ export namespace ProjectDirectoryAdmission {
         const physical = fsSync.realpathSync.native(candidate)
         return resolvedDirectory(path.join(physical, ...missing.reverse()))
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw error
         const parent = path.dirname(candidate)
         if (parent === candidate) return resolvedDirectory(directory)
         missing.push(path.basename(candidate))
@@ -191,7 +193,8 @@ export namespace ProjectDirectoryAdmission {
     try {
       return fsSync.statSync(directory).isDirectory()
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "ENOENT" || code === "ENOTDIR") return false
       throw error
     }
   }

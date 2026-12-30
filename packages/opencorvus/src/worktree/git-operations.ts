@@ -69,7 +69,8 @@ export async function directoryNamespaceMissing(directory: string): Promise<bool
     await fs.lstat(directory)
     return false
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") return true
     throw error
   }
 }

@@ -170,9 +170,12 @@ export namespace WorktreeReadiness {
 
   /** A missing directory can only use the sole unsuperseded completed
    * population in this database and Project generation as branch evidence. */
-  export async function missingBranchOccurrenceID(directory: string, branch: string): Promise<string | undefined> {
+  export async function missingBranchOccurrenceID(
+    directory: string,
+    branch: string,
+    owner: ProjectOwner = caller(),
+  ): Promise<string | undefined> {
     const key = ProjectDirectoryAdmission.keySync(directory)
-    const owner = caller()
     const candidates = await frontier(directory, key, owner)
     if (candidates.length !== 1) return undefined
     const [record] = candidates

@@ -264,13 +264,15 @@ async function settleProjectWorktreeChildren(
   const workspaceEntriesByID = new Map(
     (await Workspace.projectDeletionEntries(project.id)).map((entry) => [entry.workspaceID, entry]),
   )
+  const missingWorkspaceIDs: string[] = []
   for (const workspace of workspaceRows) {
     if (workspaceEntriesByID.has(workspace.id)) continue
     const entry = await Workspace.prepareDeleteForProjectDeletion(
       { id: workspace.id, projectID: project.id },
       registryAdmission,
     )
-    workspaceEntriesByID.set(entry.workspaceID, entry)
+    if (entry) workspaceEntriesByID.set(entry.workspaceID, entry)
+    else missingWorkspaceIDs.push(workspace.id)
   }
   const workspaceEntries = [...workspaceEntriesByID.values()].sort((left, right) =>
     compareCanonicalStrings(left.workspaceID, right.workspaceID),
@@ -285,10 +287,15 @@ async function settleProjectWorktreeChildren(
     if (await Worktree.isManagedWorktreeDirectory(project.worktree, directory)) managedDirectories.push(directory)
   }
   const managedEntries: ProjectWorktreeDeletionEntry[] = []
+  const missingManagedDirectories: string[] = []
   for (const directory of managedDirectories) {
-    managedEntries.push(
-      await ProjectWorktreeDeletion.prepare({ projectID: project.id, projectGeneration: generation, directory }),
-    )
+    const entry = await ProjectWorktreeDeletion.prepare({
+      projectID: project.id,
+      projectGeneration: generation,
+      directory,
+    })
+    if (entry) managedEntries.push(entry)
+    else missingManagedDirectories.push(directory)
   }
   // The complete immutable child set exists before the first destructive
   // effect. A crash can therefore resume from the Workspace/Project journals
@@ -297,10 +304,22 @@ async function settleProjectWorktreeChildren(
     await Workspace.reducePreparedDeleteForProjectDeletion(entry, registryAdmission, digestFor(entry.removal.registration.directory))
   }
   await Workspace.assertProjectDeletionEntriesCommitted(workspaceEntries)
+  for (const workspaceID of missingWorkspaceIDs) {
+    await Workspace.retireMissingForProjectDeletion({ id: workspaceID, projectID: project.id }, registryAdmission)
+  }
   for (const entry of managedEntries) {
     await ProjectWorktreeDeletion.reduce(entry, registryAdmission, digestFor(entry.removal.registration.directory))
   }
   await ProjectWorktreeDeletion.assertCommitted(managedEntries)
+  for (const directory of missingManagedDirectories) {
+    await Worktree.retireMissingManagedWorktreeForProjectDeletion({
+      projectID: project.id,
+      projectGeneration: generation,
+      primaryDirectory: project.worktree,
+      directory,
+      projectDeletionAdmission: registryAdmission,
+    })
+  }
   return workspaceEntries.map((entry) => entry.occurrenceID)
 }
 
