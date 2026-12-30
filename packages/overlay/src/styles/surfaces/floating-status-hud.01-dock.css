@@ -130,6 +130,38 @@
   white-space: nowrap;
 }
 
+@container (width < 68em) {
+  /* When a Continuous Goal is active, tighten spacing and collapse optional throughput
+     rate first so sibling Activity and Usage pills never truncate down to single characters. */
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) {
+    gap: var(--ui-gap-sm);
+  }
+
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) .oc-stat-pill {
+    gap: var(--ui-gap-xs);
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) .oc-stat-pill__sep {
+    margin-inline: var(--ui-gap-xs);
+  }
+
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) .oc-stat-pill__speed {
+    display: none;
+  }
+
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) .oc-goal-pill__objective {
+    max-width: calc(120px * var(--ui-scale));
+  }
+}
+
+@container (width < 60em) {
+  /* Hide the active goal objective excerpt before crowding live activity or cache-hit readouts. */
+  .oc-composer-dock:has(.oc-goal-pill[data-has-goal="true"]) .oc-goal-pill__objective-group {
+    display: none;
+  }
+}
+
 @container (width < 56em) {
   /* Scale-aware medium breakpoint: tighten spacing and hide active goal objective snippet. */
   .oc-composer-dock,

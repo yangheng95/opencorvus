@@ -15,6 +15,7 @@ import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-l
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { Feedback } from "../ui/Feedback"
+import { isArtifactFrameExpandable } from "../../services/artifact-space"
 import { ArtifactActions } from "./ArtifactActions"
 
 export interface InteractiveArtifactDockControl {
@@ -25,6 +26,7 @@ export interface InteractiveArtifactDockControl {
 
 export const InteractiveArtifactDockContext = createContext<InteractiveArtifactDockControl>()
 export const ArtifactExternalDownloadContext = createContext<() => string | undefined>()
+export const ArtifactWorkspaceHostContext = createContext<boolean>(false)
 
 export function ArtifactFrame(props: {
   title: string
@@ -50,6 +52,7 @@ export function ArtifactFrame(props: {
   let focusRestoreFrame: number | undefined
   const dock = useContext(InteractiveArtifactDockContext)
   const externalDownloadUrl = useContext(ArtifactExternalDownloadContext)
+  const hostedInSpaceInspector = useContext(ArtifactWorkspaceHostContext)
   const [immersive, setImmersive] = createSignal(false)
   const [actionError, setActionError] = createSignal<{ cause: unknown }>()
   // Read ownership metadata only; an export supplier may be expensive or fail.
@@ -57,7 +60,11 @@ export function ArtifactFrame(props: {
     () => [props.payload, props.downloads, props.title, captureApiAuthority().revision, boardStore.selectEpoch],
     () => setActionError(undefined),
   ))
-  const expandable = () => props.expandable !== false
+  const expandable = () =>
+    isArtifactFrameExpandable({
+      propExpandable: props.expandable,
+      hostedInSpaceInspector,
+    })
   const files = () => (props.exportFiles ? props.exportFiles() : artifactExports(props.payload!, props.downloads))
   const directDownloadFiles = () => {
     if (props.exportFiles || !props.payload) return undefined

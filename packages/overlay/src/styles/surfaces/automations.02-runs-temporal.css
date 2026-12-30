@@ -415,10 +415,30 @@
 }
 
 .automation-project-target__selection {
-  display: grid;
-  min-height: calc(18px * var(--ui-scale));
-  place-items: center;
-  color: var(--accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(17px * var(--ui-scale));
+  height: calc(17px * var(--ui-scale));
+  margin-top: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 52%, transparent);
+  border-radius: calc(var(--oc-radius-sm) / 2);
+  background: var(--surface-inset);
+  color: var(--text-on-accent);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.automation-project-target.oc-listbox-item:hover .automation-project-target__selection {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-hover));
+  background: var(--surface-hover);
+}
+
+.automation-project-target.oc-listbox-item[data-selected="true"] .automation-project-target__selection {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 .automation-form .oc-select,

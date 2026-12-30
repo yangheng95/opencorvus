@@ -180,27 +180,21 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   max-width: calc(380px * var(--ui-scale));
 }
 
-@container artifact-space (max-width: 860px) {
+@container artifact-space (max-width: 66.2em) {
   .artifact-space__search {
     flex: 1 1 100%;
     max-width: none;
   }
 }
 
-/* Keep the filter toolbar on a single horizontally scrollable row on short
-   viewports or when the inspector is open so stacked filter rows cannot crush
-   the gallery alongside the RSI dock or push preview rows below the fold. */
+/* Keep compact spacing on short viewports while allowing filter controls to wrap
+   cleanly instead of clipping behind a horizontal scrollbar. */
 @media (max-height: 920px) {
   .artifact-space[data-inspector-open="true"] .artifact-space__toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 0 var(--ui-gap-lg) var(--ui-gap-3xs);
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: 0 var(--ui-gap-lg) var(--ui-gap-xs);
     gap: var(--ui-gap-xs);
-    scrollbar-width: thin;
-  }
-
-  .artifact-space[data-inspector-open="true"] .artifact-space__toolbar > * {
-    flex: 0 0 auto;
   }
 
   .artifact-space[data-inspector-open="true"] .artifact-space__search {
@@ -210,7 +204,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   }
 
   .artifact-space[data-inspector-open="true"] .artifact-space__toggles {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 }
 
@@ -222,25 +216,10 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
     gap: var(--ui-gap-xs);
   }
 
-  .artifact-space[data-inspector-open="true"] .artifact-space__toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 0 var(--ui-gap-lg) var(--ui-gap-3xs);
-    scrollbar-width: thin;
-  }
-
-  .artifact-space[data-inspector-open="true"] .artifact-space__toolbar > * {
-    flex: 0 0 auto;
-  }
-
   .artifact-space__search {
     flex: 1 1 calc(180px * var(--ui-scale));
     min-width: calc(150px * var(--ui-scale));
     max-width: calc(320px * var(--ui-scale));
-  }
-
-  .artifact-space[data-inspector-open="true"] .artifact-space__toggles {
-    flex-wrap: nowrap;
   }
 }
 
@@ -368,7 +347,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   font-size: var(--ui-font-emphasis);
 }
 
-@container artifact-space (max-width: 760px) {
+@container artifact-space (max-width: 58.5em) {
   .artifact-space[data-inspector-open="true"] .artifact-space__canvas,
   .artifact-space[data-inspector-open="true"] .artifact-space__toolbar,
   .artifact-space[data-inspector-open="true"] .artifact-space__categories,
@@ -399,7 +378,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   }
 }
 
-@container artifact-space (max-width: 560px) {
+@container artifact-space (max-width: 43.1em) {
   .artifact-space__header {
     flex-direction: row;
     flex-wrap: wrap;
@@ -634,7 +613,9 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  align-content: start;
   height: auto;
+  min-height: calc(88px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   column-gap: var(--ui-gap-sm);
   row-gap: var(--ui-gap-xs);
@@ -696,6 +677,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 .artifact-space-card__body {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-md);
   min-width: 0;
@@ -764,7 +746,8 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   display: flex;
   align-items: center;
   gap: var(--ui-gap-xs);
-  margin-top: var(--ui-gap-xs);
+  margin-top: auto;
+  padding-top: var(--ui-gap-xs);
 }
 
 .artifact-space-card__time {
@@ -941,11 +924,13 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 .artifact-space-row__actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--ui-gap-3xs);
+  min-width: calc(3 * var(--oc-density-icon-button) + 2 * var(--ui-gap-3xs));
   flex: 0 0 auto;
 }
 
-@container (max-width: 680px) {
+@container (max-width: 52.3em) {
   .artifact-space-row {
     align-items: flex-start;
   }
@@ -1161,13 +1146,13 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   }
 }
 
-.artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__renderer .msg-artifact:not(:popover-open) > .msg-artifact__header {
+.artifact-space-inspector .artifact-space-inspector__renderer .msg-artifact:not(:popover-open) > .msg-artifact__header {
   justify-content: flex-end;
   min-height: calc(32px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
 }
 
-.artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__renderer .msg-artifact:not(:popover-open) > .msg-artifact__header > .msg-artifact__identity:not(:has(button)) {
+.artifact-space-inspector .artifact-space-inspector__renderer .msg-artifact:not(:popover-open) > .msg-artifact__header > .msg-artifact__identity:not(:has(button)) {
   display: none;
 }
 

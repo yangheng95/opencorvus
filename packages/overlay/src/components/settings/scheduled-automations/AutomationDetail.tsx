@@ -8,6 +8,7 @@ import { Disclosure } from "../../ui/Disclosure"
 import { Icon } from "../../ui/Icon"
 import { handleInlineFormEscape } from "../inline-form-escape"
 import { connectedModelOptions } from "../../../services/llm"
+import { shouldShowAutomationTargetStart } from "../../../services/automations"
 import {
   type ScheduledAutomationsController, reasoningLabel, formatTimestamp,
   automationTiming, recurrenceSummary, statusTone, automationHistoryRows, historyOutcome, resolveAutomationModelDisplay,
@@ -413,7 +414,17 @@ export function AutomationDetail(props: {
                     const outcome = createMemo(() => historyOutcome(row()))
                     const targetStart = () => {
                       const member = target()
-                      if (member && (!heading() || member.startedAt !== fire().startedAt)) return member.startedAt
+                      if (
+                        member &&
+                        shouldShowAutomationTargetStart({
+                          heading: heading(),
+                          fireStartedAt: fire().startedAt,
+                          targetStartedAt: member.startedAt,
+                          formatTimestamp: (value) => formatTimestamp(value, "medium"),
+                        })
+                      ) {
+                        return member.startedAt
+                      }
                     }
                     const occurrenceLabel = () => formatTimestamp(fire().startedAt, targetStart() ? "medium" : "short")
                     const duration = () => {

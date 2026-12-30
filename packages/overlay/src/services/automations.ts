@@ -394,3 +394,23 @@ export const automationDefinitionSubmission = {
     }
   },
 }
+
+/**
+ * Determine whether a scheduled run history row should render a separate
+ * "Target started ..." timestamp alongside the fire timestamp. Multi-target
+ * child rows always display their target start; single-target heading rows only
+ * show it when the formatted second-precision timestamp differs from the fire.
+ */
+export function shouldShowAutomationTargetStart(input: {
+  heading: boolean
+  fireStartedAt: number
+  targetStartedAt: number | null | undefined
+  formatTimestamp: (value: number) => string
+}): boolean {
+  if (typeof input.targetStartedAt !== "number" || !Number.isFinite(input.targetStartedAt)) {
+    return false
+  }
+  if (!input.heading) return true
+  if (input.targetStartedAt === input.fireStartedAt) return false
+  return input.formatTimestamp(input.targetStartedAt) !== input.formatTimestamp(input.fireStartedAt)
+}

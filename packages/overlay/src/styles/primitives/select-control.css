@@ -95,7 +95,7 @@
   max-height: min(
     calc(260px * var(--ui-scale)),
     calc(var(--ui-overlay-shell-height) - var(--oc-density-control-height)),
-    calc(var(--kb-popper-content-available-height, 100vh) - calc(2px * var(--oc-border-width)))
+    calc(var(--kb-popper-content-available-height, 100vh) - calc(2 * var(--oc-border-width)))
   );
   overflow: auto;
   padding: var(--ui-gap-sm);

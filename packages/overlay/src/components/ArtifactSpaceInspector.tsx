@@ -22,7 +22,7 @@ import { artifactByteCount, ConversationArtifactInspector } from "./Conversation
 import { interactiveArtifactReaderStateKey, resolveArtifactSpaceDisplayedBytes } from "../services/artifact-quote"
 import { artifactCodeLocalDraft } from "../store/conversation-ui"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
-import { ArtifactExternalDownloadContext } from "./interactive-artifact/ArtifactFrame"
+import { ArtifactExternalDownloadContext, ArtifactWorkspaceHostContext } from "./interactive-artifact/ArtifactFrame"
 import { PreviewableImage } from "./ImagePreview"
 import { OfficePreview } from "./OfficePreview"
 import { createDocumentSelection } from "./DocumentSelectionActions"
@@ -428,15 +428,17 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <Match when={interactivePart()}>
                 {(part) => (
                   <div class="artifact-space-inspector__renderer">
-                    <ArtifactExternalDownloadContext.Provider
-                      value={() =>
-                        canDownload() && props.item.sourceDownload?.kind === "attachment"
-                          ? props.item.sourceDownload.url
-                          : undefined
-                      }
-                    >
-                      <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
-                    </ArtifactExternalDownloadContext.Provider>
+                    <ArtifactWorkspaceHostContext.Provider value={true}>
+                      <ArtifactExternalDownloadContext.Provider
+                        value={() =>
+                          canDownload() && props.item.sourceDownload?.kind === "attachment"
+                            ? props.item.sourceDownload.url
+                            : undefined
+                        }
+                      >
+                        <InteractiveArtifactPart part={part()} directory={props.item.directory} inRightDock />
+                      </ArtifactExternalDownloadContext.Provider>
+                    </ArtifactWorkspaceHostContext.Provider>
                   </div>
                 )}
               </Match>

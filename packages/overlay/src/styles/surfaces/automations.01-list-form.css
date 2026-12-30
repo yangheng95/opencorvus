@@ -355,6 +355,8 @@
 }
 
 .automation-detail-view {
+  container-type: inline-size;
+  container-name: automation-detail;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-2xl);
@@ -466,7 +468,17 @@
     0 calc(-1 * var(--oc-border-width)) 0 0 var(--border);
 }
 
-@media (min-width: 720px) {
+@container automation-detail (min-width: 52.3em) {
+  .automation-metadata-grid[data-scope="project"] > .automation-metadata-cell--model {
+    grid-column: span 2;
+  }
+}
+
+@container automation-detail (min-width: 26.2em) and (max-width: 52.29em) {
+  .automation-metadata-grid[data-scope="project"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .automation-metadata-grid[data-scope="project"] > .automation-metadata-cell--model {
     grid-column: span 2;
   }

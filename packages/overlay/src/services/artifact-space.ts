@@ -530,3 +530,15 @@ export async function downloadArtifactSpaceItem(
   assertApiAuthorityCurrent(authority)
   return downloadBlob(blob, target.filename?.split(/[\\/]/).at(-1) || item.title)
 }
+
+/**
+ * Determine whether an inner ArtifactFrame should expose its own fullscreen
+ * workspace toggle. When hosted inside Artifact Space Inspector, the inspector
+ * header already owns maximize/restore so nested popovers are suppressed.
+ */
+export function isArtifactFrameExpandable(input: {
+  propExpandable?: boolean
+  hostedInSpaceInspector?: boolean
+}): boolean {
+  return input.propExpandable !== false && !input.hostedInSpaceInspector
+}
