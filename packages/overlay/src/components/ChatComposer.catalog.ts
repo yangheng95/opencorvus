@@ -102,6 +102,9 @@ export function createComposerCatalog(props: ChatComposerProps) {
 
   const busy = () => props.stopAction !== undefined
   const composerEnabled = createMemo(() => props.availability === "ready")
+  const composerContext = createMemo(() => props.conversationActive
+    ? props.activeComposerContext
+    : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar })
 
   const [text, setText] = createSignal("")
   let loadedDraftKey: string | null = null
@@ -238,6 +241,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
 
   const slashCatalogDirectory = createMemo(() => {
+    if (composerContext()?.kind !== "chat") return ""
     const inboxDir = props.sessionInbox?.directory?.trim()
     if (inboxDir) return inboxDir
     return activeProjectDirectory().trim()
@@ -246,12 +250,6 @@ export function createComposerCatalog(props: ChatComposerProps) {
     if (!focused() || !composerEnabled() || busy() || mentionMenuOpen()) return null
     return findComposerSlashQuery(text(), caretPosition())
   })
-  const slashMenuOpen = createMemo(() => {
-    const query = activeSlashQuery()
-    if (!query || composerSlashQueryKey(query) === dismissedSlashQueryKey()) return false
-    return true
-  })
-
   const slash = createServerSlashCatalog(slashCatalogDirectory)
   const { commands: serverSlashCommands, loading: slashCatalogLoading, error: slashCatalogError } = slash
   createEffect(() => { void slash.sync(Boolean(activeSlashQuery()), slashReloadRevision()) })
@@ -272,6 +270,11 @@ export function createComposerCatalog(props: ChatComposerProps) {
       items.push({ name: "compact", description: t("chat.command.local_compact") })
     }
     return items
+  })
+  const slashMenuOpen = createMemo(() => {
+    const query = activeSlashQuery()
+    return !!query && composerSlashQueryKey(query) !== dismissedSlashQueryKey() &&
+      (!!slashCatalogDirectory() || localSlashOptions().length > 0)
   })
   const allSlashOptions = createMemo(() =>
     buildComposerSlashOptions({
@@ -486,7 +489,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   }
 
   return {
-    busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
+    busy, text, composerEnabled, composerContext, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
     mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
     slashMenuOpen, activeSlashQuery, activeSlashOptions, selectedSlashOption, slashCatalogLoading,

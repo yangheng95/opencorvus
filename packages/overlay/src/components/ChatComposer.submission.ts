@@ -50,7 +50,7 @@ export function createComposerSubmission(
   files: ReturnType<typeof createComposerAttachments>,
 ) {
   const {
-    busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
+    busy, text, composerEnabled, composerContext, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
     mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
     slashMenuOpen, resetSlashInteraction,
@@ -118,6 +118,11 @@ export function createComposerSubmission(
       () => setSubmissionError(undefined),
     ),
   )
+  createEffect(on(() => composerContext()?.kind, kind => {
+    const cause = submissionError()?.cause
+    if (kind === "chat" && cause instanceof ComposerCommandError && cause.code === "unavailable")
+      setSubmissionError(undefined)
+  }, { defer: true }))
   const [activeSubmission, setActiveSubmission] = createSignal<ActiveComposerSubmission | undefined>(undefined)
   const submitting = createMemo(() =>
     isComposerSubmissionActiveForScope(
@@ -204,9 +209,6 @@ export function createComposerSubmission(
     return true
   }
 
-  const composerContext = createMemo(() => props.conversationActive
-    ? props.activeComposerContext
-    : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar })
   const hasDraft = createMemo(() => {
     if (text().trim()) return true
     const kind = composerContext()?.kind
