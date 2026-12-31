@@ -164,25 +164,20 @@ export function runInstanceBackgroundWork(
   if (entry.teardownParks.size > 0 && !holdsEntryTurn(entry)) {
     controller.abort(new Error("Instance background admission is closed during teardown"))
   }
-  return runOutsideInstanceContext(() =>
-    Instance.provide({
-      directory,
-      persistRegistration: false,
-      signal,
-      fn: async () => {
-        signal.throwIfAborted()
-        // The controller guards exactly one entry. If that entry was replaced
-        // or deleted between scheduling and admission — a teardown drained
-        // and this provide re-created the instance — running here would put
-        // uncancellable work on an entry whose teardown already cancelled,
-        // which is the deadlock this primitive exists to prevent.
-        if (cache.get(instanceCacheKey(directory)) !== entry) {
-          throw signal.reason ?? new Error(`Instance background work outlived its instance: ${label}`)
-        }
-        await work(signal)
-      },
-    }),
-  )
+  // Cancellation can end a caller's wait while cold discovery is still in
+  // progress. Background work belongs to this entry and cannot open another.
+  return reenterActiveInstance({
+    directory,
+    admission: entry.initialized ? "runtime" : "identity",
+    signal,
+    fn: async () => {
+      signal.throwIfAborted()
+      if (cache.get(instanceCacheKey(directory)) !== entry) {
+        throw signal.reason ?? new Error(`Instance background work outlived its instance: ${label}`)
+      }
+      await work(signal)
+    },
+  })
     .catch((error) => {
       if (signal.aborted && error === signal.reason) return
       Log.Default.warn("instance background work did not complete", {

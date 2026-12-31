@@ -18,6 +18,27 @@ async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<voi
 }
 
 describe("instance background work", () => {
+  test("identity-only background work keeps the owning project across concurrent admissions", async () => {
+    await using first = await memoryProject("background-identity-first")
+    await using second = await memoryProject("background-identity-second")
+    const results = await Promise.all([first, second].map(project =>
+      Instance.provideProjectIdentity({
+        directory: project.path,
+        fn: async () => {
+          const owner = Instance.project.id
+          const observations: string[] = []
+          await runInstanceBackgroundWork("identity-owner", async signal => {
+            signal.throwIfAborted()
+            observations.push(Instance.project.id, Instance.directory)
+          })
+          expect(observations).toEqual([owner, project.path])
+          return owner
+        },
+      }),
+    ))
+    expect(new Set(results).size).toBe(2)
+  }, 30_000)
+
   test.each(["disposal", "settlement"] as const)(
     "project control returns a declined admission during %s and resumes in each reopened project",
     async (closing) => {
