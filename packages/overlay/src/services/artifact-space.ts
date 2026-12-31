@@ -18,6 +18,7 @@ import {
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { localeTag, t, tc } from "../utils/i18n"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { apiJson, onAuthChange, assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsBlob, type ApiAuthority } from "./api"
 import { loadConversationArtifactContent } from "./conversation-artifact"
 import { downloadBlob } from "./file-download"
@@ -418,6 +419,23 @@ export function artifactSpaceCategoryLabelKey(category: ArtifactSpaceCategory): 
 export function artifactSpaceOwnerKindLabelKey(ownerKind: ArtifactSpaceOwnerKind): string {
   if (ownerKind === "mission") return "work_ledger.kind.mission"
   return `space.owner.${ownerKind}`
+}
+
+export function artifactSpaceForkCopyLabel(item: ArtifactSpaceItem): string | null {
+  if (!item.isForkCopy) return null
+  return item.sessionID && item.sessionID !== item.ownerID ? t("side_chat.title") : t("chat.git.branch")
+}
+
+export function artifactSpaceActionSubject(item: ArtifactSpaceItem, titleSuffix: string | undefined): string {
+  const ownerTitle = formatLocalizedSessionTitle(item.ownerTitle)
+  const qualifiers = [
+    artifactSpaceForkCopyLabel(item),
+    ownerTitle === item.title ? null : ownerTitle,
+    item.archived !== null ? t("space.badge.archived") : null,
+    titleSuffix ? artifactSpaceSubtitle(item) : null,
+    titleSuffix,
+  ].filter(Boolean)
+  return qualifiers.length ? `${item.title} (${qualifiers.join(" · ")})` : item.title
 }
 
 const KNOWN_INTERACTIVE_RENDERERS = new Set([

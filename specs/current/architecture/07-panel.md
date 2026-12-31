@@ -10502,3 +10502,9 @@ to highlight the owning `messageID`, or quote the artifact back into the
 conversation composer. All Space labels, category chips, filters, empty states,
 and error notices follow the active UI locale (`zh-CN` / `en-US`), while
 preserving original artifact titles and filenames verbatim.
+Cards and the inspector identify copied messages as branches or side chats
+using the same copy and ownership facts, including in the expanded inspector
+and after a conversation rename. Accessible action names include the artifact
+and its source so users can distinguish same-named items across conversations.
+When localized session titles collide, cards, inspector headings and action
+names share the same short identifier for each item in the current results.

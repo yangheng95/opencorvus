@@ -3,6 +3,8 @@ import { attachmentNameFromUrl, type ArtifactSpaceSort } from "@opencorvus-ai/tr
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
+  artifactSpaceActionSubject,
+  artifactSpaceForkCopyLabel,
   artifactSpaceProjectDisplayName,
   artifactSpaceSubtitle,
   artifactSpaceCategoryLabelKey,
@@ -136,7 +138,7 @@ interface ArtifactSpaceCardProps {
   selected: boolean
   pinBusy: boolean
   downloadBusy: boolean
-  pinDisambiguator?: string
+  titleSuffix: string | undefined
   onSelect: (item: ArtifactSpaceItem) => void
   onTogglePin: (item: ArtifactSpaceItem) => void
   onDownload: (item: ArtifactSpaceItem) => void
@@ -157,12 +159,8 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
   const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
   const projectLabel = () => artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName)
 
-  const forkCopyLabel = () => {
-    if (!props.item.isForkCopy) return null
-    return props.item.sessionID && props.item.sessionID !== props.item.ownerID
-      ? t("side_chat.title")
-      : t("chat.git.branch")
-  }
+  const forkCopyLabel = () => artifactSpaceForkCopyLabel(props.item)
+  const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item, props.titleSuffix))
 
   const metaLine = () => {
     const parts = [projectLabel(), ownerTitle(), forkCopyLabel(), artifactSpaceSubtitle(props.item)]
@@ -174,16 +172,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
 
   const pinActionAriaLabel = createMemo(() => {
     const action = t(props.item.pinned ? "space.action.unpin" : "space.action.pin")
-    const qualifiers = [
-      ownerTitle(),
-      forkCopyLabel(),
-      props.item.archived !== null ? t("space.badge.archived") : null,
-      props.pinDisambiguator ? artifactSpaceSubtitle(props.item) : null,
-      props.pinDisambiguator ?? null,
-    ].filter((value): value is string => Boolean(value && value !== props.item.title))
-    return qualifiers.length > 0
-      ? `${action}: ${props.item.title} (${qualifiers.join(" · ")})`
-      : `${action}: ${props.item.title}`
+    return `${action}: ${actionSubject()}`
   })
 
   return (
@@ -229,10 +218,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             <div class="artifact-space-card__body">
               <div class="artifact-space-card__title-row">
                 <strong
-                  title={props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}
+                  title={props.titleSuffix ? `${props.item.title} ${props.titleSuffix}` : props.item.title}
                 >
                   <span class="artifact-space-card__title-base">{props.item.title}</span>
-                  <Show when={props.pinDisambiguator}>
+                  <Show when={props.titleSuffix}>
                     {(suffix) => (
                       <>
                         {" "}
@@ -290,10 +279,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
           <div class="artifact-space-row__copy">
             <div class="artifact-space-row__title-line">
               <strong
-                title={props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}
+                title={props.titleSuffix ? `${props.item.title} ${props.titleSuffix}` : props.item.title}
               >
                 <span class="artifact-space-row__title-base">{props.item.title}</span>
-                <Show when={props.pinDisambiguator}>
+                <Show when={props.titleSuffix}>
                   {(suffix) => (
                     <>
                       {" "}
@@ -355,7 +344,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               tone="neutral"
               aria-disabled={props.downloadBusy || undefined}
               title={t("space.action.download")}
-              aria-label={`${t("space.action.download")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}`}
+              aria-label={`${t("space.action.download")}: ${actionSubject()}`}
               onClick={() => {
                 if (!props.downloadBusy) props.onDownload(props.item)
               }}
@@ -369,7 +358,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             size="icon"
             tone="neutral"
             title={t("space.action.jump_to_source")}
-            aria-label={`${t("space.action.jump_to_source")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator} · ${ownerTitle()}` : ownerTitle()}`}
+            aria-label={`${t("space.action.jump_to_source")}: ${actionSubject()}`}
             onClick={() => props.onJumpToSource(props.item)}
           >
             <Icon name="arrow-up-right" size="compact" />

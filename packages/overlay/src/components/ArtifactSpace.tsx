@@ -50,6 +50,16 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const empty = () => resolveArtifactSpaceEmptyState({
     hasActiveFilters: hasActiveFilters(), includeArchived: includeArchived(),
   })
+  // Different stored session titles can become identical in the current locale.
+  const localizedTitles = createMemo(() =>
+    buildDisambiguatedTitleParts(
+      items().map((entry) => ({
+        id: entry.id,
+        title: `${entry.title.trim()}\0${formatLocalizedSessionTitle(entry.ownerTitle).trim()}`,
+      })),
+    ),
+  )
+  const titleSuffix = (item: ArtifactSpaceItem) => item.disambiguator ?? localizedTitles().get(item.id)?.suffix
   let searchInputRef: HTMLInputElement | undefined
   let includeArchivedRef: HTMLButtonElement | undefined
   let refreshButtonRef: HTMLButtonElement | undefined
@@ -391,45 +401,28 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
               </div>
             </Match>
             <Match when={readState() === "items"}>
-              {(() => {
-                const pinDisambiguators = createMemo(() => {
-                  const parts = buildDisambiguatedTitleParts(
-                    items().map((entry) => ({
-                      id: entry.id,
-                      title: `${entry.title.trim()}\0${formatLocalizedSessionTitle(entry.ownerTitle).trim()}`,
-                    })),
-                  )
-                  const suffixes = new Map<string, string>()
-                  for (const [id, entry] of parts) {
-                    if (entry.suffix) suffixes.set(id, entry.suffix)
-                  }
-                  return suffixes
-                })
-                return (
-                  <div
-                    class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
-                    data-layout={layout()}
-                  >
-                    <Key each={items()} by="id">
-                      {(item) => (
-                        <ArtifactSpaceCard
-                          item={item()}
-                          layout={layout()}
-                          sort={sort()}
-                          selected={selectedID() === item().id}
-                          pinBusy={pinBusy()}
-                          downloadBusy={downloadBusy()}
-                          pinDisambiguator={item().disambiguator ?? pinDisambiguators().get(item().id)}
-                          onSelect={handleSelectItem}
-                          onTogglePin={(entry) => void handleTogglePin(entry)}
-                          onDownload={(entry) => void handleDownload(entry)}
-                          onJumpToSource={(entry) => void props.onJumpToSource(entry)}
-                        />
-                      )}
-                    </Key>
-                  </div>
-                )
-              })()}
+              <div
+                class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
+                data-layout={layout()}
+              >
+                <Key each={items()} by="id">
+                  {(item) => (
+                    <ArtifactSpaceCard
+                      item={item()}
+                      titleSuffix={titleSuffix(item())}
+                      layout={layout()}
+                      sort={sort()}
+                      selected={selectedID() === item().id}
+                      pinBusy={pinBusy()}
+                      downloadBusy={downloadBusy()}
+                      onSelect={handleSelectItem}
+                      onTogglePin={(entry) => void handleTogglePin(entry)}
+                      onDownload={(entry) => void handleDownload(entry)}
+                      onJumpToSource={(entry) => void props.onJumpToSource(entry)}
+                    />
+                  )}
+                </Key>
+              </div>
               <Show when={nextCursor()}>
                 <div class="artifact-space__load-more">
                   <Button
@@ -459,6 +452,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             return (
               <ArtifactSpaceInspector
                 item={boundItem()}
+                titleSuffix={titleSuffix(boundItem())}
                 sort={sort()}
                 expanded={inspectorExpanded()}
                 pinBusy={pinBusy()}
