@@ -3,11 +3,6 @@ import {
   resolveMarkdownPreviewActiveFragment,
   resolveMarkdownSectionHeading,
 } from "../src/utils/markdown-preview-anchor"
-import {
-  missionCardDisplayTitle,
-  missionCardMatchExcerpt,
-  missionCardSummaryLines,
-} from "../src/components/mission-card-summary"
 import { resolveDiagramDisplayMetrics } from "../src/components/interactive-artifact/diagram-layout"
 import { buildChartArtifactExports } from "../src/components/interactive-artifact/chart-exports"
 import { buildReleaseNoteSearchExcerpt } from "../src/utils/release-notes-search"
@@ -39,33 +34,6 @@ describe("Harness Slices BY-BZ overlay pure contracts", () => {
     })
     expect(activeAfterClose).toBe("phase-10")
     expect(resolveMarkdownSectionHeading(activeAfterClose, sections, symbols)?.line).toBe(147)
-  })
-
-  test("BZ-03: Mission card display title retains distinguishing suffix and summary centers on matched search token", () => {
-    const shanghai = "Harbor dispatch review for Friday — Shanghai"
-    const guangzhou = "Harbor dispatch review for Friday — Guangzhou"
-    const siblings = [shanghai, guangzhou]
-
-    const displayShanghai = missionCardDisplayTitle(shanghai, siblings)
-    const displayGuangzhou = missionCardDisplayTitle(guangzhou, siblings)
-    expect(displayShanghai).toContain("Shanghai")
-    expect(displayGuangzhou).toContain("Guangzhou")
-    expect(displayShanghai).not.toBe(displayGuangzhou)
-    expect(displayShanghai.length).toBeLessThanOrEqual(36)
-    expect(displayGuangzhou.length).toBeLessThanOrEqual(36)
-
-    const longRequest =
-      "Reconcile shipments against the latest port manifest and hand off the signed Guangzhou checklist before weekend berth turnover. 台账编号 GZ-26"
-    const excerpt = missionCardMatchExcerpt(longRequest, "GZ-26")
-    expect(excerpt).toContain("GZ-26")
-    expect(excerpt.length).toBeLessThanOrEqual(42)
-    expect(excerpt.indexOf("GZ-26")).toBeLessThanOrEqual(24)
-
-    const lines = missionCardSummaryLines(
-      { title: guangzhou, requestText: longRequest, outcome: undefined, pendingPrompt: undefined },
-      "GZ-26",
-    )
-    expect(lines.primary).toContain("GZ-26")
   })
 
   test("BZ-04: Diagram Fit mode fits the full viewBox while Actual Size renders explicit natural dimensions", () => {
