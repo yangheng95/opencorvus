@@ -259,12 +259,13 @@ export function ChatViewTitle(props: {
     const epoch = boardStore.selectEpoch
     const controller = new AbortController()
     let request: ChatExportState = { kind: "confirming", controller }
-    const ownsExport = () => {
+    const ownsSource = () => {
       const current = props.item()
-      return !disposed && exportState() === request && !controller.signal.aborted && isApiAuthorityCurrent(authority) &&
+      return !disposed && !controller.signal.aborted && isApiAuthorityCurrent(authority) &&
         boardStore.selectEpoch === epoch && current?.kind === "chat" &&
         current.sessionID === row.sessionID && current.directory === row.directory
     }
+    const ownsExport = () => exportState() === request && ownsSource()
     clearExportFeedbackTimer()
     setExportState(request)
     try {
@@ -276,7 +277,8 @@ export function ChatViewTitle(props: {
         cancelLabel: t("common.cancel"),
         signal: controller.signal,
         openingGuard: ownsExport,
-        returnFocusTarget: () => (ownsExport() && searchMenuTrigger?.isConnected ? searchMenuTrigger : null),
+        // The dialog can restore focus after cancellation has retired the export request.
+        returnFocusTarget: () => (props.active && ownsSource() && searchMenuTrigger?.isConnected ? searchMenuTrigger : null),
       })
       if (!decision.confirmed || !ownsExport()) return
       request = { kind: "reading", controller }
