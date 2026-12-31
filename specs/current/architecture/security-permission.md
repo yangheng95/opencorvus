@@ -292,7 +292,10 @@ to settle. It then cancels pending questions and Permission requests for
 the owned Sessions before emitting `task.stop.settled` for that stop wave.
 `PermissionAuthority.cancelPendingForSessions` selects requests with an open
 decision slot. A winning `cancelled` decision and its `Terminated` publication
-commit together. An approval that wins the race retains execution authority.
+commit together. Before delivering that publication, the caller wakes the
+exact local request waiters and uses the returned count for orphan recovery.
+This preserves the original handoff when a subscriber also observes the
+committed cancellation. An approval that wins the race retains execution authority.
 Project recovery finds pending stop requests and resumes the same operation
 by request event identity.
 Process interruption retains undecided requests for recovery while their Message is unfinished;

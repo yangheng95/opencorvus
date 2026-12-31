@@ -3,7 +3,7 @@ import { type ProjectDeletionAdmission } from "@/project/instance"
 import { Database, and, asc, eq, inArray, sql } from "@/storage/db"
 import { PermissionLedgerTable } from "./permission.sql"
 import { SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
-import { afterSessionDeletionBatchSelectedForTest, awaitWithinSessionDeletionDeadline, permissionSessionOwner, settlePendingTermination, releaseDecisionWaiters, resumeRequest } from "./authority-execution"
+import { afterSessionDeletionBatchSelectedForTest, awaitWithinSessionDeletionDeadline, permissionSessionOwner, settlePendingTermination, resumeRequest } from "./authority-execution"
 import { requestFromRow } from "./authority-ledger"
 import { assertSessionDeletionDeadline, awaitExecutionSettlement } from "./authority-effects"
 import * as AuthorityContracts from "./authority-contracts"
@@ -143,16 +143,11 @@ export namespace PermissionAuthority {
           const request = requestFromRow(row)
           const owner = permissionSessionOwner(request)
           if (!owner) throw new Error(`Permission ${request.id} has no owning Session in Project ${request.projectID}`)
-          const { settled, won } = await settlePendingTermination(request, "cancelled", {
+          const { settled, won, waiterCount } = await settlePendingTermination(request, "cancelled", {
             decision_scope: "invocation",
             actor_id: actorID,
             reason,
-          }, owner)
-          const waiterCount = await awaitWithinSessionDeletionDeadline(
-            releaseDecisionWaiters(request, owner, options.projectDeletionAdmission),
-            options.deadline,
-            `releasing Permission waiters for ${request.id}`,
-          )
+          }, owner, options)
           if (won) {
             cancelled += 1
             if (!waiterCount && !options.projectDeletionAdmission && !options.skipOrphanSettlement) {

@@ -121,12 +121,23 @@ export async function settlePendingTermination(
   status: "cancelled" | "stale",
   extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
   owner = { projectID: Instance.project.id, directory: Instance.directory },
+  options: { deadline?: number; projectDeletionAdmission?: ProjectDeletionAdmission } = {},
 ) {
   const result = Database.immediateTransaction((db) => settlePendingTerminationInTransaction(
     db, request, status, extra, owner, "caller",
   ))
-  if (result.publication) await Bus.deliverIfActive(result.publication)
-  return result
+  // The Terminated subscriber also releases waiters. Count the local handoff
+  // before delivering that event so a live invocation is not resumed as orphaned.
+  try {
+    const waiterCount = await awaitWithinSessionDeletionDeadline(
+      releaseDecisionWaiters(request, owner, options.projectDeletionAdmission),
+      options.deadline,
+      `releasing Permission waiters for ${request.id}`,
+    )
+    return { ...result, waiterCount }
+  } finally {
+    if (result.publication) await Bus.deliverIfActive(result.publication)
+  }
 }
 
 function releaseWaiters(registry: Map<string, Set<Waiter>>, requestID: string, error?: Error): number {
@@ -161,7 +172,7 @@ export async function hasLiveWaiter(
   return present === true
 }
 
-export async function releaseDecisionWaiters(
+async function releaseDecisionWaiters(
   request: Request,
   owner = permissionSessionOwner(request),
   projectDeletionAdmission?: ProjectDeletionAdmission,

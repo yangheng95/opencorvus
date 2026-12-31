@@ -29,9 +29,9 @@ import { Request, Event, PermissionDecisionIneligibleError, type InvocationIdent
 import { decisionFor, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, settlePendingTerminationInTransaction, recordNestedOwnerInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
 import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, assertSandboxAllowsPermissionDescriptor, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution } from "./authority-effects"
-import { policyForSession, settlePendingTermination, hasLiveWaiter, permissionSessionOwner, releaseDecisionWaiters, deliverDecision, waitForDecision, checkPermissionRequest, publishAutomaticReply } from "./authority-waiters"
+import { policyForSession, settlePendingTermination, hasLiveWaiter, permissionSessionOwner, deliverDecision, waitForDecision, checkPermissionRequest, publishAutomaticReply } from "./authority-waiters"
 
-export { settlePendingTermination, permissionSessionOwner, releaseDecisionWaiters, awaitWithinSessionDeletionDeadline, reconcileInterruptedAttempts } from "./authority-waiters"
+export { settlePendingTermination, permissionSessionOwner, awaitWithinSessionDeletionDeadline, reconcileInterruptedAttempts } from "./authority-waiters"
 
 export let afterSessionDeletionBatchSelectedForTest:
   | ((input: { sessionIDs: readonly string[]; requestIDs: readonly string[] }) => void | Promise<void>)
@@ -575,8 +575,7 @@ export async function settleStale(requestIDValue: string, reason: string, actorI
     decision_scope: "invocation",
     actor_id: actorID,
     reason,
-  })
-  await releaseDecisionWaiters(request)
+  }, permissionSessionOwner(request))
   return Resolution.parse({ request, decision: result.decision, eventID: result.settled.id })
 }
 

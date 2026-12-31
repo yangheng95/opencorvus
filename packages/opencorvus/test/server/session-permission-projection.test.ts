@@ -1,5 +1,6 @@
 import type z from "zod"
-import { SessionConversationHydration, SessionStreamEvent, SessionConnectedEvent, SessionProtocolEvent } from "@/engine/model-conversation"
+import { SessionConversationHydration, SessionConnectedEvent, SessionProtocolEvent } from "@/engine/model-conversation"
+import { SessionEventFrame } from "@/server/routes/session/events"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -54,7 +55,7 @@ function events(response: Response) {
   const reader = response.body!.getReader(),
     decoder = new TextDecoder()
   let buffer = ""
-  const queued: z.output<typeof SessionStreamEvent>[] = []
+  const queued: z.output<typeof SessionEventFrame>[] = []
   const receivedTypes: string[] = []
   async function next(type: string) {
     const until = Date.now() + 5000
@@ -68,7 +69,8 @@ function events(response: Response) {
           .map((line) => line.slice(5).trimStart())
           .join("\n")
         if (data) {
-          const event = SessionStreamEvent.parse(JSON.parse(data))
+          const event = SessionEventFrame.parse(JSON.parse(data))
+          if (event.type === "session.snapshot.overflow") throw Error(`Session snapshot overflow: ${event.bytes} bytes`)
           queued.push(event)
           receivedTypes.push(event.type)
         }
@@ -410,7 +412,8 @@ test("connection cutover includes an admitted new child and reconnect reads the 
             id: current!.request.id,
           }),
         })
-        expect(stream.receivedTypes.slice(0, 2)).toEqual(["session.connected", "permission.asked"])
+        expect(stream.receivedTypes[0]).toBe("session.connected")
+        expect(stream.receivedTypes.find((type) => type.startsWith("permission."))).toBe("permission.asked")
         abort.abort()
         await stream.close()
         await PermissionAuthority.reply({
