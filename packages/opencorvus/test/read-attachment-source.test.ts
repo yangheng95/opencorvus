@@ -193,6 +193,13 @@ test("stored HTML returns embedded images in requested order while retaining the
     const actual = await Promise.all(batch.attachments!.map(async ({ url }) =>
       (await AttachmentStore.readVerifiedReference({ projectID, url })).bytes))
     expect(actual).toEqual([b, a])
+    const local = "归档 #54.html"
+    await fs.writeFile(path.join(project.path, local), html)
+    const quoted = await reader.execute({ filePath: local, htmlImage: 3 }, ctx)
+    expect(quoted.metadata).toMatchObject({ source: { url: filePath, filename: local, mime: "text/html" } })
+    expect(quoted.attachments?.[0]).toMatchObject({ url: batch.attachments![0]!.url, filename: "归档 #54.image-3.webp" })
+    const mixed = await reader.execute({ files: [{ filePath: local, htmlImage: 1 }, { filePath, htmlImage: 3 }] }, ctx)
+    expect(mixed.attachments?.map(file => file.url)).toEqual([first.attachments![0]!.url, batch.attachments![0]!.url])
     await expect(reader.execute({ filePath, htmlImage: 2 }, ctx)).rejects.toThrow("HTML image 2 requires an embedded PNG")
     await expect(reader.execute({ filePath, htmlImage: 4 }, ctx)).rejects.toThrow("outside the document's 3 img elements")
     await expect(reader.execute({ filePath, htmlImage: 1, offset: 2 }, ctx)).rejects.toThrow("without other selectors")

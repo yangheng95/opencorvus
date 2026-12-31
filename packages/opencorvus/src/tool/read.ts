@@ -96,6 +96,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   )
   const raster = rasterSourceKind(mediaType)
   const isImage = raster === "image"
+  if (input.htmlImage && mediaType !== "text/html") throw new Error("htmlImage requires an HTML file or attachment")
   if (input.imageRegion && !raster) throw new Error("imageRegion requires a raster image file.")
   if (!input.imageRegion && !input.htmlImage && !office && !asAttachment && !isImage && mediaType !== "application/pdf") return
   if (input.column !== undefined) throw new Error("Column is only available for text files")
@@ -187,7 +188,7 @@ export const ReadTool = Tool.define("read", {
         }
 
         const limit = Math.min(entry.limit ?? DEFAULT_TEXT_FILE_LIMIT, DEFAULT_TEXT_FILE_LIMIT)
-        checkAttachmentSelection(entry, original)
+        checkAttachmentSelection(entry, original, stat.isFile())
         if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
@@ -419,7 +420,7 @@ export const ReadTool = Tool.define("read", {
       })
     }
 
-    checkAttachmentSelection(params, original)
+    checkAttachmentSelection(params, original, stat.isFile())
     if (params.asAttachment && !stat.isFile()) {
       throw new Error(`Attachment snapshots require a regular file: ${filepath}`)
     }
