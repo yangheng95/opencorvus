@@ -1,4 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import { activeProjectDirectory } from "../../../services/project-directory"
 import {
@@ -10,7 +11,10 @@ import { loadWorkLedger, type WorkLedgerCursor } from "../../../services/work-le
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
 import { projectDirectoryHints, projectDirectoryKey, projectLedgerDisplayName } from "../../../utils/project-directory"
 import { localeTag, t } from "../../../utils/i18n"
+import { createVisibilityInterval } from "../../../utils/visibility-interval"
 import { createSearchResultNavigation } from "../../ui/SearchField"
+
+const PROJECT_MEMORY_REFRESH_MS = 15_000
 
 export interface MemoryProjectOption {
   key: string
@@ -83,10 +87,8 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
   })
 
   // Project Session Rollout Summaries state
-  const [acceptedRollouts, setAcceptedRollouts] = createSignal<{
-    owner: ReturnType<typeof rolloutScope>
-    items: ProjectRolloutListItem[]
-  }>()
+  const [acceptedRolloutOwner, setAcceptedRolloutOwner] = createSignal<ReturnType<typeof rolloutScope>>()
+  const [rolloutRows, setRolloutRows] = createStore<ProjectRolloutListItem[]>([])
   const [rolloutSearchInput, setRolloutSearchInput] = createSignal("")
   const [submittedRolloutQuery, setSubmittedRolloutQuery] = createSignal("")
   const [loadingRollouts, setLoadingRollouts] = createSignal(false)
@@ -97,13 +99,11 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
   const [deletingRollouts, setDeletingRollouts] = createSignal<ReadonlySet<string>>(new Set())
 
   const rolloutOwner = createMemo(() => rolloutScope(captureApiAuthority(), selectedDirectory(), submittedRolloutQuery()))
-  const rollouts = createMemo(() => {
-    const accepted = acceptedRollouts()
-    return accepted?.owner === rolloutOwner() ? accepted.items : []
-  })
+  const rollouts = () => acceptedRolloutOwner() === rolloutOwner() ? rolloutRows : []
   createEffect(() => {
     rolloutOwner()
-    setAcceptedRollouts(undefined)
+    setAcceptedRolloutOwner(undefined)
+    setRolloutRows([])
     setDeletingRollouts(new Set<string>())
   })
 
@@ -226,10 +226,13 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
 
   // The app-wide cache only orders reads for the active project. The picker
   // can display another project, so every panel read shares this same owner.
-  function acceptDocument(value: ProjectMemoryDocument) {
+  function acceptDocument(value: ProjectMemoryDocument, refreshSummaries = false) {
     const accepted = documentValue()
     if (accepted && value.revision < accepted.revision) return
     setDocumentState({ status: "ready", value })
+    if (refreshSummaries || (accepted && (accepted.revision !== value.revision || accepted.rolloutCount !== value.rolloutCount))) {
+      setRolloutRefreshToken((v) => v + 1)
+    }
   }
 
   async function readDocument(retry?: { trigger: HTMLButtonElement; cause: unknown }) {
@@ -264,14 +267,19 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       const state = documentState()
       if (state?.status === "error") void readDocument({ trigger, cause: state.cause })
     }
-    const syncOnFocus = () => {
-      if (documentValue()) void readDocument()
+    // Silent consolidations can replace a document without changing either
+    // the notice or the number of session summaries.
+    const syncDocument = () => {
+      if (!documentRead && documentValue()) void readDocument()
     }
-    window.addEventListener("focus", syncOnFocus)
+    const refresh = createVisibilityInterval(syncDocument, PROJECT_MEMORY_REFRESH_MS, { onVisible: syncDocument })
+    refresh.start()
+    window.addEventListener("focus", syncDocument)
     onCleanup(() => {
+      refresh.dispose()
       retireDocumentRead()
       retryDocument = undefined
-      window.removeEventListener("focus", syncOnFocus)
+      window.removeEventListener("focus", syncDocument)
     })
     void untrack(readDocument)
   })
@@ -307,7 +315,6 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
 
     if (!directory) {
       batch(() => {
-        setAcceptedRollouts(undefined)
         setLoadingRollouts(false)
         setRolloutListError(undefined)
       })
@@ -315,7 +322,8 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
     }
 
     const rolloutLimit = 100
-    setLoadingRollouts(true)
+    // Revalidating the same results must leave the search field editable.
+    setLoadingRollouts(untrack(acceptedRolloutOwner) !== owner || !!untrack(rolloutListError))
     setRolloutListError(undefined)
     void (async () => {
       try {
@@ -326,7 +334,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
           limit: rolloutLimit,
         })
         if (!ownsLoad()) return
-        setAcceptedRollouts({ owner, items: response.items })
+        acceptRollouts(owner, response.items)
         if (pendingDeleteFocus && pendingDeleteFocus.owner === owner) {
           const targetSessionID = pendingDeleteFocus.targetSessionID
           pendingDeleteFocus = undefined
@@ -356,8 +364,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
       const updated = await organizeProjectMemory({ ...owner, ownsResponse: owns })
       if (!owns()) return
       batch(() => {
-        acceptDocument(updated)
-        setRolloutRefreshToken((v) => v + 1)
+        acceptDocument(updated, true)
         props.refreshGlobal()
       })
     } catch (cause) {
@@ -397,11 +404,27 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
   }
   createEffect(() => {
     rolloutOwner()
-    rolloutRefreshToken()
     setExpandedRolloutID(null)
     setRolloutDetails({})
     onCleanup(() => retireDetail())
   })
+
+  function acceptRollouts(owner: ReturnType<typeof rolloutScope>, items: ProjectRolloutListItem[]) {
+    const previous = new Map(rollouts().map(item => [item.sessionID, item]))
+    const unchanged = new Set(items.filter(item => {
+      const prior = previous.get(item.sessionID)
+      return prior && prior.timeUpdated === item.timeUpdated && prior.sourceUpdatedAt === item.sourceUpdatedAt
+    }).map(item => item.sessionID))
+    const expanded = expandedRolloutID()
+    batch(() => {
+      if (detailRead && !unchanged.has(detailRead.sessionID)) retireDetail()
+      setRolloutDetails(current => Object.fromEntries(Object.entries(current).filter(([id]) => unchanged.has(id))))
+      setRolloutRows(reconcile(items, { key: "sessionID" }))
+      setAcceptedRolloutOwner(owner)
+      if (expanded && !items.some(item => item.sessionID === expanded)) setExpandedRolloutID(null)
+    })
+    if (expanded && expandedRolloutID() === expanded && !unchanged.has(expanded)) void loadRolloutDetail(expanded)
+  }
 
   async function loadRolloutDetail(
     sessionID: string,
@@ -508,7 +531,7 @@ export function createProjectMemorySection(props: ProjectMemorySectionProps) {
         pendingDeleteFocus = { owner, targetSessionID: adjacentSessionID }
       }
       batch(() => {
-        setAcceptedRollouts({ owner, items: rollouts().filter(item => item.sessionID !== sessionID) })
+        setRolloutRows(reconcile(rollouts().filter(item => item.sessionID !== sessionID), { key: "sessionID" }))
         if (expandedRolloutID() === sessionID) setExpandedRolloutID(null)
         setRolloutRefreshToken(v => v + 1)
         void readDocument()
