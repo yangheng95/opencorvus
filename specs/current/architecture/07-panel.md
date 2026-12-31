@@ -7591,6 +7591,12 @@ connected-provider catalog and renders each model's canonical label once on
 one line. Its fully-qualified `<provider>/<model>` ID remains the selection
 value and tooltip; the visible label also supplies keyboard prefix navigation.
 
+Right Dock layout storage is shared by pages on the same server and project.
+Each page observes its own restorable layout, including passive restoration.
+A fresh timestamp or a reconnect with unchanged layout under the same authority
+does not represent a layout edit. A later local layout change still updates the
+shared record through the existing debounced save.
+
 The Right Dock split ratio records the user's last divider adjustment.
 Dragging, keyboard adjustments and explicit resets use the current physical
 bounds. The grid and separator accessibility values use the same bounds for

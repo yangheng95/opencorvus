@@ -133,7 +133,7 @@ test("switching flushes the scheduled project snapshot before the next read, ret
     return dir === "B" ? saved : null
   }, async (_, dir, state) => { log.push([dir, state.updatedAt]) })
   await dock.select(project("A"))
-  dock.schedule(project("A"), { ...saved, updatedAt: 1 })
+  dock.schedule(project("A"), { ...saved, expanded: false, updatedAt: 1 })
   dock.schedule(project("A"), { ...saved, updatedAt: 2 })
   const b = dock.select(project("B"))
   await started.promise
@@ -147,6 +147,70 @@ test("switching flushes the scheduled project snapshot before the next read, ret
   dock.schedule(project("C"), { ...saved, updatedAt: 3 })
   dock.dispose()
   expect(log).toEqual(["read A", ["A", 2], "read B", "read C", "read C", ["C", 3]])
+})
+
+test("reconnecting an unchanged page preserves the other page's layout until a local layout edit", async () => {
+  const records = new Map<string, PersistedRightDockProjectState>()
+  const createPage = () => createRightDockController({
+    canRestore: () => false,
+    openTab: item => item.kind,
+    openFile: async () => true,
+    registerFile: item => item.path,
+    restoreLayout() {},
+  }, async (_, dir) => records.get(dir) ?? null, async (_, dir, state) => { records.set(dir, state) })
+  const earlier = createPage()
+  const later = createPage()
+  const north = project("north")
+  const south = project("south")
+  const narrow = { ...saved, expanded: false, updatedAt: 1 }
+  const wide = { ...saved, updatedAt: 2 }
+  await earlier.select(north)
+  earlier.schedule(north, narrow)
+  await earlier.select()
+  await later.select(north)
+  later.schedule(north, wide)
+  await later.select(south)
+  later.schedule(south, narrow)
+  await later.select()
+
+  const reconnect = earlier.select(north)
+  earlier.schedule(north, { ...narrow, updatedAt: 3 })
+  await reconnect
+  await earlier.select()
+  expect(records.get("north")).toEqual(wide)
+  expect(records.get("south")).toEqual(narrow)
+
+  await earlier.select(north)
+  const edited = { ...narrow, splitRatio: 0.62, updatedAt: 4 }
+  earlier.schedule(north, edited)
+  await earlier.select()
+  expect(records.get("north")).toEqual(edited)
+})
+
+test("a passively restored layout also keeps the latest shared record on reconnect", async () => {
+  const scope = project("restored")
+  let record = saved
+  let restored: PersistedRightDockProjectState | undefined
+  const dock = createRightDockController({
+    canRestore: () => !restored,
+    openTab: item => item.kind,
+    openFile: async () => true,
+    registerFile: item => item.path,
+    restoreLayout(state) {
+      restored = state
+      dock.schedule(scope, state)
+    },
+  }, async () => record, async (_, _dir, state) => { record = state })
+  await dock.select(scope)
+  expect(restored).toEqual(saved)
+  await dock.select()
+  const otherEdit = { ...saved, activeTabIndex: 0, updatedAt: 200 }
+  record = otherEdit
+  const reconnect = dock.select(scope)
+  dock.schedule(scope, { ...saved, updatedAt: 300 })
+  await reconnect
+  await dock.select()
+  expect(record).toEqual(otherEdit)
 })
 
 test("failed IndexedDB open is retried by the next project read", async () => {

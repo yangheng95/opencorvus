@@ -36,6 +36,7 @@ export function createRightDockController(
   save = savePersistedRightDockProjectState,
 ) {
   let owner: (Project & { key: string; ready: boolean; restoring: boolean }) | undefined
+  let observedLayout: string | undefined
   let pending: { timer: ReturnType<typeof setTimeout>; write: () => Promise<void> } | undefined
   let inFlightSave: Promise<void> = Promise.resolve()
 
@@ -53,6 +54,7 @@ export function createRightDockController(
   function dispose() {
     void flush()
     owner = undefined
+    observedLayout = undefined
   }
 
   async function select(project?: Project) {
@@ -104,9 +106,15 @@ export function createRightDockController(
 
   function schedule(project: Project | undefined, snapshot: PersistedRightDockProjectState) {
     const scope = owner
-    if (!scope || scope.restoring || !project || scope.authority.revision !== project.authority.revision ||
+    if (!scope || !project || scope.authority.revision !== project.authority.revision ||
       scope.key !== rightDockPersistenceProjectKey(project.serverUrl, project.directory)) return
     if (isRightDockPersistenceSuspendedFor(project.directory, project.authority.revision)) return
+    // A connection change replays the current page's layout with a fresh timestamp.
+    // Track passive restoration too, so a reconnect cannot overwrite another page's edit.
+    const layout = JSON.stringify([scope.key, scope.authority.revision, { ...snapshot, updatedAt: 0 }])
+    if (layout === observedLayout) return
+    observedLayout = layout
+    if (scope.restoring) return
     // A user-opened tab can claim the dock while the saved layout is loading.
     // In that case select skips restoration and no later layout event is guaranteed.
     if (!scope.ready) {
