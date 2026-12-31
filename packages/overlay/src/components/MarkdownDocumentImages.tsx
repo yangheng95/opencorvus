@@ -189,6 +189,7 @@ export function MarkdownBlock(props: {
   const filename = useContext(MarkdownAttachmentFilename)
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
   const [checkboxes, setCheckboxes] = createSignal<HTMLInputElement[]>([])
+  let focusedTask: TaskMarker | undefined
   createEffect(() => {
     const boxes = checkboxes()
     if (!boxes.length) return
@@ -203,8 +204,24 @@ export function MarkdownBlock(props: {
       box.setAttribute("aria-label", box.closest("li")?.textContent?.trim() || t("markdown.task"))
       box.onchange = () => {
         box.checked = box.defaultChecked
-        if (apply && aligned && source) apply(tasks![i], source)
+        if (!apply || !aligned || !source) return
+        const task = tasks[i]!
+        // Rendering can disable the old checkbox before replacing it. Keep
+        // keyboard shortcuts inside this file while the worker catches up.
+        if (document.activeElement === box) {
+          focusedTask = task
+          host.tabIndex = -1
+          host.addEventListener("blur", () => {
+            focusedTask = undefined
+            host.removeAttribute("tabindex")
+          }, { once: true })
+          host.focus({ preventScroll: true })
+        }
+        if (!apply(task, source) && document.activeElement === host) box.focus({ preventScroll: true })
       }
+      if (focusedTask && document.activeElement === host && !box.disabled &&
+        tasks?.[i]?.offset === focusedTask.offset && tasks[i]!.mark !== focusedTask.mark)
+        box.focus({ preventScroll: true })
     })
   })
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
