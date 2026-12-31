@@ -52,17 +52,24 @@ export function createChatComposerController(props: ChatComposerProps) {
   const permissions = useDisclosure()
   const models = useDisclosure()
   const reasoning = useDisclosure()
-  const [toolbarWidth, setToolbarWidth] = createSignal(0)
-  const [toolbarOverflowMeasured, setToolbarOverflowMeasured] = createSignal(false)
+  const [toolbarMeasurement, setToolbarMeasurement] = createSignal({ width: 0, overflow: false })
+  let foldedOrigin: string | undefined
 
   const measureToolbar = () => {
-    if (!toolbarRef) return
+    if (!toolbarRef?.clientWidth) return
     const width = toolbarRef.getBoundingClientRect().width / currentUIScale()
-    if (width > 0) setToolbarWidth(width)
-    setToolbarOverflowMeasured(toolbarRef.scrollWidth > toolbarRef.clientWidth + 1)
+    if (!(width > 0)) return
+    const overflow = toolbarRef.scrollWidth > toolbarRef.clientWidth + 1
+    setToolbarMeasurement((previous) => {
+      // A folded trigger fitting at the same width says nothing about the inline controls.
+      if (previous.width === width && (toolbarRef.dataset.layout === "overflow" || previous.overflow === overflow)) {
+        return previous
+      }
+      return { width, overflow }
+    })
   }
   createEffect(() => {
-    const width = toolbarWidth()
+    const { width, overflow } = toolbarMeasurement()
     if (!width || overflowOpen()) return
     // Moving the controls into the overflow panel destroys their popovers.
     // Keep the current anchor until dismissal, even during a transient resize.
@@ -72,22 +79,32 @@ export function createChatComposerController(props: ChatComposerProps) {
       conversationActive: Boolean(props.conversationActive),
       keepInline,
     })
-    const next: ComposerToolbarLayout =
-      !keepInline && toolbarOverflowMeasured() && (baseNext === "full" || baseNext === "icons")
-        ? "overflow"
-        : baseNext
-    const relocated = (next === "overflow") !== folded
-    const restoreFocus =
-      relocated && (toolbarRef.contains(document.activeElement) || overflowContent?.contains(document.activeElement))
+    const next = !keepInline && overflow ? "overflow" : baseNext
+    if ((next === "overflow") === folded) {
+      setToolbarLayout(next)
+      return
+    }
+    const focused = document.activeElement
+    const movingOption = focused instanceof HTMLButtonElement &&
+      (toolbarRef.contains(focused) || overflowContent?.contains(focused)) &&
+      focused.closest(".composer-toolbar-options") ? focused : undefined
+    const origin = movingOption ? movingOption.dataset.ui : foldedOrigin
+    const transfer = !!movingOption || focused === overflowTrigger
     setToolbarLayout(next)
-    if (restoreFocus)
-      queueMicrotask(() => {
-        const target =
-          next === "overflow"
-            ? overflowTrigger
-            : toolbarRef.querySelector<HTMLButtonElement>(".composer-toolbar-options button")
-        if (target?.isConnected) target.focus()
-      })
+    if (!transfer) return
+    queueMicrotask(() => {
+      if (!toolbarRef.isConnected || (toolbarLayout() === "overflow") !== (next === "overflow")) return
+      if (document.activeElement !== document.body && document.activeElement !== focused) return
+      if (next === "overflow") {
+        if (!overflowTrigger?.isConnected) return
+        foldedOrigin = origin
+        overflowTrigger.addEventListener("blur", () => { foldedOrigin = undefined }, { once: true })
+        overflowTrigger.focus({ preventScroll: true })
+        return
+      }
+      const selector = origin ? `button[data-ui="${CSS.escape(origin)}"]` : "button:not(:disabled)"
+      toolbarRef.querySelector<HTMLButtonElement>(`.composer-toolbar-options ${selector}`)?.focus({ preventScroll: true })
+    })
   })
   onMount(() => {
     const observer = new ResizeObserver(measureToolbar)

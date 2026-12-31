@@ -6765,6 +6765,9 @@ controls. Hidden or zero-width measurements do not change placement. While an
 inline selector is open, its controls may shrink to icons but stay mounted
 until dismissal. The overflow popover likewise keeps its anchor while open.
 On dismissal, placement follows the latest positive width at the current scale.
+When a focused option folds into the settings trigger, restoring the inline
+layout returns focus to that same option if the trigger still owns focus.
+Changing placement preserves focus on controls that stay mounted.
 Attachments and send/stop stay directly accessible. Model and
 launch-reference controls retain the toolbar's available space: the single
 attachment count/indexing status lives beside the attachment area above the
