@@ -287,10 +287,7 @@ export function SessionForkLineagePill(props: {
                     }
                   >
                     {(child) => {
-                      const childTitle = () =>
-                        child.title
-                          ? formatLocalizedSessionTitleParts(child.title)
-                          : { base: child.id, full: child.id }
+                      const childTitle = createMemo(() => formatLocalizedSessionTitleParts(child.title || child.id))
                       return (
                         <DropdownMenu.Item
                           as="button"

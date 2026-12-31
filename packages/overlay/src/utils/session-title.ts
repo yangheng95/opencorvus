@@ -36,7 +36,7 @@ export function isPendingDefaultConversationTitle(row: {
 export function formatLocalizedSessionTitleParts(
   title: string,
   context?: SessionTitleLocalizationContext,
-): DisambiguatedTitleParts | undefined {
+): DisambiguatedTitleParts {
   if (context?.pendingDefaultTitle) {
     if (context.experience === "work" && title === "Work") {
       const localized = t("chat.composer_mode_work")
@@ -62,11 +62,11 @@ export function formatLocalizedSessionTitleParts(
     const full = workingTitle ? `${localizedPrefix}${workingTitle}` : t("side_chat.title")
     return { base: full, full }
   }
-  return undefined
+  return { base: title, full: title }
 }
 
 export function formatLocalizedSessionTitle(title: string, context?: SessionTitleLocalizationContext): string {
-  return formatLocalizedSessionTitleParts(title, context)?.full ?? title
+  return formatLocalizedSessionTitleParts(title, context).full
 }
 
 export function archiveFallbackForkSearchQuery(rawQuery: string): string | undefined {

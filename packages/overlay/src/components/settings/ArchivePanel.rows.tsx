@@ -83,16 +83,12 @@ export function archiveProjectContext(row: WorkLedgerItemRow): string {
 }
 
 export function archiveBaseDisplayTitleParts(row: WorkLedgerItemRow): DisambiguatedTitleParts {
-  const raw = row.title || row.id
-  if (row.kind === "chat") {
-    return (
-      formatLocalizedSessionTitleParts(raw, {
-        experience: row.experience,
-        pendingDefaultTitle: isPendingDefaultConversationTitle(row),
-      }) ?? { base: raw, full: raw }
-    )
-  }
-  return formatLocalizedSessionTitleParts(raw) ?? { base: raw, full: raw }
+  return formatLocalizedSessionTitleParts(
+    row.title || row.id,
+    row.kind === "chat"
+      ? { experience: row.experience, pendingDefaultTitle: isPendingDefaultConversationTitle(row) }
+      : undefined,
+  )
 }
 
 export function archiveBaseDisplayTitle(row: WorkLedgerItemRow): string {
