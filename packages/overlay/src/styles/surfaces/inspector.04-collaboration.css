@@ -53,6 +53,20 @@
   flex-direction: column;
 }
 
+.subagent-conversation-panel__selected-agent > .card__agent-reply-shell {
+  flex: 0 0 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  margin: 0;
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.subagent-conversation-panel__selected-agent [data-ui="agent-reply-disclosure"] {
+  justify-self: start;
+}
+
 .subagent-conversation-panel__feedback {
   flex: 0 0 auto;
 }

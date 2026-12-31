@@ -2,7 +2,7 @@ import { ConversationPages } from "./ConversationPages"
 import { SubagentConversationList } from "./SubagentConversationPanel.list"
 import type { ConversationCursor } from "../services/conversation-history-path"
 import { Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js"
-import { boardStore } from "../store/board"
+import { boardStore, rootTaskSessionID } from "../store/board"
 import { useNowTick } from "../services/clock"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import {
@@ -26,6 +26,8 @@ import {
   subagentElapsedDurationMs, subagentSessionRows, subagentTaskHeadline, subagentTaskObjective, type SubagentSessionRow,
 } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
+import { workerSteerTargetSessionID } from "../utils/message"
+import { OperatorSteerBox } from "./OperatorSteerBox"
 import { TodoProgress } from "./TodoProgress"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -129,6 +131,15 @@ export function SubagentConversationPanel(props: {
       sessionID,
       directory,
     })
+  })
+  // Guidance targets the selected worker, independently of transcript pages and turn status.
+  const steerTargetSessionID = createMemo(() => {
+    const record = selectedRecord()
+    if (!memberKey() || boardStore.selectedSource?.kind !== "task" || !record) return undefined
+    return workerSteerTargetSessionID(
+      { kind: "agent", sessionID: record.sessionID, stage: record.stage },
+      rootTaskSessionID(),
+    )
   })
   const [pageState, setPageState] = createSignal<{ owner: string | null; path: ConversationCursor[] }>()
   const pages = () => {
@@ -570,6 +581,9 @@ export function SubagentConversationPanel(props: {
                 registerNavigation={(navigate) => { navigateMessage = navigate }}
               />
             )}
+          </Show>
+          <Show when={steerTargetSessionID()} keyed>
+            {(sessionID) => <OperatorSteerBox sessionID={sessionID} showLabel />}
           </Show>
         </Show>
       </div>

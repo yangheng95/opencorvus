@@ -18,7 +18,6 @@ import { resolveTurnProcessFold } from "../utils/turn-process-fold"
 import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
-import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { localeTag, t } from "../utils/i18n"
 import { OperatorSteerBox, OperatorSteerForm, createOperatorSteerController } from "./OperatorSteerBox"
@@ -119,7 +118,6 @@ function ChatBubbleAgentChildBody(props: {
   child: CardNode
   depth: number
   rootTaskSessionID?: string
-  onOperatorSteer: (sessionID: string, requestID: string, message: string) => Promise<OperatorSteerResult>
 }) {
   const visibleChildIDs = createMemo(() => visibleChildIDsForCard(props.child))
   const steerTargetSessionID = createMemo(() => workerSteerTargetSessionID(props.child, props.rootTaskSessionID))
@@ -154,7 +152,6 @@ function ChatBubbleAgentChildBody(props: {
                 depth={props.depth + 1}
                 parentID={props.child.id}
                 rootTaskSessionID={props.rootTaskSessionID}
-                onOperatorSteer={props.onOperatorSteer}
               />
             )}
           </For>
@@ -165,10 +162,7 @@ function ChatBubbleAgentChildBody(props: {
       </For>
       <ChatBubbleFailureState node={props.child} />
       <Show when={steerTargetSessionID()}>
-        <OperatorSteerBox
-          stateKey={steerTargetSessionID()!}
-          onSend={(requestID, message) => props.onOperatorSteer(steerTargetSessionID()!, requestID, message)}
-        />
+        <OperatorSteerBox sessionID={steerTargetSessionID()!} />
       </Show>
     </>
   )
@@ -179,7 +173,6 @@ function ChatBubbleChild(props: {
   depth: number
   parentID: string
   rootTaskSessionID?: string
-  onOperatorSteer: (sessionID: string, requestID: string, message: string) => Promise<OperatorSteerResult>
 }) {
   const child = () => storeCardNode(props.childID, props.parentID)
 
@@ -228,7 +221,6 @@ function ChatBubbleChild(props: {
             child={child()}
             depth={props.depth}
             rootTaskSessionID={props.rootTaskSessionID}
-            onOperatorSteer={props.onOperatorSteer}
           />
         </Match>
       </Switch>
@@ -242,6 +234,7 @@ export function ChatBubble(props: {
   collapsible?: boolean
   showTurnControl?: boolean
   showTurnActions?: boolean
+  steerInPanel?: boolean
 }) {
   const align = () => bubbleAlign(props.node)
   const normalizedRole = () => normalizeAgentRole(props.node.role || props.node.stage || "")
@@ -350,19 +343,10 @@ export function ChatBubble(props: {
     setTraceOpen(open => !open)
   }
 
-  const steerTargetSessionID = createMemo(() => workerSteerTargetSessionID(props.node, rootTaskSessionID()))
-
-  const onOperatorSteer = async (sessionID: string, requestID: string, message: string) => {
-    const taskID = activeTaskID()
-    if (!taskID) throw new Error(t("card.agent_reply_missing_task"))
-    return await sendOperatorSteer(taskID, sessionID, requestID, message)
-  }
-
-  const steerController = createOperatorSteerController(async (requestID, message) => {
-    const sessionID = steerTargetSessionID()
-    if (!sessionID) throw new Error(t("card.agent_reply_missing_task"))
-    return await onOperatorSteer(sessionID, requestID, message)
-  }, steerTargetSessionID)
+  const steerTargetSessionID = createMemo(() =>
+    props.steerInPanel ? undefined : workerSteerTargetSessionID(props.node, rootTaskSessionID()),
+  )
+  const steerController = createOperatorSteerController(steerTargetSessionID)
   const onAgentSteerToggle = () => {
     const nextOpen = !steerController.open()
     setExpanded(true)
@@ -538,7 +522,6 @@ export function ChatBubble(props: {
                           depth={props.depth}
                           parentID={props.node.id}
                           rootTaskSessionID={rootTaskSessionID()}
-                          onOperatorSteer={onOperatorSteer}
                         />
                       )}
                     </For>

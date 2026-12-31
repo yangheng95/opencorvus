@@ -3,7 +3,7 @@ import type { CardNode } from "../store/card-tree"
 import { collectActivityCounts, defaultExpandedForNode, visibleChildIDsForCard } from "../utils/card-tree"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import { rootTaskSessionID, activeTaskID, selectedTaskDirectory } from "../store/board"
-import { cancelAgentSession, sendOperatorSteer } from "../services/task"
+import { cancelAgentSession } from "../services/task"
 import { submitTaskRewind } from "../services/rewind"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { OperatorSteerBox } from "./OperatorSteerBox"
@@ -113,12 +113,6 @@ export function Card(props: { node: CardNode; depth: number }) {
     const directory = selectedTaskDirectory().trim()
     if (!taskID || !directory) return
     await submitTaskRewind({ taskID, directory, cursorTime, anchorID })
-  }
-
-  const onOperatorSteer = async (sessionID: string, requestID: string, message: string) => {
-    const taskID = activeTaskID()
-    if (!taskID) throw new Error(t("card.agent_reply_missing_task"))
-    return await sendOperatorSteer(taskID, sessionID, requestID, message)
   }
 
   const onAgentCancel = async (sessionID: string) => {
@@ -258,10 +252,7 @@ export function Card(props: { node: CardNode; depth: number }) {
               card. All sessions use the operator-steer route so guidance is
               recorded as a coordination request for the orchestrator. */}
           <Show when={steerTargetSessionID()}>
-            <OperatorSteerBox
-              stateKey={steerTargetSessionID()!}
-              onSend={(requestID, message) => onOperatorSteer(steerTargetSessionID()!, requestID, message)}
-            />
+            <OperatorSteerBox sessionID={steerTargetSessionID()!} />
           </Show>
         </div>
       </Show>

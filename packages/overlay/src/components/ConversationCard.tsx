@@ -13,6 +13,7 @@ export function ConversationCard(props: {
   collapsible?: boolean
   showTurnControl?: boolean
   showTurnActions?: boolean
+  steerInPanel?: boolean
 }) {
   const retry = () => props.node.retry
   const retrySummary = () => {
@@ -33,6 +34,7 @@ export function ConversationCard(props: {
             collapsible={props.collapsible}
             showTurnControl={props.showTurnControl}
             showTurnActions={props.showTurnActions}
+            steerInPanel={props.steerInPanel}
           />
         </Show>
       }

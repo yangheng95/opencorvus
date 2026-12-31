@@ -6554,6 +6554,14 @@ row selects an exact real child `sessionID` before opening the existing Dock;
 the Environment surface never creates a generic unselected Subagent panel, a
 second session list, or another transcript source.
 
+The selected Task worker owns one guidance control in the Dock, outside the
+paged transcript. It remains available during execution, including before the
+first message, and after settlement. Root Sessions and the orchestrator are
+excluded by the same target resolver as inline cards. The form shares the
+connection, project, Task and worker scoped draft and receipt with those cards.
+Acceptance records a coordination request. The orchestrator determines its
+outcome. Only the main composer can request continuation of a finished Task.
+
 The Overlay radius scale remains owned only by
 `styles/tokens/design-language.css`. At scale one, soft containers use eight
 pixels for fields, Buttons, navigation and tabs; the Composer shell and reusable

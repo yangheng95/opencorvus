@@ -174,6 +174,7 @@ export function SubagentConversationScroll(props: {
             node={node()}
             depth={0}
             collapsible={false}
+            steerInPanel
             showTurnControl={isAgentActivityTerminalStatus(props.activity()?.status)}
           />
         )}

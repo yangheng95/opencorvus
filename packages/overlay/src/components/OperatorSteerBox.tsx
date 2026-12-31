@@ -1,6 +1,6 @@
 // ── OperatorSteerBox ──
-// Inline textarea + steer button rendered at the END of an agent/session
-// card. All callers route through one target-scoped operator steer API that
+// Shared by agent cards and the selected member's conversation panel.
+// All callers route through one target-scoped operator steer API that
 // persists a visible coordination request for the orchestrator to answer.
 //
 // Trigger and form share one controller so message surfaces can place the
@@ -11,6 +11,8 @@
 // direct child-session reply.
 
 import { acquireOperatorSteer } from "../store/operator-steer"
+import { activeTaskID } from "../store/board"
+import { sendOperatorSteer } from "../services/task"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { createEffect, createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
@@ -62,16 +64,6 @@ function messageForError(info: OperatorSteerErrorInfo, defaultMessage: string): 
   }
 }
 
-export interface OperatorSteerBoxProps {
-  /** Persist operator guidance for the target Session's Orchestrator.
-   * Resolves when the durable coordination request is accepted. */
-  onSend: (requestID: string, message: string) => Promise<{ request_id: string }>
-  /** Stable target identity. The same worker can be projected in the main
-   * conversation and the right dock, and either surface may remount when the
-   * accepted coordination request refreshes durable task facts. */
-  stateKey?: string
-}
-
 export interface OperatorSteerController {
   open: Accessor<boolean>
   setOpen: (value: boolean | ((current: boolean) => boolean)) => void
@@ -87,15 +79,11 @@ export interface OperatorSteerController {
   submit: (event: SubmitEvent | KeyboardEvent) => Promise<void>
 }
 
-export function createOperatorSteerController(
-  onSend: (requestID: string, message: string) => Promise<{ request_id: string }>,
-  stateKey?: string | Accessor<string | undefined>,
-): OperatorSteerController {
+export function createOperatorSteerController(target: Accessor<string | undefined>): OperatorSteerController {
   let pendingOpenFocus = false
   let openerElement: HTMLElement | undefined
   const stateForTarget = createMemo(() => {
-    const sessionID = (typeof stateKey === "function" ? stateKey() : stateKey)?.trim()
-    const state = acquireOperatorSteer(sessionID ?? "")
+    const state = acquireOperatorSteer(target() ?? "")
     onCleanup(state.release)
     return state
   })
@@ -128,6 +116,8 @@ export function createOperatorSteerController(
     event.preventDefault()
     if (!canSend()) return
     const authority = captureApiAuthority()
+    const taskID = activeTaskID()
+    const sessionID = target()
     const state = stateForTarget()
     const retry = state.request()
     const message = state.text().trim()
@@ -140,7 +130,8 @@ export function createOperatorSteerController(
           }
     state.begin(request)
     try {
-      const receipt = await onSend(request.requestID, message)
+      if (!taskID || !sessionID) throw new Error(t("card.agent_reply_missing_task"))
+      const receipt = await sendOperatorSteer(taskID, sessionID, request.requestID, message)
       if (!isApiAuthorityCurrent(authority)) return
       // Only clear the textarea on success — failed sends should keep
       // the operator's text so they don't have to retype after a retry.
@@ -171,14 +162,14 @@ export function createOperatorSteerController(
   }
 }
 
-function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
+function OperatorSteerTrigger(props: { controller: OperatorSteerController; showLabel?: boolean }) {
   return (
     <Button
       type="button"
       variant="ghost"
       size="sm"
       tone="neutral"
-      class="card__agent-reply-disclosure"
+      class={props.showLabel ? undefined : "card__agent-reply-disclosure"}
       data-ui="agent-reply-disclosure"
       aria-expanded={props.controller.open()}
       aria-label={t("card.agent_reply_toggle")}
@@ -188,7 +179,7 @@ function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
       }}
     >
       <Icon name={props.controller.open() ? "chevron-down" : "message"} />
-      <span class="card__agent-reply-disclosure-label">{t("card.agent_reply_toggle")}</span>
+      <Show when={props.showLabel}>{t("card.agent_reply_toggle")}</Show>
     </Button>
   )
 }
@@ -296,11 +287,11 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
   )
 }
 
-export function OperatorSteerBox(props: OperatorSteerBoxProps) {
-  const controller = createOperatorSteerController(props.onSend, () => props.stateKey)
+export function OperatorSteerBox(props: { sessionID: string; showLabel?: boolean }) {
+  const controller = createOperatorSteerController(() => props.sessionID)
   return (
     <div class="card__agent-reply-shell" data-open={controller.open() ? "true" : "false"}>
-      <OperatorSteerTrigger controller={controller} />
+      <OperatorSteerTrigger controller={controller} showLabel={props.showLabel} />
       <OperatorSteerForm controller={controller} />
     </div>
   )
