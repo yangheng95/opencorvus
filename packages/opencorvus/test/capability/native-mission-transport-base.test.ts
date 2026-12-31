@@ -513,24 +513,22 @@ describe("native Mission transport base", () => {
       directory: project.path,
       fn: async () => {
         const occurrence = await createMissionOccurrence(project.path, "mission-state-bounded-revision")
-        const initial = JSON.parse(
-          (await executeMissionState(occurrence.mission.id, { action: "snapshot" })).output,
-        ) as {
-          revision: string
-        }
+        const directory = ProjectRuntimePaths.missionRoot(project.path, occurrence.mission.missionID)
+        const writtenStateDocument = path.relative(project.path, path.join(directory, "state.json")).replaceAll("\\", "/")
+        const snapshot = await executeMissionState(occurrence.mission.id, { action: "snapshot" })
+        expect(snapshot.metadata).toMatchObject({ writtenStateDocument, count: 0 })
+        const initial = JSON.parse(snapshot.output) as { revision: string }
         const content = `near-boundary:${'"\\\n'.repeat(8_000)}`
-        const committed = JSON.parse(
-          (
-            await executeMissionState(occurrence.mission.id, {
-              action: "commit",
-              base_revision: initial.revision,
-              updates: [
-                { file: "tasks.md", content: "" },
-                { file: "notes.md", content },
-              ],
-            })
-          ).output,
-        ) as { revision: string }
+        const result = await executeMissionState(occurrence.mission.id, {
+          action: "commit",
+          base_revision: initial.revision,
+          updates: [
+            { file: "tasks.md", content: "" },
+            { file: "notes.md", content },
+          ],
+        })
+        expect(result.metadata).toMatchObject({ writtenStateDocument, count: 2 })
+        const committed = JSON.parse(result.output) as { revision: string }
         const accepted = JSON.parse(
           (await executeMissionState(occurrence.mission.id, { action: "snapshot" })).output,
         ) as {
@@ -565,7 +563,6 @@ describe("native Mission transport base", () => {
         ) as { revision: string }
         expect(afterRejected.revision).toBe(accepted.revision)
 
-        const directory = ProjectRuntimePaths.missionRoot(project.path, occurrence.mission.missionID)
         expect((await fs.readdir(directory)).sort()).toEqual([".state.lock", "state.json"])
         const document = JSON.parse(await fs.readFile(path.join(directory, "state.json"), "utf8")) as {
           files: Array<{ file: string; content: string }>

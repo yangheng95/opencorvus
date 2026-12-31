@@ -14,6 +14,7 @@ import {
   visibleChildIDsForCard,
 } from "../utils/card-tree"
 import { bubbleAlign, isHiddenConversationCard } from "../utils/chat-bubble"
+import { resolveTurnProcessFold } from "../utils/turn-process-fold"
 import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
@@ -256,7 +257,19 @@ export function ChatBubble(props: {
     return collapsedActivityPreviewText(text, props.node.title)
   })
   const visibleChildIDs = createMemo(() => visibleChildIDsForCard(props.node))
-  const answerText = createMemo(() => hookReview(props.node)?.summary ?? collectCardAnswerText(props.node))
+  const turnFold = createMemo(() => resolveTurnProcessFold({
+    cardID: props.node.id,
+    status: props.node.status,
+    terminalReason: props.node.terminalReason,
+    isUser: isUser(),
+    parts: props.node.parts,
+    collapsedContexts: props.node.collapsedContexts,
+    turnArtifacts: props.node.turnArtifacts,
+    messageFailures: props.node.messageFailures,
+    structuredResponses: props.node.structuredResponses,
+    collapseWorkDetails: true,
+  }))
+  const answerText = createMemo(() => hookReview(props.node)?.summary ?? collectCardAnswerText(props.node, turnFold()))
   const hasFinalTurnOutput = createMemo(() => {
     if (!answerText().trim()) return false
     if (isUser()) return true
@@ -376,10 +389,7 @@ export function ChatBubble(props: {
       messageFailures={props.node.messageFailures}
       structuredResponses={props.node.structuredResponses}
       turnProcess={{
-        cardID: props.node.id,
-        status: props.node.status,
-        terminalReason: props.node.terminalReason,
-        isUser: isUser(),
+        fold: turnFold(),
         durationText: settledTurnDurationText(),
       }}
       renderNestedCard={(node, depth) => <Card node={node} depth={depth} />}

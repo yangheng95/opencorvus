@@ -139,10 +139,9 @@ export function shouldClearComposerSubmissionErrorOnTextEdit(
   )
 }
 
-export type ComposerLaunchMode = "work" | "code" | "mission"
-
 export interface ComposerLaunchModeOption {
-  value: ComposerLaunchMode
+  intent: ComposerIntent
+  value: ProductPillar | `mission-${ProductPillar}`
   label: string
   description: string
   icon: "work" | "terminal" | "mission"

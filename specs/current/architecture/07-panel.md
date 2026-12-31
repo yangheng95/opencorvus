@@ -2268,9 +2268,11 @@ offset. Returning to the same draft and reveal restores the offset after
 rendering. A new file read or reveal uses its own destination and focus rules.
 
 Primary navigation retains visible localized captions on the existing actions.
-The Composer's mode selector exposes work type and conversation approach with
-visible descriptions; optional Skill and Expert Squad selection is disclosed
-inside the same popover. Selected references remain actual visible input text,
+The Composer's mode selector exposes Work, Code, Work Mission and Code Mission.
+Each choice supplies both the work type and conversation target directly.
+The selected Mission label identifies the same work type that filters available
+Expert Squads. Skill and Expert Squad choices are available from the reference
+picker and inline mentions. Selected references remain actual visible input text,
 and active conversations retain their read-only original assignment. The toolbar
 labels the selected work using its exact accepted or retained read. While that
 record is pending, the label uses the selected source's known kind and Chat/Work
@@ -9898,7 +9900,9 @@ Main and child transcript scrolling retain their existing mount, ownership and
 reading-position mechanisms; ordinary prose and source matches keep their own
 targets. Payload navigation requires the original payload mounted within its
 owning message card; it creates no result store, message, renderer or model call.
-Message copying includes results in original message order. Markdown downloads
+Message copying includes results in original message order. A settled turn
+uses its rendered answer groups for prose. Opening the process disclosure
+does not add progress narration to the copied reply. Markdown downloads
 include safely fenced result JSON in the readable body and still retain original
 records; JSON downloads remain the complete original snapshot.
 

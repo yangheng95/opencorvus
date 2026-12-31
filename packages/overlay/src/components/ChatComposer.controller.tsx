@@ -11,12 +11,30 @@ import {
 } from "./composer-resizer"
 import { currentUIScale } from "../utils/layout-tokens"
 import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
-import {
-  type ComposerLaunchModeOption, type ComposerLaunchMode, type ChatComposerProps,
-} from "./ChatComposer.contract"
+import type { ComposerLaunchModeOption, ChatComposerProps } from "./ChatComposer.contract"
 import { createComposerCatalog } from "./ChatComposer.catalog"
 import { createComposerAttachments } from "./ChatComposer.attachments"
 import { createComposerSubmission } from "./ChatComposer.submission"
+
+function launchModeOption(intent: ComposerIntent): ComposerLaunchModeOption {
+  const work = intent.productPillar === "work"
+  if (intent.conversationTarget === "mission") {
+    return {
+      intent,
+      value: `mission-${intent.productPillar}`,
+      label: work ? t("chat.composer_mission_work") : t("chat.composer_mission_code"),
+      description: work ? t("chat.composer_mission_work_description") : t("chat.composer_mission_code_description"),
+      icon: "mission",
+    }
+  }
+  return {
+    intent,
+    value: intent.productPillar,
+    label: work ? t("chat.composer_mode_work") : t("chat.composer_mode_code"),
+    description: work ? t("chat.composer_mode_work_description") : t("chat.composer_mode_code_description"),
+    icon: work ? "work" : "terminal",
+  }
+}
 
 export function createChatComposerController(props: ChatComposerProps) {
   const catalog = createComposerCatalog(props)
@@ -202,62 +220,30 @@ export function createChatComposerController(props: ChatComposerProps) {
 
   // ── Send/Stop button rendering (mirrors renderChatComposer SVG logic) ──
 
-  const launchModeOptions = createMemo<ComposerLaunchModeOption[]>(() => [
-    {
-      value: "work",
-      label: t("chat.composer_mode_work"),
-      description: t("chat.composer_mode_work_description"),
-      icon: "work",
-    },
-    {
-      value: "code",
-      label: t("chat.composer_mode_code"),
-      description: t("chat.composer_mode_code_description"),
-      icon: "terminal",
-    },
-    {
-      value: "mission",
-      label: t("chat.composer_target_mission"),
-      description: t("chat.composer_target_mission_description"),
-      icon: "mission",
-    },
+  const launchModeOptions = createMemo(() => [
+    launchModeOption({ productPillar: "work", conversationTarget: "chat" }),
+    launchModeOption({ productPillar: "code", conversationTarget: "chat" }),
+    launchModeOption({ productPillar: "work", conversationTarget: "mission" }),
+    launchModeOption({ productPillar: "code", conversationTarget: "mission" }),
   ])
-  const selectedLaunchMode = createMemo<ComposerLaunchMode>(() =>
-    props.composerIntent.conversationTarget === "mission"
-      ? "mission"
-      : props.composerIntent.productPillar === "work"
-        ? "work"
-        : "code",
-  )
-  const activeLaunchModeOption = createMemo<ComposerLaunchModeOption>(
-    () => launchModeOptions().find((option) => option.value === selectedLaunchMode()) ?? launchModeOptions()[0]!,
-  )
-
-  function selectLaunchMode(mode: ComposerLaunchMode): void {
-    if (!composerEnabled() || busy()) return
-    const next: ComposerIntent =
-      mode === "mission"
-        ? { productPillar: props.composerIntent.productPillar, conversationTarget: "mission" }
-        : { productPillar: mode, conversationTarget: "chat" }
-    if (
-      next.productPillar === props.composerIntent.productPillar &&
-      next.conversationTarget === props.composerIntent.conversationTarget
-    ) {
-      return
-    }
-    props.onComposerIntentChange(next)
-  }
+  const activeLaunchModeOption = createMemo(() => launchModeOption(props.composerIntent))
+  const selectedLaunchMode = () => activeLaunchModeOption().value
 
   function pickLaunchMode(value: string): void {
-    if (value !== "work" && value !== "code" && value !== "mission") return
-    selectLaunchMode(value)
+    if (!composerEnabled() || busy() || value === selectedLaunchMode()) return
+    const option = launchModeOptions().find((item) => item.value === value)
+    if (option) props.onComposerIntentChange(option.intent)
   }
 
   const toolbarContextLabel = () => {
     if (!props.conversationActive) return undefined
     const context = composerContext()
     if (!context) return undefined
-    if (context.kind === "mission") return t("chat.composer_target_mission")
+    if (context.kind === "mission") {
+      return context.productPillar
+        ? launchModeOption({ productPillar: context.productPillar, conversationTarget: "mission" }).label
+        : t("chat.composer_target_mission")
+    }
     if (context.kind === "task") return t("work_ledger.kind.task")
     return t(context.productPillar === "work" ? "chat.composer_mode_work" : "chat.composer_mode_code")
   }

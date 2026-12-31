@@ -196,6 +196,25 @@ async function tool(message: Message.Assistant, tool: string, input: Record<stri
   } : { status: "completed", input, metadata, time, output, title: tool } })
 }
 
+test("review counts the written Mission runtime document once across initialization and logical updates", async () => {
+  await withSession(async session => {
+    const source = await user(session.id, "Translate the notice and preserve work files.")
+    const message = await draft(source)
+    const document = ".opencorvus/.r/missions/notice/state.json"
+    await tool(message, "mission_state", { action: "snapshot" }, "{}", { writtenStateDocument: document })
+    const updates = [{ file: "tasks.md", content: "Translate" }, { file: "notes.md", content: "Review" }]
+    await tool(message, "mission_state", { action: "commit", updates }, JSON.stringify({ files: updates }), {
+      writtenStateDocument: document,
+    })
+    const evidence = collectHabitGuardEvidence({ source, message, replyText: "Translation ready." })
+    expect(evidence.tools).toMatchObject([
+      { tool: "mission_state", input: "action=snapshot", modifiedFiles: [document] },
+      { tool: "mission_state", input: "action=commit", modifiedFiles: [document] },
+    ])
+    expect(evidence.summary.modifiedFiles).toBe(1)
+  })
+})
+
 test("evidence retains steering, all tool totals, recent outcomes, exit codes, edits and redacted tails", async () => {
   await withSession(async session => {
     const original = await user(session.id, "Fix the build. token=example")

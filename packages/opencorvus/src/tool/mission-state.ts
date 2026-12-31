@@ -197,7 +197,7 @@ async function initializeDocument(filepath: string): Promise<MissionStateDocumen
 async function withMissionState<T>(
   missionID: string,
   abort: AbortSignal,
-  operation: (input: { filepath: string; document: MissionStateDocument }) => Promise<T>,
+  operation: (input: { filepath: string; document: MissionStateDocument; initialized: boolean }) => Promise<T>,
 ): Promise<T> {
   abort.throwIfAborted()
   const filepath = missionStatePath(missionID)
@@ -207,9 +207,10 @@ async function withMissionState<T>(
     empty: "{}",
     run: async () => {
       abort.throwIfAborted()
-      const document = (await readDocumentIfExists(filepath)) ?? (await initializeDocument(filepath))
+      const stored = await readDocumentIfExists(filepath)
+      const document = stored ?? (await initializeDocument(filepath))
       abort.throwIfAborted()
-      return operation({ filepath, document })
+      return operation({ filepath, document, initialized: stored === undefined })
     },
   })
 }
@@ -248,7 +249,8 @@ const MissionStateAction = z.discriminatedUnion("action", [SnapshotAction, Commi
 
 export const MissionStateTool = Tool.define("mission_state", {
   description: [
-    "Snapshot or atomically commit the state files for the CURRENT mission.",
+    "Snapshot or atomically commit the CURRENT mission's internal runtime state.",
+    "Initialization and commits write one local runtime document inside the project. Its files are logical sections.",
     "The mission is resolved automatically from your session — you do NOT pass a missionID.",
     "The fixed logical file vocabulary is frontier.md, tasks.md, handoff.md, notes.md.",
     "Use this for authored Mission contracts, stage bindings, decisions, and next-wake notes — do NOT copy live Task status into it.",
@@ -263,7 +265,8 @@ export const MissionStateTool = Tool.define("mission_state", {
   parameters: MissionStateAction,
   async execute(params, ctx) {
     const missionID = await resolveMissionID(ctx.sessionID)
-    return withMissionState(missionID, ctx.abort, async ({ filepath, document }) => {
+    return withMissionState(missionID, ctx.abort, async ({ filepath, document, initialized }) => {
+      const writtenStateDocument = path.relative(Instance.directory, filepath).replaceAll("\\", "/")
       switch (params.action) {
         case "snapshot": {
           const snapshot = snapshotOutput(document)
@@ -272,6 +275,7 @@ export const MissionStateTool = Tool.define("mission_state", {
             output: snapshot.output,
             metadata: {
               missionID,
+              ...(initialized ? { writtenStateDocument } : {}),
               revision: snapshot.revision,
               count: snapshot.files.filter((file) => file.exists).length,
               bytes: snapshot.files.reduce((total, file) => total + file.bytes, 0),
@@ -311,6 +315,7 @@ export const MissionStateTool = Tool.define("mission_state", {
             }),
             metadata: {
               missionID,
+              writtenStateDocument,
               revision: committed.revision,
               count: params.updates.length,
               bytes: params.updates.reduce((total, update) => total + Buffer.byteLength(update.content, "utf8"), 0),

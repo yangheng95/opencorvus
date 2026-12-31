@@ -89,7 +89,7 @@ export default {
   },
   "builtin/localization-adaptation": {
     label: "本地化与适配",
-    description: "将并行的术语、区域适配和语言质量工作整合为受源文件控制的区域版本发布资料包。",
+    description: "汇总术语和本地化译稿，独立校对实际译文，形成带版本记录的发布资料包。",
     selectorSummary: "用于面向指定语言与区域组合、受术语控制且具备明确语言质量证据的适配工作。",
     agents: {
       "localization-terminology-steward": {

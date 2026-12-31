@@ -1,5 +1,6 @@
 import { asSchema, type Schema } from "ai"
 import { schemaAcceptsValue, schemaAllowsNull } from "./schema-nullability"
+import { JSON_SCHEMA_ANNOTATION_KEYS } from "./transform-schema"
 
 const declarations = new WeakMap<object, Schema<unknown>>()
 
@@ -193,11 +194,20 @@ function objectUnionVariants(
   })
 }
 
-/** Resolve local JSON Pointers against the original schema, never a selected branch. */
+/** Resolve local pointers and transparent annotations against the original schema. */
 function resolveLocalReference(schema: unknown, root: unknown): unknown {
   const visited = new Set<string>()
-  while (schema && typeof schema === "object" && !Array.isArray(schema) && "$ref" in schema) {
-    const ref = (schema as Record<string, unknown>).$ref
+  while (schema && typeof schema === "object" && !Array.isArray(schema)) {
+    const node = schema as Record<string, unknown>
+    // Draft 7 generators wrap a described shared input in allOf: [{ $ref }].
+    // A sibling constraint or another branch would change its meaning.
+    if (Array.isArray(node.allOf) && node.allOf.length === 1 &&
+        Object.keys(node).every(key => key === "allOf" || JSON_SCHEMA_ANNOTATION_KEYS.has(key))) {
+      schema = node.allOf[0]
+      continue
+    }
+    if (!("$ref" in node)) break
+    const ref = node.$ref
     if (typeof ref !== "string" || (ref !== "#" && !ref.startsWith("#/")) || visited.has(ref)) {
       throw new Error(`Tool input schema has an invalid local reference ${JSON.stringify(ref)}`)
     }

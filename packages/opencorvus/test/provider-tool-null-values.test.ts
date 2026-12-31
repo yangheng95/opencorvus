@@ -129,6 +129,27 @@ test("materializes a provider optional placeholder according to all canonical co
   ).toEqual({})
 })
 
+test("materializes optional placeholders inside annotated shared inputs for a dispatch collection", async () => {
+  const target = z.strictObject({
+    message: z.string(),
+    agent: z.string().optional(),
+    note: z.string().nullable().optional(),
+  })
+  const turn = z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("initial"), input: target.describe("Exact initial input") }),
+    z.strictObject({ kind: z.literal("continuation"), input: target.optional().describe("Replacement input") }),
+  ])
+  const schema = z.toJSONSchema(z.strictObject({ dispatches: z.array(turn) }), { target: "draft-7", reused: "ref" })
+  const input = { message: "draft", agent: null, note: null }
+  const dispatches = [{ kind: "initial", input }, { kind: "continuation", input }]
+  expect(await captureStructured(schema, { dispatches })).toEqual({
+    dispatches: [
+      { kind: "initial", input: { message: "draft", note: null } },
+      { kind: "continuation", input: { message: "draft", note: null } },
+    ],
+  })
+})
+
 test("applies complete compound constraints and original-root references to optional null values", async () => {
   expect(
     await captureStructured(

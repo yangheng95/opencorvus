@@ -1,5 +1,6 @@
 # Project memory architecture
 
+  The ledger includes the tool action. Successful `mission_state` initialization and commits report `writtenStateDocument` relative to the project. The reviewer sees this path in `modifiedFiles`, counted once across repeated writes. Logical sections belong to that internal runtime document. Restrictions covering all local writes still apply. A hook identifies its feedback as automated and asks the recipient to check the original evidence while retaining the operator's existing authority.
 Project memory has five explicitly scoped authorities:
 
 1. Session `MEMORY.MD` is a read-only continuation checkpoint produced by successful compaction. Its completed compaction-summary assistant owns the append-only checkpoint Part; the source user Message is never marked or mutated.

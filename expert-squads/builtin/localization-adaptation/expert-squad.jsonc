@@ -4,8 +4,8 @@
   "id": "localization-adaptation",
   "name": "Localization & Adaptation",
   "label": "Localization & Adaptation",
-  "description": "Parallel terminology, locale adaptation, and linguistic quality work joined into a source-controlled locale release pack.",
-  "version": "2026.10.14.1",
+  "description": "Combines terminology and locale adaptation with an independent review of the translated text in a versioned release pack.",
+  "version": "2026.12.31.1",
   "product_pillars": [
     "work"
   ],
@@ -81,7 +81,7 @@
     "virtual_workflows": {
       "locale-release-pack": {
         "label": "Locale Release Pack",
-        "description": "Run terminology, locale adaptation, and linguistic quality work independently, then join them into one release pack.",
+        "description": "Prepare terminology and localized content, review the actual candidate independently, and assemble the release pack.",
         "nodes": {
           "localization-terminology-steward": {
             "agent_id": "localization-terminology-steward",
@@ -95,8 +95,10 @@
           },
           "localization-linguistic-qa": {
             "agent_id": "localization-linguistic-qa",
-            "description": "Publishes the independent linguistic quality review or preflight matrix.",
-            "depends_on": []
+            "description": "Checks the exact localized candidate against the source and publishes independent review evidence.",
+            "depends_on": [
+              "localization-locale-adapter"
+            ]
           },
           "localization-release-integrator": {
             "agent_id": "localization-release-integrator",

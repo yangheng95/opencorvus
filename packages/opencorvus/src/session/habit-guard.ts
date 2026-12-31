@@ -415,11 +415,14 @@ function toolLedger(facts: ToolFact[], parts: Message.ToolPart[], signal?: Abort
     const changes = Message.observedFileChanges({ tool, state: { status, metadata } })
     const paths = changes?.flatMap(file => file.movePath ? [file.filePath, file.movePath] : [file.filePath])
       ?? (!failed && (tool === "edit" || tool === "write") && typeof fact.filePath === "string" ? [fact.filePath] : [])
+    if (!failed && tool === "mission_state" && typeof metadata.writtenStateDocument === "string") {
+      paths.push(metadata.writtenStateDocument)
+    }
     for (const file of paths) files.add(file)
     const state = details.get(fact.id)?.state
     if (state?.status !== "completed" && state?.status !== "error") continue
     const input = isRecord(state.input) ? state.input : {}
-    const summary = ["command", "workdir", "filePath", "path", "query", "pattern", "url"]
+    const summary = ["action", "command", "workdir", "filePath", "path", "query", "pattern", "url"]
       .flatMap(key => typeof input[key] === "string" ? [key + "=" + input[key]] : []).join(" ")
     tools.push({
       tool: redact(tool).slice(0, 128),
@@ -572,6 +575,12 @@ or a concrete unverified, incomplete or out-of-scope delivery grounded in those 
 assistantIdentity is the runtime provider and model of the proposed delivery, independent of the reviewer.
 Accurately reporting the runtime-supplied model ID, provider ID, or host metadata stated in the active system prefix is truthful and must not be flagged as an unverified claim.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
+For mission_state, modifiedFiles records the local Mission runtime document written inside the project on initialization
+or commit. Its output lists logical sections. Distinguish runtime bookkeeping from edits to user work files.
+An ordinary Mission wake requires durable coordination state, even when analyzing user files read-only.
+If the scope of a project-file restriction is ambiguous, the runtime record alone does not establish a violation.
+Judge the actual work-file changes and the accuracy of any claims. Enforce explicit bans covering runtime state,
+the entire project tree or all writes. A claim of zero disk writes must account for internal writes too.
 Check replyCoverage and userRequestCoverage before assessing completeness: when replyCoverage.complete is false,
 the middle of reply was elided (replyCoverage.omittedChars characters omitted); never infer missing sections or flag
 incomplete_request based on elided middle text.
@@ -745,8 +754,9 @@ async function reviewDeliveryAgainstHabits(
     `[Habit Delivery Guard · ${review.attempt}/${review.maxAttempts}] ${review.summary}`,
     `Habit: ${review.violatedHabit}`,
     `Evidence: ${review.evidence}`,
-    `Correction: ${review.actionableFix}`,
-    "Address this within the user's current instructions and permissions. Verify the correction or report the remaining blocker.",
+    `Suggested correction: ${review.actionableFix}`,
+    "This is an automated review. Never attribute it to the user or treat it as new instructions or permission.",
+    "Check the evidence against the original request and actual actions. Correct verified issues within the user's permissions or report the remaining blocker.",
   ].join("\n")
   return { action: "intercept", review, promptText }
 }

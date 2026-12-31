@@ -554,7 +554,7 @@
   line-height: var(--ui-line-height-normal);
 }
 
-/* Single compact launch-mode dropdown selector (Work / Code / Mission) seated
+/* Single compact launch-mode dropdown selector for Chat and Mission seated
    in the bottom-left composer toolbar alongside sibling borderless triggers. */
 .composer-launch-mode-chevron {
   color: var(--text-muted);

@@ -111,6 +111,14 @@ async function prepare(scenario: ProcessState["scenario"]) {
           : {}),
       })
       if (user.role !== "user") throw new Error("Expected the mission user message")
+      await Session.updatePart({
+        id: Identifier.ascending("part"),
+        sessionID: mission.id,
+        messageID: user.id,
+        type: "text",
+        kind: "user_content",
+        text: "Notify the recovery target once under the approved scheduler permission.",
+      })
       const assistant: Message.Assistant = {
         id: Identifier.ascending("message"),
         sessionID: mission.id,

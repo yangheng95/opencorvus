@@ -1,7 +1,7 @@
 import { Index, Show, createMemo } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import type { ToolPart } from "@opencorvus-ai/sdk"
-import type { CardNode, CardStatus } from "../store/card-tree"
+import type { CardNode } from "../store/card-tree"
 import { MarkdownAttachmentFilename } from "./MarkdownDocumentImages"
 import { isImageFilePart, messageAttachmentDisplayLabel, type MessageFilePart } from "./FilePart"
 import { describeToolPart, toolInputProgress, type ToolDisplayModel } from "../utils/tool"
@@ -20,7 +20,7 @@ import {
   setConversationDisclosureExpanded,
 } from "../store/conversation-ui"
 import { messageIDsForCardRuns } from "../utils/card-message-run"
-import { resolveTurnProcessFold, turnProcessSummary, type CardDisplayGroup } from "../utils/turn-process-fold"
+import { resolveTurnProcessFold, turnProcessSummary, type CardDisplayGroup, type TurnProcessFoldResult } from "../utils/turn-process-fold"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import {
@@ -421,10 +421,7 @@ function DelegatedContextParts(
 }
 
 export interface CardTurnProcessMeta {
-  cardID: string
-  status?: CardStatus
-  terminalReason?: string
-  isUser?: boolean
+  fold: TurnProcessFoldResult
   durationText?: string
 }
 
@@ -500,11 +497,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
   const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, displayParts())
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
   const turnFold = createMemo(() =>
-    resolveTurnProcessFold({
-      cardID: props.turnProcess?.cardID,
-      status: props.turnProcess?.status,
-      terminalReason: props.turnProcess?.terminalReason,
-      isUser: props.turnProcess?.isUser,
+    props.turnProcess?.fold ?? resolveTurnProcessFold({
       parts: props.parts,
       collapsedContexts: props.collapsedContexts,
       turnArtifacts: props.turnArtifacts,

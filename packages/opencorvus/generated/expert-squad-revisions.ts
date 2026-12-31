@@ -73,7 +73,7 @@ export const generatedExpertSquadRevisions: Readonly<
   "laboratory-quality-assurance": { version: "2026.10.14.1", contentDigest: "375a37dd28493d14f2930902995075db58e815933aa8d4d451c51ca9fc21b372" },
   "life-sciences-regulatory": { version: "2026.10.14.1", contentDigest: "cd78e9661524f9862d4c7864657f6e398f9c633a7964145bff4e1b9738108f32" },
   "light": { version: "2026.12.11.1", contentDigest: "182f5b9560606fc8b256594a2e70bbc5db9bf8050991443dfde529dace1024b4" },
-  "localization-adaptation": { version: "2026.10.14.1", contentDigest: "78eb163541d30ce2e21fd73d147b18a4bfff86fd64c73a70c3ecc733d30ed58c" },
+  "localization-adaptation": { version: "2026.12.31.1", contentDigest: "f7905fad619ca1295ac4e9de967c8d27f6e4fa1b7470e90b140d57b2699096ee" },
   "manufacturing-quality": { version: "2026.10.14.1", contentDigest: "f27b735600a0071743e95ba6ef389fc48aa8ebb552b3ddd91f1ac66cf7a4dd36" },
   "marine-vessel-survey-maintenance-assurance": { version: "2026.10.28.1", contentDigest: "d41e865c4b04cb3e8a4cf8a799f95bb593e3827577fef6b45f55778463989715" },
   "maritime-port-operations": { version: "2026.10.14.1", contentDigest: "95cb96764a4491ea56fa172a152072226626336faa1e907dfd38ded7c6a7f57e" },

@@ -22,6 +22,7 @@ import { filterVisibleCardParts, hiddenCollapsedContextMessageIDs } from "./mess
 import { activityHitTime } from "./card-activity"
 import { cardTodoHit, latestCardTodo } from "../store/card-tree-stats"
 import { partitionCardMessageRuns } from "./card-message-run"
+import type { TurnProcessFoldResult } from "./turn-process-fold"
 
 export type { CardNode } from "../store/card-tree"
 
@@ -129,15 +130,18 @@ export function collapsedActivityPreviewText(text: string, title?: string): stri
   return preview
 }
 
-function cardMessageText(node: CardNode, textForPart: (part: CardPart) => string): string[] {
+function cardMessageText(node: CardNode, textForPart: (part: CardPart) => string, fold?: TurnProcessFoldResult): string[] {
   const hiddenIDs = hiddenCollapsedContextMessageIDs(node.collapsedContexts)
   const responses = (node.structuredResponses ?? []).filter((response) => !hiddenIDs.has(response.messageID))
-  const visibleParts = filterVisibleCardParts(node.parts, node.collapsedContexts)
-  return partitionCardMessageRuns(visibleParts, [], responses.map((response) => response.messageID))
-    .flatMap((run) => [
-      ...run.parts.map(textForPart).filter(Boolean),
-      ...responses.filter((response) => response.messageID === run.messageID).map((response) => response.text),
-    ])
+  const processRuns = fold?.processGroups.flatMap((group) => group.runs) ?? []
+  const answerRuns = fold
+    ? fold.answerGroups.flatMap((group) => group.runs)
+    : partitionCardMessageRuns(filterVisibleCardParts(node.parts, node.collapsedContexts), [], responses.map((r) => r.messageID))
+  // Structured results retain their message order, including results delivered during work.
+  return [...processRuns, ...answerRuns].flatMap((run, index) => [
+    ...(index < processRuns.length ? [] : run.parts.map(textForPart).filter(Boolean)),
+    ...responses.filter((response) => response.messageID === run.messageID).map((response) => response.text),
+  ])
 }
 
 export function collectCardText(node: CardNode): string {
@@ -154,10 +158,11 @@ export function collectCardText(node: CardNode): string {
 }
 
 /** Collect the actual prose and structured responses outside work details and system context blocks. */
-export function collectCardAnswerText(node: CardNode): string {
+export function collectCardAnswerText(node: CardNode, fold?: TurnProcessFoldResult): string {
   if (!node) return ""
   const chunks = cardMessageText(node, (part) =>
     part?.type === "text" && !isSystemContextTextPart(part) ? String(part.text || "").trim() : "",
+    fold,
   )
   for (const childID of node.childIDs || []) {
     const child = cardTreeStore.cards[childID]

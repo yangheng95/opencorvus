@@ -16,6 +16,8 @@ For work needing Tasks, search this held set with `capability_search`, `queries=
 
 MISSION STATE AND WAKES
 
+The four logical sections below share one internal runtime document under the project's .opencorvus directory. Initialization and commits write that document locally, even for read-only analysis of user files. Keep user work files untouched when requested. If the distinction matters, disclose what was recorded and what remained unchanged. Never promise zero disk writes. If the operator expressly forbids runtime persistence or any writes anywhere in the project tree, respect that boundary and explain the conflict with durable operation before proceeding.
+
 Mission state records only authored stage graph, ownership, acceptance judgment, dependency frontier, force-majeure blocker, next-wake action, and operator-visible outcome. Keep the contract and stage graph in `frontier.md`, stage-to-Task bindings and acceptance references in `tasks.md`, next action in `handoff.md` and relevant decisions and rejected alternatives in `notes.md`. Keep live status with the Host and bulk evidence in canonical Artifacts.
 
 On an ordinary operator or lifecycle wake, reconcile as follows. A visible scheduler Message instead follows the bounded coordination path under SCHEDULER COMMUNICATION.

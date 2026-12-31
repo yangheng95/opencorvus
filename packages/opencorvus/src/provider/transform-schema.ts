@@ -4,7 +4,7 @@ import type { JSONSchema7 } from "@ai-sdk/provider"
 import { schemaAllowsNull } from "./schema-nullability"
 import traverse from "json-schema-traverse"
 
-const JSON_SCHEMA_ANNOTATION_KEYS = new Set([
+export const JSON_SCHEMA_ANNOTATION_KEYS: ReadonlySet<string> = new Set([
   "$schema",
   "$comment",
   "title",
