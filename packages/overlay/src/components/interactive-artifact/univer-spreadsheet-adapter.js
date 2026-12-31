@@ -132,14 +132,15 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     portalRestoreObserver?.disconnect()
     portalRestoreObserver = null
   }
-  const isUniverPortalElement = (element) =>
-    element instanceof HTMLElement &&
-    !host.contains(element) &&
-    Boolean(
-      element.closest(
-        "[data-u-comp], [class*='univer-'], [data-radix-popper-content-wrapper], [role='menu'], [role='listbox']",
-      ),
+  const isUniverPortalElement = (element) => {
+    if (!(element instanceof HTMLElement) || host.contains(element)) return false
+    const portal = element.closest(
+      "[data-u-comp], [class*='univer-'], [data-radix-popper-content-wrapper], [role='menu'], [role='listbox']",
     )
+    // Univer also puts its theme class on <html>. Only popup descendants
+    // of the body can belong to the editor's external focus scope.
+    return portal !== null && portal !== doc.body && doc.body.contains(portal)
+  }
   const flushPendingPortalRestore = () => {
     if (retired || !pendingPortalRestoreTarget) return
     const current = doc.activeElement
@@ -175,11 +176,14 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     element !== doc.documentElement &&
     !host.contains(element) &&
     !isUniverInternalEditorElement(element)
+  let onEditingFocusLost
   const deactivate = () => {
+    const wasActive = userActivated
     cancelPendingPortalRestore()
     userActivated = false
     portalFocusActive = false
     activeSpreadsheetHosts.delete(host)
+    if (wasActive) onEditingFocusLost?.()
   }
   const trackOutsideFocus = (event) => {
     const target = event.target
@@ -722,6 +726,21 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     univer = runtime.univer
     const { univerAPI } = runtime
     const workbook = univerAPI.createWorkbook(data)
+    // Pointer exit can be followed immediately by export or unmount. They
+    // must all wait for the same edit, including the formula result.
+    let committing
+    const commitEditing = () => {
+      if (committing && !workbook.isCellEditing()) return committing
+      const current = workbook.endEditingAsync(true)
+        .then(() => {
+          if (!retired) return univerAPI.getFormula().onCalculationResultApplied()
+        })
+        .finally(() => {
+          if (committing === current) committing = undefined
+        })
+      committing = current
+      return current
+    }
     if (initialSheetId) {
       const targetSheet =
         workbook.getSheetBySheetId?.(initialSheetId) ??
@@ -796,17 +815,19 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       dismissTransientMenus,
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
-      flushEditing: () => workbook.endEditingAsync(true),
-      prepareExport: async () => {
-        await workbook.endEditingAsync(true)
-        if (!retired) await univerAPI.getFormula().onCalculationResultApplied()
-      },
+      commitEditing,
       observeHistory: (onChange) => {
         const subscription = undoRedoService.undoRedoStatus$.subscribe(onChange)
         return () => subscription.unsubscribe()
       },
-      observeMutations: (onChange) => {
+      observeMutations: (onChange, onLeave) => {
         const cleanups = []
+        if (payload.editable) {
+          onEditingFocusLost = () => {
+            if (workbook.isCellEditing()) onLeave()
+          }
+          cleanups.push(() => { onEditingFocusLost = undefined })
+        }
         if (univerAPI.Event?.SheetValueChanged) {
           const sub = univerAPI.addEvent(univerAPI.Event.SheetValueChanged, () => onChange())
           if (sub?.dispose) cleanups.push(() => sub.dispose())

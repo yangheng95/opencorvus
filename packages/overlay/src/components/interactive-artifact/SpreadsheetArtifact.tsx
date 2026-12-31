@@ -6,7 +6,7 @@ import { getLocale, t } from "../../utils/i18n"
 import { ArtifactFrame, ArtifactWorkspaceHostContext } from "./ArtifactFrame"
 import { mountUniverSpreadsheet } from "./univer-spreadsheet-adapter"
 import { Button } from "../ui/Button"
-import { captureApiAuthority, type ApiAuthority } from "../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
   artifactSpreadsheetActiveSheet,
   artifactSpreadsheetDraftRecord,
@@ -17,6 +17,8 @@ import { reportError } from "../../services/diagnostics"
 import { attachEmbeddedSurfaceWheelGuard } from "./wheel-zoom-guard"
 
 type SpreadsheetPayload = Extract<InteractiveArtifactPayload, { renderer: "spreadsheet@1" }>
+type WorkbookOwner = { id: string; authority: ApiAuthority }
+type MountedWorkbook = ReturnType<typeof mountUniverSpreadsheet>
 
 export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateKey: string }) {
   const renderer = createRenderer()
@@ -29,20 +31,20 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let stopHistoryObserver: (() => void) | undefined
   let stopMutationObserver: (() => void) | undefined
   let stopActiveSheetObserver: (() => void) | undefined
-  let draftOwner: { id: string; authority: ApiAuthority } | undefined
-  let viewOwner: { id: string; authority: ApiAuthority } | undefined
+  let draftOwner: WorkbookOwner | undefined
+  let viewOwner: WorkbookOwner | undefined
   const instanceID = `sheet-${Math.random().toString(36).slice(2)}-${Date.now()}`
   let syncedRevision = 0
   let lastSnapshot = ""
-  const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
+  const [runtime, setRuntime] = createSignal<MountedWorkbook>()
   const workspace = useContext(ArtifactWorkspaceHostContext)
-  let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
+  let pending: MountedWorkbook | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
 
   async function prepareExport() {
     const mounted = runtime()
     if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
-    await mounted.prepareExport()
+    await mounted.commitEditing()
     if (disposed || runtime() !== mounted) throw new DOMException("Workbook changed", "AbortError")
     if (draftOwner) publishSnapshot(mounted, draftOwner)
   }
@@ -61,8 +63,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     }))
   })
 
-  function publishSnapshot(mounted: ReturnType<typeof mountUniverSpreadsheet>, owner: { id: string; authority: ApiAuthority }) {
-    if (!props.payload.editable || disposed) return
+  function publishSnapshot(mounted: MountedWorkbook, owner: WorkbookOwner) {
+    if (!isApiAuthorityCurrent(owner.authority)) return
     const latest = artifactSpreadsheetDraftRecord(owner.id, owner.authority)
     if (latest && latest.publisherID !== instanceID && latest.revision > syncedRevision) return
     const snap = mounted.snapshot()
@@ -163,6 +165,27 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     const rect = host.getBoundingClientRect()
     return rect.width >= 24 && rect.height >= 24
   }
+  // Switching surfaces can hide a reader or detach it entirely. In either
+  // case Univer still owns the active cell until recalculation settles.
+  async function saveOnLeave(mounted: MountedWorkbook, owner: WorkbookOwner, retire: boolean) {
+    const owns = () => retire || (!disposed && runtime() === mounted)
+    try {
+      await mounted.commitEditing()
+      if (owns()) publishSnapshot(mounted, owner)
+    } catch (error) {
+      if (owns() && isApiAuthorityCurrent(owner.authority)) {
+        reportError({
+          id: "spreadsheet-commit",
+          title: t("artifact.actions.failed"),
+          message: t("artifact.spreadsheet.history_failed"),
+          details: error instanceof Error ? error.message : String(error),
+        })
+      }
+    } finally {
+      if (retire) mounted.dispose()
+    }
+  }
+
   const teardownRuntime = (saveDraft: boolean) => {
     pending?.dispose()
     pending = undefined
@@ -180,12 +203,9 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     try {
       const sheetId = mounted.activeSheetId()
       if (viewOwner && sheetId) setArtifactSpreadsheetActiveSheet(viewOwner.id, sheetId, viewOwner.authority)
-      if (saveDraft && draftOwner) {
-        void mounted.flushEditing().catch(() => {})
-        publishSnapshot(mounted, draftOwner)
-      }
     } finally {
-      mounted.dispose()
+      if (saveDraft && draftOwner) void saveOnLeave(mounted, draftOwner, true)
+      else mounted.dispose()
     }
   }
 
@@ -239,13 +259,14 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
             }
             if (!lastSnapshot) lastSnapshot = mounted.snapshot()
           }
+          const publishChanges = () => {
+            if (!disposed && props.payload.editable) publishSnapshot(mounted, owner)
+          }
           stopHistoryObserver = mounted.observeHistory((nextHistory) => {
             setHistory(nextHistory)
-            publishSnapshot(mounted, owner)
+            publishChanges()
           })
-          stopMutationObserver = mounted.observeMutations(() => {
-            publishSnapshot(mounted, owner)
-          })
+          stopMutationObserver = mounted.observeMutations(publishChanges, () => void saveOnLeave(mounted, owner, false))
           stopActiveSheetObserver = mounted.observeActiveSheet((sheetId) => {
             setArtifactSpreadsheetActiveSheet(owner.id, sheetId, owner.authority)
           })

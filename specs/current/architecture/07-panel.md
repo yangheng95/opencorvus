@@ -7695,7 +7695,12 @@ canonical reader identity and API authority revision. Before disposing the
 mounted Univer instance, the reader retains its complete public `save()` data
 as JSON; its next mount creates a workbook from those values, formulas, formats
 and sheet definitions. Active editing remains in Univer; this is memory-only
-retirement state, released on eviction or page reload.
+retirement state, released on eviction or page reload. Leaving the workbook's
+focus scope commits the active cell even if navigation keeps the reader mounted
+in the background. Export and disposal await that same edit and its formula
+results before taking a snapshot. A newer revision from another reader
+or a change of API authority invalidates that final write. Replacing a reader
+to apply another reader's revision disposes it directly.
 Editable Spreadsheet readers expose localized Undo and Redo buttons in the
 existing artifact header. They invoke the mounted Univer Facade commands;
 disabled states project its native `IUndoRedoService.undoRedoStatus$`, and the
