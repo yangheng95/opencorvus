@@ -3,6 +3,7 @@ const VEGA_TITLE_LIMIT_EXPRESSION =
   "containerSize()[0] > 0 ? max(160, containerSize()[0] - 88) : max(160, width)"
 
 const DEFAULT_AXIS_FONT_SIZE = 11
+export const DEFAULT_AXIS_LABEL_PADDING = 8
 const DEFAULT_TITLE_FONT_SIZE = 14
 const DEFAULT_PLOT_CHROME_RESERVE_PX = 76
 const CATEGORY_LABEL_MIN_GAP_PX = 8
@@ -69,6 +70,32 @@ export interface ResponsiveLegendLayout {
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+}
+
+// A filtered minimum can land on the bottom axis even when the original data
+// left a margin. Use inherited encodings from Vega-Lite's normalized layers.
+export function resolveBottomAxisLayout(normalized: unknown, fontSize: number) {
+  const plot = asRecord(normalized)
+  const config = asRecord(plot?.config)
+  if (!Array.isArray(plot?.layer) || asRecord(config?.axis)?.labelPadding !== undefined) return {}
+  const textHeight = asRecord(config?.text)?.fontSize
+  let extra = 0
+  const visit = (layer: unknown): void => {
+    const unit = asRecord(layer)
+    if (Array.isArray(unit?.layer)) return unit.layer.forEach(visit)
+    const mark = asRecord(unit?.mark)
+    if (mark?.type !== "text" || typeof mark.dy !== "number" || mark.dy <= 0) return
+    const encoding = asRecord(unit?.encoding)
+    const x = asRecord(encoding?.x)
+    if (x?.type !== "ordinal" && x?.type !== "nominal") return
+    if (asRecord(encoding?.y)?.type !== "quantitative") return
+    const size = mark.fontSize ?? textHeight
+    const height = typeof size === "number" ? size : fontSize
+    const below = mark.baseline === "top" ? height : mark.baseline === "bottom" ? 0 : height / 2
+    extra = Math.max(extra, mark.dy + below)
+  }
+  visit(plot)
+  return extra > 0 ? { axisBottom: { labelPadding: DEFAULT_AXIS_LABEL_PADDING + Math.ceil(extra) } } : {}
 }
 
 function resolveXEncoding(spec: Record<string, unknown>): Record<string, unknown> | undefined {

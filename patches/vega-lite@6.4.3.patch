@@ -1,5 +1,5 @@
 diff --git a/build/index.js b/build/index.js
-index 63c67b842d169f3cb1c98ea4e5be5ffcdc9cb4f3..3f3470ed9d0974e573daecc107daff7773984407 100644
+index 63c67b842d169f3cb1c98ea4e5be5ffcdc9cb4f3..cbc9519ce41223881652ce73601a8c72b680c0d6 100644
 --- a/build/index.js
 +++ b/build/index.js
 @@ -10399,7 +10399,7 @@ const legendBindings = {
@@ -19,6 +19,110 @@ index 63c67b842d169f3cb1c98ea4e5be5ffcdc9cb4f3..3f3470ed9d0974e573daecc107daff77
                      ],
                  });
              }
+@@ -20026,9 +20027,35 @@ class LayerModel extends Model {
+             error(MULTI_VIEW_ANIMATION_UNSUPPORTED);
+         }
+     }
+-    parseMarkGroup() {
++    // Layer children share a Vega signal scope. The normalizer forwards the same
++    // top-level selection object to every matching unit. Keep all units interactive
++    // through mark parsing, then assemble that declaration once per layer group.
++    parseMarkGroup(owners = new Map()) {
+         for (const child of this.children) {
++            if (child instanceof LayerModel) {
++                child.parseMarkGroup(owners);
++                continue;
++            }
+             child.parseMarkGroup();
++            if (!(child instanceof UnitModel)) continue;
++            for (const param of child.selection) {
++                const owner = owners.get(param);
++                if (!owner || owner === child) {
++                    owners.set(param, child);
++                    continue;
++                }
++
++                // A leading annotation may not encode the selected field or its legend.
++                const key = varName(param.name);
++                const prior = owner.component.selection[key].project.items;
++                const next = child.component.selection[key].project.items;
++                if ((!prior.length && next.length) || (!prior.some(p => p.hasLegend) && next.some(p => p.hasLegend))) {
++                    delete owner.component.selection[key];
++                    owners.set(param, child);
++                } else {
++                    delete child.component.selection[key];
++                }
++            }
+         }
+     }
+     parseAxesAndHeaders() {
+@@ -20037,7 +20064,6 @@ class LayerModel extends Model {
+     assembleSelectionTopLevelSignals(signals) {
+         return this.children.reduce((sg, child) => child.assembleSelectionTopLevelSignals(sg), signals);
+     }
+-    // TODO: Support same named selections across children.
+     assembleSignals() {
+         return this.children.reduce((signals, child) => {
+             return signals.concat(child.assembleSignals());
+diff --git a/src/compile/layer.ts b/src/compile/layer.ts
+index d273162ff3e97b9801c78d94580ed40dbc4339e5..ee711bd93d92bd5cc182c4c7815e1c15f112d6ae 100644
+--- a/src/compile/layer.ts
++++ b/src/compile/layer.ts
+@@ -3,7 +3,8 @@ import {array} from 'vega-util';
+ import {Config} from '../config.js';
+ import * as log from '../log/index.js';
+ import {isLayerSpec, isUnitSpec, LayoutSizeMixins, NormalizedLayerSpec} from '../spec/index.js';
+-import {keys, vals} from '../util.js';
++import {SelectionParameter} from '../selection.js';
++import {keys, vals, varName} from '../util.js';
+ import {VgData, VgLayout} from '../vega.schema.js';
+ import {assembleAxisSignals} from './axis/assemble.js';
+ import {parseLayerAxes} from './axis/parse.js';
+@@ -76,9 +77,35 @@ export class LayerModel extends Model {
+     }
+   }
+ 
+-  public parseMarkGroup() {
++  // Layer children share a Vega signal scope. The normalizer forwards the same
++  // top-level selection object to every matching unit. Keep all units interactive
++  // through mark parsing, then assemble that declaration once per layer group.
++  public parseMarkGroup(owners = new Map<SelectionParameter, UnitModel>()) {
+     for (const child of this.children) {
++      if (child instanceof LayerModel) {
++        child.parseMarkGroup(owners);
++        continue;
++      }
+       child.parseMarkGroup();
++      if (!(child instanceof UnitModel)) continue;
++      for (const param of child.selection) {
++        const owner = owners.get(param);
++        if (!owner || owner === child) {
++          owners.set(param, child);
++          continue;
++        }
++
++        // A leading annotation may not encode the selected field or its legend.
++        const key = varName(param.name);
++        const prior = owner.component.selection[key].project.items;
++        const next = child.component.selection[key].project.items;
++        if ((!prior.length && next.length) || (!prior.some(p => p.hasLegend) && next.some(p => p.hasLegend))) {
++          delete owner.component.selection[key];
++          owners.set(param, child);
++        } else {
++          delete child.component.selection[key];
++        }
++      }
+     }
+   }
+ 
+@@ -90,7 +117,6 @@ export class LayerModel extends Model {
+     return this.children.reduce((sg, child) => child.assembleSelectionTopLevelSignals(sg), signals);
+   }
+ 
+-  // TODO: Support same named selections across children.
+   public assembleSignals(): NewSignal[] {
+     return this.children.reduce((signals, child) => {
+       return signals.concat(child.assembleSignals());
 diff --git a/src/compile/selection/legends.ts b/src/compile/selection/legends.ts
 index 918b4a72e26c5bfb695822204794170cb1b7ca77..e58d7fa8fa794f6399ea83d9de753662a8877f00 100644
 --- a/src/compile/selection/legends.ts

@@ -22,8 +22,10 @@ import { captureApiAuthority } from "../../services/api-state"
 import { artifactVegaInteractionChanges, artifactVegaInteractionState, artifactVegaReadingState } from "../../services/artifact-vega-state"
 import {
   artifactVegaResponsiveConfig,
+  DEFAULT_AXIS_LABEL_PADDING,
   isCompactVegaLayout,
   resolveBaseVegaAxisPolicy,
+  resolveBottomAxisLayout,
   resolveResponsiveCategoryAxisLayout,
   resolveResponsiveLegendLayout,
   resolveScaledVegaTypography,
@@ -42,6 +44,7 @@ function artifactVegaConfig(
   compact: boolean,
   axisLayout: ResponsiveCategoryAxisLayout,
   legendLayout: ResponsiveLegendLayout,
+  normalized: unknown,
   uiScale: number,
   source: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -66,7 +69,7 @@ function artifactVegaConfig(
       labelColor: theme.muted,
       labelFont: theme.font,
       ...baseAxisPolicy,
-      labelPadding: 8,
+      labelPadding: DEFAULT_AXIS_LABEL_PADDING,
       tickColor: theme.border,
       tickSize: 4,
       titleColor: theme.muted,
@@ -75,6 +78,7 @@ function artifactVegaConfig(
       titlePadding: 12,
     },
     ...(axisLayout.axisX ? { axisX: axisLayout.axisX } : {}),
+    ...resolveBottomAxisLayout(normalized, typography.axisLabel),
     ...(axisLayout.axisBand ? { axisBand: axisLayout.axisBand } : {}),
     legend: {
       labelColor: theme.muted,
@@ -365,6 +369,7 @@ export function createInlineVegaView(input: {
             nextCompact,
             nextAxisLayout,
             nextLegendLayout,
+            normalized,
             nextTypography.scale,
             config && typeof config === "object" && !Array.isArray(config) ? config as Record<string, unknown> : {},
           ),

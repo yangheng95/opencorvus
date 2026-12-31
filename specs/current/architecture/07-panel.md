@@ -8380,6 +8380,11 @@ or contrasting text inside the bar; overlapping labels need a distinct fill.
 Authors leave plot space for extreme labels and check zero labels separately.
 This remains a model authoring contract shared by both tools, Chat and Work;
 the host retains the original mark/encoding precedence and published data.
+The shared default bottom axis leaves space for a layered text mark's
+positive vertical offset and text extent on categorical X / quantitative Y
+plots. It uses the normalized encodings, independent of current row count,
+so a filtered minimum at the axis remains legible. Explicit author padding
+keeps its native precedence.
 Network consumes its library style values and Diagram passes its product font
 to Mermaid. Timeline's existing stylesheet projects product tokens into the
 vis-timeline surface, including explicit selected foreground/background for
@@ -8599,6 +8604,11 @@ direct mark selection: only retained direct events receive legend filters, and
 the clear stream resets the same native legend source signal. Unit and layered
 Chart and Dashboard specifications share this compiler contract; the host keeps
 authored event definitions and exported specifications intact.
+An explicit layered plot gives all matching marks the same top-level selection.
+The compiler assembles each forwarded declaration only once within that Vega
+group, after resolving mark interactivity, projections and legend bindings.
+A nested layer shares its parent scope. Separate concatenated views keep
+independent local signal scopes, including when the author targets named views.
 Each native View preowns a uniquely identified Vega Tooltip element. The shared
 top-layer portal resolver mounts it in the nearest dialog/artifact popover, or
 the document body for ordinary inline content, escaping virtual-list layout
