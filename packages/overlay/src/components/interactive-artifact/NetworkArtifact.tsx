@@ -25,7 +25,7 @@ import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
-import { readableNetworkLabelFontSize, selectedNetworkNodeStyle } from "./network-style"
+import { networkLabelText, readableNetworkLabelFontSize, selectedNetworkNodeStyle } from "./network-style"
 import { artifactVisualTheme } from "./theme-color"
 import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 
@@ -57,6 +57,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     const ids = new Set(selection().edges)
     return props.payload.edges.filter((edge) => ids.has(edge.id))
   })
+  const hasSelection = () => selectedNodes().length + selectedEdges().length > 0
   const selectionLabel = () =>
     t("artifact.network.selected", {
       nodes: new Intl.NumberFormat(localeTag()).format(selectedNodes().length),
@@ -147,6 +148,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   const layoutOptions = () => {
     const width = currentGraphViewport()?.width ?? host?.clientWidth ?? 0
     const narrow = width > 0 && width <= 380
+    // Breadth-first overlap avoidance measures nodes, not midpoint captions.
+    // Keep their spacing when the first mount is in the narrow dock.
+    const layered = props.payload.layout === "breadthfirst"
+    const compact = narrow && !(layered && props.payload.edges.some(edge => edge.label))
     return {
       name: props.payload.layout,
       animate: false,
@@ -154,7 +159,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       padding: narrow ? 20 : 48,
       avoidOverlap: true,
       nodeDimensionsIncludeLabels: true,
-      spacingFactor: narrow ? 1.15 : props.payload.layout === "breadthfirst" ? 2.2 : 1.45,
+      spacingFactor: compact ? 1.15 : layered ? 2.2 : 1.45,
       ...(props.payload.layout === "cose"
         ? {
             idealEdgeLength: narrow ? 90 : 145,
@@ -199,7 +204,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       .style()
       .selector("node")
       .style({
-        label: "data(label)",
+        label: networkLabelText,
         color: theme.text,
         "background-color": "data(themeColor)",
         "border-color": theme.surface,
@@ -235,7 +240,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         "font-size": 10,
         color: theme.muted,
         "text-wrap": "wrap",
-        "text-max-width": "80px",
+        "text-max-width": "60px",
         "text-margin-y": 0,
         "text-background-color": theme.surface,
         "text-background-opacity": 1,
@@ -244,7 +249,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       })
       .selector("edge[label]")
       .style({
-        label: "data(label)",
+        label: networkLabelText,
       })
       .selector("edge[?directed]")
       .style({ "target-arrow-shape": "triangle" })
@@ -474,7 +479,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={selectedNodes().length + selectedEdges().length === 0}
+          disabled={!hasSelection()}
           onClick={() => {
             if (!graph) return
             const selected = graph.elements(":selected")
@@ -491,8 +496,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           variant="ghost"
           size="sm"
           tone="neutral"
-          disabled={selectedNodes().length + selectedEdges().length === 0}
-          onClick={() => graph?.elements(":selected").unselect()}
+          aria-disabled={!hasSelection()}
+          onClick={() => {
+            if (hasSelection()) graph?.elements(":selected").unselect()
+          }}
         >
           {t("artifact.network.clear_selection")}
         </Button>
@@ -515,7 +522,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
           host = element
         }}
       />
-      <Show when={selectedNodes().length + selectedEdges().length}>
+      <Show when={hasSelection()}>
         <section class="msg-artifact-network__details" aria-label={selectionLabel()} tabIndex={0}>
           <div role="status">{selectionLabel()}</div>
           <For each={selectedNodes()}>

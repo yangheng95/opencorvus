@@ -97,6 +97,10 @@ test("published CSV retains original group fields while native projection data c
     items: [
       { id: "qa-1", content: "样品检查", kind: "point", start, group: "qa" },
       { id: "all-1", content: "独立事件", kind: "point", start },
+      {
+        id: "qa-2", content: "跨年复核", kind: "range", group: "qa", color: "#157F81",
+        start: "2026-12-31T23:51:00+08:00", end: "2027-01-01T00:07:00+08:00",
+      },
     ],
   }
   const data = artifactTimelineData(payload, "未分组")
@@ -106,5 +110,10 @@ test("published CSV retains original group fields while native projection data c
   const file = artifactExports(payload)[0]!
   if (!("text" in file)) throw new Error("Timeline export must provide CSV text")
   expect(file.mime).toBe("text/csv;charset=utf-8")
-  expect(file.text).toBe(`"id","content","start","end","group"\r\n"qa-1","样品检查","${start}","","qa"\r\n"all-1","独立事件","${start}","",""`)
+  expect(file.text).toBe([
+    '"id","content","start","end","group","groupLabel","kind","color"',
+    `"qa-1","样品检查","${start}","","qa","检验组","point",""`,
+    `"all-1","独立事件","${start}","","","","point",""`,
+    '"qa-2","跨年复核","2026-12-31T23:51:00+08:00","2027-01-01T00:07:00+08:00","qa","检验组","range","#157F81"',
+  ].join("\r\n"))
 })

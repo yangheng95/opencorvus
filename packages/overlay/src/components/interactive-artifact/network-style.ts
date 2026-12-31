@@ -1,3 +1,4 @@
+import type { EdgeSingular, NodeSingular } from "cytoscape"
 import type { ArtifactVisualTheme } from "./theme-color"
 
 declare module "cytoscape" {
@@ -10,6 +11,15 @@ declare module "cytoscape" {
 /** Compute readable Cytoscape label font size when zoomed out below 0.9x. */
 export function readableNetworkLabelFontSize(zoom: number): number {
   return zoom > 0 && zoom < 0.9 ? Math.min(36, Math.max(12, Math.round(11 / zoom))) : 12
+}
+
+const labelWords = new Intl.Segmenter(undefined, { granularity: "word" })
+
+// Cytoscape measures and wraps at whitespace or zero-width spaces. Its
+// "anywhere" mode splits UTF-16 code units, including inside a single glyph.
+export function networkLabelText(element: NodeSingular | EdgeSingular): string {
+  const label: string = element.data("label")
+  return Array.from(labelWords.segment(label), word => word.segment).join("\u200b")
 }
 
 /**

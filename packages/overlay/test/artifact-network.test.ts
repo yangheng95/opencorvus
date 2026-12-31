@@ -49,6 +49,19 @@ test("shared labels and blank queries retain distinct original identities in aut
   expect([...artifactNetworkMatchingIDs(searchable, "\t　")]).toEqual(["supplier-a", "supplier-b", "sensor"])
 })
 
+test("network search matches canonical spellings across original labels, IDs and metadata", () => {
+  const payload = {
+    ...published(),
+    nodes: [
+      { id: "G", label: "Cafe\u0301 ☕ 合影", metadata: { 场地: "Montréal" } },
+      { id: "G-Cafe\u0301", label: "撤场" },
+    ],
+    edges: [],
+  }
+  expect([...artifactNetworkMatchingIDs(payload, "CAFÉ 合影 Montre\u0301al")]).toEqual(["G"])
+  expect([...artifactNetworkMatchingIDs(payload, "G-Café")]).toEqual(["G-Cafe\u0301"])
+})
+
 test("matching reads canonical published metadata alongside independent mutable graph data", () => {
   const graph = artifactNetworkElements(searchable)
   graph[0]!.data.metadata.登记号 = "drawing-only"
@@ -129,7 +142,7 @@ test("projectNetworkViewport scales custom pan and zoom to keep the focal model 
     minZoom: 0.1,
     maxZoom: 4,
   })
-  expect(narrowed.zoom).toBeCloseTo(initialZoom * (340 / 740), 6)
+  expect(narrowed.zoom).toBeCloseTo(initialZoom * (340 / 420), 6)
   expect((340 / 2 - narrowed.pan.x) / narrowed.zoom).toBeCloseTo(centerModelX, 6)
   expect((420 / 2 - narrowed.pan.y) / narrowed.zoom).toBeCloseTo(centerModelY, 6)
 
@@ -168,4 +181,19 @@ test("projectNetworkViewport scales custom pan and zoom to keep the focal model 
   const clampedModelY = (420 / 2 - initialPan.y) / 3.5
   expect((1200 / 2 - clamped.pan.x) / clamped.zoom).toBeCloseTo(clampedModelX, 6)
   expect((800 / 2 - clamped.pan.y) / clamped.zoom).toBeCloseTo(clampedModelY, 6)
+})
+
+test("manual network camera returns to its original pan and zoom after repeated aspect changes", () => {
+  const dock = { width: 360, height: 420 }
+  const inline = { width: 740, height: 420 }
+  const expanded = { width: 1080, height: 480 }
+  let camera = { pan: { x: 52, y: -83 }, zoom: 1.5 }
+  let from = dock
+  for (const to of [expanded, dock, expanded, inline, dock]) {
+    camera = projectNetworkViewport({ ...camera, from, to, minZoom: 0.1, maxZoom: 4 })
+    from = to
+  }
+  expect(camera.zoom).toBeCloseTo(1.5, 6)
+  expect(camera.pan.x).toBeCloseTo(52, 6)
+  expect(camera.pan.y).toBeCloseTo(-83, 6)
 })

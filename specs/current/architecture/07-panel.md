@@ -7816,7 +7816,7 @@ shows the complete collection with its current branch state. Branch activation
 uses the native disclosure toggle and its existing bounded record. The pure tree search supplies the
 same declared-node/ancestor set to filtering and query navigation. Query identity
 and indexed labels, descriptions and scalar metadata reuse the shared text-search
-service's pinned Unicode simple case fold. Every whitespace-separated query term
+service's NFC normalization and pinned Unicode simple case fold. Every whitespace-separated query term
 must occur literally within that same node's original joined fields, using the
 shared all-terms matcher. Matching nodes retain their real ancestor paths. It also serves
 the JSON artifact inspector; published nodes, original JSON text and their
@@ -7926,23 +7926,19 @@ interactive publications use the same body, preserving each renderer's own
 reading, expansion and original-export controls. Inline readers and other Dialog
 forms retain their existing scroll owners.
 
-Native Network uses Cytoscape's label-inclusive node dimensions for every
-supported layout. The common layout baseline keeps its declared layout and
-native fitting behavior with a unit spacing factor outside breadth-first layout,
-while the Compound Spring
-Embedder (CoSE) layout retains its existing force parameters.
-Spacing is calculated from the actual node labels rather than only the circles;
-the renderer does not rewrite labels, invent positions or select another layout
-to hide overlaps. Search context, theme, camera controls and complete node/edge
-exports retain their current ownership.
-Breadth-first Network uses the native spacing factor 1.4 to leave room between
-bottom-anchored node labels, midpoint relationship labels and target arrows.
-Native edge-label anchors, font sizes and authored text remain unchanged.
-Cytoscape owns layout, label bounds, rendering, fitting and selected-edge contrast.
+Native Network keeps the declared Cytoscape layout and includes node labels
+in native spacing. Narrow readers retain the same spacing as the inline reader
+for breadth-first graphs with relationship labels. Node and relationship
+labels offer Unicode word boundaries to the native line wrapper, including
+in continuous Chinese text. Relationship labels use a narrower line width
+to separate adjacent midpoint captions. These break opportunities exist
+only in the renderer's style mapping. Search, details, copy and export use
+the original text. Cytoscape owns layout, anchors, label bounds, rendering,
+fitting and selected-edge contrast.
 Network search derives one matching node-ID set from each published node's original
 ID, label, group and metadata keys and JSON scalar text. Every whitespace-separated
 query term must match literally within that same node through the shared all-terms
-matcher and pinned Unicode simple case fold. Original fields retain their values;
+matcher with NFC normalization and pinned Unicode simple case folding. Original fields retain their values;
 adjacent nodes, edges and mutable graph annotations do not supply query terms.
 That set drives native graph highlighting and the
 localized status count; adjacent context nodes do not inflate the match count.
@@ -7951,11 +7947,13 @@ dimmed context, search controls and complete published-data export.
 Native Network retains one transient automatic fit scope: the full graph or
 current search context. Cytoscape's own resize event reapplies that fit when
 the mounted canvas changes size, including workspace expansion and return.
-User drag-pan, wheel zoom or pinch zoom enters manual camera mode; resizing
-then preserves that native camera. Explicit Fit, clearing or a new search
-requests the corresponding automatic scope again. Cytoscape owns its size
-observer and disposal; the host does not observe the same canvas a second time
-or retain a parallel active pan/zoom snapshot.
+User drag-pan, wheel zoom or pinch zoom enters manual camera mode. On resize
+or restoration, the reader preserves the model point at the center and scales
+zoom by the ratio of the new and old shorter canvas sides. This preserves the
+visible model span on that axis and makes an aspect-ratio round trip reversible
+within the native zoom limits. Explicit Fit, clearing or a new search requests
+the corresponding automatic scope again. The host uses the last applied viewport
+dimensions for this projection. Cytoscape owns the live pan and zoom.
 The graph input boundary creates library-owned mutable element data, including
 independent node metadata. Theme annotations and other graph mutations stay in
 those elements; the original API payload remains the sole source for copy and

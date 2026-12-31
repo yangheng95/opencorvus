@@ -46,7 +46,9 @@ export function projectNetworkViewport(input: {
   }
   const centerModelX = (from.width / 2 - pan.x) / zoom
   const centerModelY = (from.height / 2 - pan.y) / zoom
-  const scale = Math.min(to.width / from.width, to.height / from.height)
+  // Preserve the model span along the shorter side. Taking the smaller
+  // per-axis ratio at each step would lose zoom on every aspect change.
+  const scale = Math.min(to.width, to.height) / Math.min(from.width, from.height)
   const nextZoom = Math.min(maxZoom, Math.max(minZoom, zoom * scale))
   return {
     zoom: nextZoom,

@@ -1,7 +1,7 @@
-import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
+import { unicodeNormalizedCaseFold } from "@opencorvus-ai/util/unicode-search"
 
 export function normalizeSearchText(value: unknown): string {
-  return unicodeSimpleCaseFold(String(value ?? "").trim())
+  return unicodeNormalizedCaseFold(String(value ?? "").trim())
 }
 
 export function matchesSearchParts(query: unknown, parts: readonly unknown[]): boolean {

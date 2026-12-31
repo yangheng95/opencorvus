@@ -1,4 +1,3 @@
-import { normalizeSearchText } from "./text-search"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { assistantMessageFailure, assistantStructuredResponseText } from "../utils/message-part"
 import { isGoalControllerMessage } from "../utils/message"
@@ -27,7 +26,8 @@ function collapseSearchWhitespace(text: string): string {
 }
 
 export function normalizeConversationSearchQuery(query: string): string {
-  return normalizeSearchText(collapseSearchWhitespace(query))
+  // Match the same width-preserving fold as the indexed message segments.
+  return unicodeSimpleCaseFold(collapseSearchWhitespace(query))
 }
 
 /** Project the accepted snapshot once; each query searches that same original message order. */
