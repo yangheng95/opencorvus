@@ -1,4 +1,4 @@
-import { isDecodableText } from "./text-mime"
+import { isDecodableText } from "./text-mime.js"
 import type { Entry, ZipReader as ArchiveReader } from "@zip.js/zip.js"
 
 export const ZIP_PREVIEW_LIMITS = Object.freeze({ bytes: 64 * 1024 * 1024, entries: 2000, memberBytes: 4 * 1024 * 1024 })
