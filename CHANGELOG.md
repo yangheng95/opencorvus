@@ -4,6 +4,52 @@
 
 ## 未发布
 
+## 0.3.20 - 2027-01-01
+
+### zh-CN
+
+#### 升级前请读
+
+- **从 0.3.20 开始，桌面端只自动检查新版本。** 旧版客户端获取本次更新时仍可能自动下载。安装 0.3.20 后，发现下一个版本时会先显示提示，等你点击才下载安装包。
+- 首次启动会自动备份旧数据库并升级到 v45。已有问答内容会保留，无需清空数据库。
+
+#### 新增
+
+- 桌面端可以在独立窗口中打开工作区。各窗口可以分别浏览项目和对话，并共用本地服务。
+- 侧栏更新图标和“设置”中的“关于”页面都提供“下载并安装更新”。下载并验证签名后，应用会询问是否重启安装。取消重启后，在本次运行期间可以继续安装同一份已验证的更新。
+
+#### 调整
+
+- 正式版仍只接收版本更高的正式版，测试版仍可接收版本更高的测试版或正式版。点击“检查更新”只会刷新版本信息。
+- 手动压缩对话时，桌面端会等待服务端完成处理。继续追问已解决的任务时，会重新请求验收。
+
+#### 修复
+
+- 修复附件所在文件夹消失时聊天和任务草稿丢失的问题。项目文件被替换后，重新加载文件时保留正在编辑的草稿。
+- 修复问答提交时自定义文本与选项同名可能丢失原文的问题。改进电子表格编辑提交、文档批注恢复和对话分支产物识别，修复编辑 Markdown 清单后文件快捷键失效的问题。
+
+### en-US
+
+#### Before upgrading
+
+- **Starting with 0.3.20, the desktop app automatically checks for updates and waits for you to start the download.** Earlier clients may still download this release automatically. The new behavior applies to the next update after you install 0.3.20.
+- On first launch, OpenCorvus backs up the previous database and upgrades it to v45. Existing answers are preserved. Keep your current database.
+
+#### Added
+
+- Open a workspace in a separate desktop window. Each window has independent navigation for projects and conversations and shares the local service.
+- Choose **Download and install** from the sidebar update icon or the About page in Settings. After downloading and verifying the signature, OpenCorvus asks you to confirm the restart. If you cancel, the verified package stays ready for the rest of the session while the release is unchanged.
+
+#### Changed
+
+- Stable builds still offer only newer stable releases. Beta builds can offer newer beta or stable releases. **Check for updates** only refreshes version information.
+- Manual conversation compaction now waits for the server to finish. Follow-up requests on resolved missions prompt for fresh acceptance.
+
+#### Fixed
+
+- Chat and Mission drafts survive missing attachment folders. Reloading a replaced project file preserves active edits.
+- Custom answers keep their original text when it matches an option. Spreadsheet edits, document annotations and artifacts from conversation branches are handled more reliably. File shortcuts keep working after edits to Markdown checklists.
+
 ## 0.3.19 - 2026-12-31
 
 ### zh-CN
