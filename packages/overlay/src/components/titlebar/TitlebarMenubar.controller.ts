@@ -321,10 +321,13 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
         unlisten?.()
       })
     }
+    // Editors and file rows may consume the rest of an Alt chord before it
+    // bubbles to the menu. Observe the gesture without handling the action.
+    const cancelBareAlt = (event: KeyboardEvent | PointerEvent) => {
+      if (event instanceof KeyboardEvent && event.key === "Alt") return
+      altPressedOnly = false
+    }
     const onKeyDown = (event: KeyboardEvent) => {
-      // A child editor can consume an Alt chord. Its keydown still means this
-      // is no longer a bare Alt press when the modifier is released.
-      if (event.key !== "Alt") altPressedOnly = false
       if (event.defaultPrevented || isImeKeyboardEvent(event)) return
       const shortcutID = fileShortcutIDForEvent(event, { webHost, nativeMacosMenu })
       if (nativeMacosMenu && !shortcutID) return
@@ -358,7 +361,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
         return
       }
       if (event.key === "Alt" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-        altPressedOnly = true
+        if (!event.repeat) altPressedOnly = true
         event.preventDefault()
         return
       }
@@ -394,9 +397,15 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
       }
     }
     document.addEventListener("keydown", onKeyDown)
-    if (!nativeMacosMenu) document.addEventListener("keyup", onKeyUp)
+    if (!nativeMacosMenu) {
+      document.addEventListener("keydown", cancelBareAlt, true)
+      document.addEventListener("pointerdown", cancelBareAlt, true)
+      document.addEventListener("keyup", onKeyUp)
+    }
     onCleanup(() => {
       document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("keydown", cancelBareAlt, true)
+      document.removeEventListener("pointerdown", cancelBareAlt, true)
       document.removeEventListener("keyup", onKeyUp)
     })
   })

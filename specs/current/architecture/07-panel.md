@@ -10058,10 +10058,10 @@ click. Ordinary shared dialogs own foreground keyboard input: global File/Alt
 shortcuts and native menu actions cannot navigate away from their unsaved forms.
 The command palette itself retains global navigation ownership. Chrome search
 requests obey the same foreground-dialog boundary as its K shortcut.
-The Windows/Linux menubar clears its bare-Alt intent on every non-Alt keydown,
-including events already consumed by a child editor. Releasing Alt after an
-editor's Alt chord therefore retains that editor's focus; a bare Alt press and
-the declared menu access keys keep their existing menu behavior.
+The Windows/Linux menubar cancels a pending bare Alt press on another key
+or a pointer press, including events consumed by a child editor. Releasing Alt
+after a shortcut or an Alt-click leaves focus with that interaction. A bare Alt
+press and the declared menu access keys keep their existing menu behavior.
 
 Theme and language commands describe the current matching appearance preference
 using the same setting values as Appearance. The System theme stays identifiable
