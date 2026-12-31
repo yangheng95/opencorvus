@@ -28,7 +28,11 @@ export function observePdfSelection(region: HTMLElement, controller: DocumentSel
       const part = range.cloneRange()
       if (!host.contains(part.startContainer)) part.setStart(host, 0)
       if (!host.contains(part.endContainer)) part.setEnd(host, host.childNodes.length)
-      const text = part.toString()
+      // PDF.js represents line endings with <br>, which Range.toString() skips.
+      // Work on the clipped page only, leaving the live selection untouched.
+      const fragment = part.cloneContents()
+      for (const br of fragment.querySelectorAll("br")) br.replaceWith("\n")
+      const text = fragment.textContent
       if (text.trim()) pages.push({ page, text })
     }
     if (!pages.length) return

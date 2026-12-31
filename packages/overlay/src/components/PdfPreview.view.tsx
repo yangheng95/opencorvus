@@ -84,7 +84,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
     mode,
     inlinePageHeight,
     scrollReading,
-    interruptNavigation,
+    startScroll,
     bindViewport,
     viewportSize,
     renderPage,
@@ -545,10 +545,12 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
               aria-keyshortcuts={zoomIntent() === "page" ? "PageUp PageDown" : undefined}
               aria-busy={!paintedText() || undefined}
               onKeyDown={(event) => {
+                if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+                if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " ", "Tab", "PageUp", "PageDown"].includes(event.key)) {
+                  startScroll()
+                }
                 if (
                   zoomIntent() !== "page" ||
-                  event.defaultPrevented ||
-                  isImeKeyboardEvent(event) ||
                   event.altKey ||
                   event.ctrlKey ||
                   event.metaKey ||
@@ -572,9 +574,9 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                 changePage(page() + (forward ? 1 : -1))
               }}
               onScroll={scrollReading.schedule}
-              onWheel={interruptNavigation}
-              onTouchStart={interruptNavigation}
-              onPointerDown={interruptNavigation}
+              onWheel={startScroll}
+              onTouchStart={startScroll}
+              onPointerDown={startScroll}
               ref={bindViewport}
             >
               <Show when={viewportSize().width > 0 && currentDocument()} keyed>

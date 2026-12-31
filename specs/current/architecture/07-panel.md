@@ -864,6 +864,17 @@ paint own readiness and first/last-page bounds. Modified keys and focused
 inputs, annotation links and controls keep their own behavior; numeric/fit-width
 zoom retains native within-page scrolling. The Fit page control and reading
 region expose the same localized keyboard guidance and applicable shortcuts.
+When a focused text layer retires during a resize, the persistent reading
+region retains keyboard focus. PDF excerpts preserve the text layer's explicit
+line breaks within each selected page. A comment in progress owns its captured
+excerpt across layout repaints of the same document. Changing the document or
+conversation, explicit page navigation, cancellation or a new selection retires
+that excerpt. An unconfirmed text selection belongs to its painted layer.
+In continuous mode multiple pages can share one final scroll position. The
+explicit destination remains current across layout changes until the reader
+scrolls to a different position. Manual scrolling selects the largest visible
+page by area. Ties favor the earliest page in reading order, or the latest
+page at the bottom of the document.
 The same reader exposes the document's original outline through its current
 PDFDocumentProxy and one owned resource. A bounded, independently scrolling
 contents region in the existing header preserves original titles, order and

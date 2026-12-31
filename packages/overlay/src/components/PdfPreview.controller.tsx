@@ -490,7 +490,7 @@ export function createPdfPreview(props: Parameters<typeof createPdfReading>[0]) 
     mode,
     inlinePageHeight,
     scrollReading,
-    interruptNavigation,
+    startScroll: reading.startScroll,
     bindViewport,
     viewportSize,
     renderPage,

@@ -6018,7 +6018,7 @@
   "code_editor.cursor_position": "第 {{line}} 行，第 {{column}} 列",
   "code_editor.selection_chars": "已选 {{chars}} 字符",
   "code_editor.selection_lines": "已选 {{lines}} 行，{{chars}} 字符",
-  "file_editor.add_selection_to_chat": "将选中代码添加到对话",
+  "file_editor.add_selection_to_chat": "将选中内容添加到对话",
   "file_editor.reference_in_chat": "在对话中引用此文件",
   "file_editor.add_to_chat_short": "添加到对话",
   "file_editor.reveal_folder": "在文件树中定位 {{path}}",

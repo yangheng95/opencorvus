@@ -182,8 +182,16 @@ export function createPdfReading(props: {
     return () => {
       if (mounted.get(item.page) !== item) return
       mounted.delete(item.page)
-      const selection = props.selection?.snapshot()?.selection
-      if (selection?.kind === "pdf" && selection.pages.some((p) => p.page === item.page)) props.selection?.clear()
+      if (document.activeElement === item.host && viewportHost?.contains(item.host)) {
+        viewportHost.focus({ preventScroll: true })
+      }
+      // A comment owns a locked excerpt of this document across layout paints.
+      // Navigation and changes of selection owner retire it.
+      const controller = props.selection
+      if (controller && !controller.commenting()) {
+        const selection = controller.snapshot()?.selection
+        if (selection?.kind === "pdf" && selection.pages.some((p) => p.page === item.page)) controller.clear()
+      }
       if (pending?.range && item.host.contains(pending.range.startContainer)) pending.range = undefined
       invalidatePaint((n) => n + 1)
     }
@@ -208,9 +216,21 @@ export function createPdfReading(props: {
     }
   }
 
+  // Virtualized pages can move the scroll offset as their sizes settle.
+  // Measure movement from reader input so layout alone cannot pick a new page.
+  let scrollOrigin: { left: number; top: number } | undefined
+  function startScroll() {
+    interruptNavigation()
+    if (viewportHost) scrollOrigin ??= { top: viewportHost.scrollTop, left: viewportHost.scrollLeft }
+  }
+
   function rememberReading(save: boolean) {
+    if (!scrollOrigin || !viewportHost || pending) return
+    const { scrollTop: top, scrollLeft: left } = viewportHost
+    if (scrollOrigin.top === top && scrollOrigin.left === left) return
     const box = readingBox()
-    if (pending || !box || !currentDocument() || hasRunningLayoutAnimation(viewportHost!)) return
+    if (!box || !currentDocument() || hasRunningLayoutAnimation(viewportHost)) return
+    const atEnd = top > 0 && viewportHost.scrollHeight - viewportHost.clientHeight - top <= 1
     let best = 0
     let next = page()
     let position = anchor
@@ -219,12 +239,14 @@ export function createPdfReading(props: {
       const area =
         Math.max(0, Math.min(rect.right, box.left + box.width) - Math.max(rect.left, box.left)) *
         Math.max(0, Math.min(rect.bottom, box.top + box.height) - Math.max(rect.top, box.top))
-      if (area <= best) continue
+      // Equal-sized pages may be mounted out of order by the virtual list.
+      if (!area || area < best || (area === best && (atEnd ? number < next : number > next))) continue
       best = area
       next = number
       position = pdfAnchor((box.left - rect.left) / rect.width, (box.top - rect.top) / rect.height)
     }
     if (!best) return
+    scrollOrigin = { top, left }
     const changed = page() !== next || anchor.x !== position.x || anchor.y !== position.y
     anchor = position
     setPage(next)
@@ -283,7 +305,10 @@ export function createPdfReading(props: {
       )
     } else {
       viewport.scrollLeft += rect.left - box.left + anchor.x * rect.width
-      viewport.scrollTop += rect.top - box.top + anchor.y * rect.height
+      const offset = anchor.y * rect.height
+      // In a continuous list the next page cannot supply scroll space for this one.
+      const withinPage = continuous() ? Math.min(offset, Math.max(0, rect.height - box.height)) : offset
+      viewport.scrollTop += rect.top - box.top + withinPage
       const outer = viewport.closest<HTMLElement>(".msg-artifact-file__pdf-preview")
       if (outer && outer.scrollTop !== 0) {
         outer.scrollTop = 0
@@ -296,6 +321,7 @@ export function createPdfReading(props: {
   })
 
   function restorePosition(save = false, focus?: HTMLElement, range?: Range) {
+    scrollOrigin = undefined
     pending = { sequence: navigationSequence, number: page(), save, focus, range }
     restoreReading.schedule()
   }
@@ -394,7 +420,7 @@ export function createPdfReading(props: {
     refetchOutline, findStatus, currentPage, inlinePageHeight, zoom, zoomLabel, canPreviousPage, canNextPage,
     canZoomOut, canZoomIn, frames, visible, windowPages, setWindowPages, mounted, paintRevision, paintedText, noText,
     pool, mode, setMode, continuous, thumbnails, setThumbnails, pages, estimate, observePage, publish, scrollReading,
-    restoreReading, restorePosition, interruptNavigation, changePage, updateLayout, rotatePage, changeZoom, source,
+    restoreReading, restorePosition, interruptNavigation, startScroll, changePage, updateLayout, rotatePage, changeZoom, source,
     rememberView, viewportFor,
     get navigationControls() { return navigationControls },
     set navigationControls(value: typeof navigationControls) { navigationControls = value },
