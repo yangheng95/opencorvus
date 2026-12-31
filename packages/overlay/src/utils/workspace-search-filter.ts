@@ -30,6 +30,24 @@ export function searchMatchKey(path: string, lineNumber: number, directory: stri
   return `${searchPathKey(path, directory)}:${lineNumber}`
 }
 
+export function retainDismissedSearchRows(
+  dismissed: ReadonlyMap<string, string>,
+  groups: readonly WorkspaceSearchFileGroup[],
+  directory: string,
+): Map<string, string> {
+  const retained = new Map<string, string>()
+  if (!dismissed.size) return retained
+  // Another row in this file may have been replaced. A different row at the
+  // same position must be presented for review on the next search.
+  for (const group of groups) {
+    for (const match of group.matches) {
+      const key = searchMatchKey(match.path, match.lineNumber, directory)
+      if (dismissed.get(key) === match.lineText) retained.set(key, match.lineText)
+    }
+  }
+  return retained
+}
+
 export function workspaceSearchDismissRowLabel(
   match: Pick<WorkspaceSearchMatch, "submatches">,
   translate: (key: string, vars?: Record<string, string | number>) => string,

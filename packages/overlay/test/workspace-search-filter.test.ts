@@ -5,6 +5,7 @@ import {
   excludedLinesForFile,
   filterWorkspaceSearchGroups,
   formatWorkspaceSearchResultsForCopy,
+  retainDismissedSearchRows,
   searchMatchKey,
   validateWorkspaceSearchRegex,
 } from "../src/utils/workspace-search-filter"
@@ -48,6 +49,23 @@ describe("workspace-search-filter", () => {
       openEditorsOnly: true,
     })
     expect(openOnly.map((g) => g.path)).toEqual(["src/b.ts"])
+  })
+
+  test("a refreshed replacement scope keeps an unchanged exclusion and exposes new content at a dismissed position", () => {
+    const directory = "C:/repo"
+    const [first, second] = groups
+    const excluded = first!.matches[1]!
+    const changed = { ...second!.matches[0]!, lineText: "export const foo = 7" }
+    const refreshed = [{ ...first!, matches: [excluded] }, { ...second!, matches: [changed] }]
+    const dismissed = new Map([
+      [searchMatchKey("src\\a.ts", 5, directory), excluded.lineText],
+      [searchMatchKey("src/b.ts", 1, directory), second!.matches[0]!.lineText],
+    ])
+    const retained = retainDismissedSearchRows(dismissed, refreshed, directory)
+    const dismissedMatchKeys = new Set(retained.keys())
+    expect(excludedLinesForFile("src/a.ts", dismissedMatchKeys, directory)).toEqual(new Set([5]))
+    expect(filterWorkspaceSearchGroups(refreshed, { directory, dismissedFiles: new Set(), dismissedMatchKeys }))
+      .toEqual([refreshed[1]!])
   })
 
   test("POSIX editor filtering and excluded rows preserve literal backslashes", () => {
