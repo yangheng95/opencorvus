@@ -632,6 +632,8 @@
   "chat.attach_folder_drop_web": "Folders cannot be dropped directly here ({{names}}). Drop individual files instead, or open the desktop app to attach a folder.",
   "chat.attach_folder_drop_desktop": "Folders cannot be dropped directly here ({{names}}). Use Add a folder from More actions, or drop individual files instead.",
   "chat.attach_folder_failed": "Could not reference the selected folder: {{error}}",
+  "chat.attach_folder_unavailable": "The attached folder “{{name}}” is unavailable at {{path}}. Remove it and select the folder again. Your draft is saved.",
+  "chat.attach_folder_check_failed": "Could not verify the attached folder “{{name}}”. Check your connection and try again.",
   "chat.attachment.remove": "Remove attachment: {{name}}",
   "chat.attachment.preview": "Review attachment: {{name}}",
   "chat.attachment.duplicate_label": "{{position}} · {{name}}",

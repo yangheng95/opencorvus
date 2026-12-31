@@ -7,6 +7,9 @@ import { createComposerPrediction } from "../services/composer-prediction"
 import { boardStore } from "../store/board"
 import { refreshWorkLedgerViews } from "../app/composer-runtime"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { readStoredFolderPath } from "../services/attachment-reference"
+import { checkWorkspaceDirectory, readWorkspaceDirectoryFailure } from "../services/workspace"
+import { formatErrorDetails } from "../services/diagnostics"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
@@ -336,19 +339,43 @@ export function createComposerSubmission(
             }
           : undefined
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
+      const requestKey = props.referenceCatalogKey
+      const canResume = () => {
+        if (!ownsScope() || props.referenceCatalogKey !== requestKey || text() !== authoredText) return false
+        const current = captureComposerDraftRevision(submittedDraftKey)
+        return authored && current && sameComposerDraftRevision(authored, current) &&
+          composerEnabled() && !fileEditorReserved() && !uploadingCount() && modelState().available && !parkedEditPending()
+      }
+      // A stored manifest survives moves and deletions of its local folder.
+      // Check before clearing a draft, creating a session, or enqueueing input.
+      const folders = sentAttachments.flatMap((item, index) => item.kind === "folder" ? [{ item, index }] : [])
+      if (folders.length) {
+        const checks = await Promise.allSettled(folders.map(async ({ item }) => {
+          const path = await readStoredFolderPath(item.url, authority)
+          await checkWorkspaceDirectory(path, authority)
+        }))
+        if (!canResume()) return
+        for (const [position, check] of checks.entries()) {
+          if (check.status === "fulfilled") continue
+          const { item, index } = folders[position]!
+          const failure = readWorkspaceDirectoryFailure(check.reason)
+          const name = files.attachmentDisplayLabel(item, index)
+          const message = failure && "directory" in failure
+            ? t("chat.attach_folder_unavailable", { name, path: failure.directory })
+            : t("chat.attach_folder_check_failed", { name })
+          showComposerMessage("folder-check", message, {
+            title: t("chat.send_failed_title"), kind: "error", details: formatErrorDetails(check.reason),
+          })
+          return
+        }
+      }
       if (directives.squadIDs.length) {
         const selection = props.expertSquadSelection
         if (selection.status === "pending") {
           if (!selection.promise) return
-          const requestKey = props.referenceCatalogKey
           const resolved = await selection.promise
           // Only this draft's own completion may resume the original submit.
-          if (!resolved || resolved !== props.expertSquadSelection || !ownsScope() ||
-            props.referenceCatalogKey !== requestKey || text() !== authoredText) return
-          const current = captureComposerDraftRevision(submittedDraftKey)
-          if (!authored || !current || !sameComposerDraftRevision(authored, current)) return
-          if (!composerEnabled() || fileEditorReserved() || uploadingCount() ||
-            !modelState().available || parkedEditPending()) return
+          if (!resolved || resolved !== props.expertSquadSelection || !canResume()) return
         }
         const result = props.expertSquadSelection
         if (result.status !== "ready" || authored?.entry.text !== authoredText) return

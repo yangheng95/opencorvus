@@ -632,6 +632,8 @@
   "chat.attach_folder_drop_web": "当前浏览器不支持直接拖入文件夹（{{names}}）。请改用拖入单个文件，或在桌面应用中添加文件夹。",
   "chat.attach_folder_drop_desktop": "不支持直接拖入文件夹（{{names}}）。请通过“更多操作”中的“添加文件夹”选择目录，或改用拖入单个文件。",
   "chat.attach_folder_failed": "无法引用所选文件夹：{{error}}",
+  "chat.attach_folder_unavailable": "附件“{{name}}”的原目录已不可用（{{path}}）。请移除该附件并重新选择文件夹。草稿已保留。",
+  "chat.attach_folder_check_failed": "无法检查附件“{{name}}”对应的文件夹。请检查连接后重试。",
   "chat.attachment.remove": "移除附件：{{name}}",
   "chat.attachment.preview": "查看附件：{{name}}",
   "chat.attachment.duplicate_label": "{{position}} · {{name}}",

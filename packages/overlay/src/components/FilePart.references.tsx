@@ -1,11 +1,11 @@
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
-import { DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
+import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { createSignal, Show, onCleanup } from "solid-js"
-import { captureApiAuthority, fetchResourceAsBlob, isApiAuthorityCurrent } from "../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { OriginalFileDownload } from "./OriginalFileDownload"
-import { attachmentDownloadFilename } from "../services/attachment-reference"
+import { attachmentDownloadFilename, readStoredFolderPath } from "../services/attachment-reference"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
@@ -47,10 +47,7 @@ export function FolderReference(props: { url: string; name: string; label: strin
         origin,
       }, async () => {
         if (!stored) return serverFileUrlPath(url, directory)
-        if (!isStoredAttachmentUrl(url)) throw new TypeError("Invalid stored folder reference URL")
-        const blob = await fetchResourceAsBlob(url, { authority, signal })
-        const manifest = JSON.parse(await blob.text())
-        return DirectoryReferenceManifestSchema.parse(manifest).path
+        return readStoredFolderPath(url, authority, signal)
       }, () => ownsSource() && projectDirectoryKey(activeDirectory()) === projectDirectoryKey(directory))
       if (ownsSource() && result === "outside-project") setFailure({ kind: result })
     } catch (cause) {

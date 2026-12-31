@@ -16,7 +16,7 @@ import {
 import { AppLog } from "../utils/log"
 import { formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
-import { apiJson, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "./api"
+import { apiJson, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
 import { type ProjectEditorID } from "./host-transport"
 import { nativeMessage, showAppDialog, type AppDialogOpenOptions } from "./app-dialog"
@@ -198,6 +198,14 @@ export async function pickDirectory(start?: string): Promise<string> {
   return selected
 }
 
+export async function checkWorkspaceDirectory(path: string, authority: ApiAuthority, signal?: AbortSignal): Promise<string> {
+  assertApiAuthorityCurrent(authority)
+  const query = new URLSearchParams({ path })
+  const checked = await apiJson<{ directory: string }>(`global/projects/check-directory?${query}`, { authority, signal })
+  assertApiAuthorityCurrent(authority)
+  return checked.directory
+}
+
 /** Choose a server-side directory through this host's declared UI capability. */
 export async function chooseWorkspaceDirectory(options: {
   title: string
@@ -226,15 +234,8 @@ export async function chooseWorkspaceDirectory(options: {
     confirmErrorSummary: workspaceDirectoryCheckSummary,
     onConfirm: async (value, signal) => {
       if (!signal) throw new Error("Cancellable directory check requires its dialog signal")
-      assertApiAuthorityCurrent(authority)
       const directory = normalizeWorkspaceDirectoryInput(String(value ?? ""))
-      const query = new URLSearchParams({ path: directory })
-      const checked = await apiJson<{ directory: string }>(`global/projects/check-directory?${query}`, {
-        authority,
-        signal,
-      })
-      assertApiAuthorityCurrent(authority)
-      checkedDirectory = checked.directory
+      checkedDirectory = await checkWorkspaceDirectory(directory, authority, signal)
     },
     cancel: true,
     okLabel: options.okLabel,
