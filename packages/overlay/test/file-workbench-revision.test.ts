@@ -18,6 +18,8 @@ import {
   selectedFileTarget,
 } from "../src/services/file-workbench"
 
+const historyID = expect.any(String)
+
 afterEach(async () => {
   await closeFileEditor()
   __setHostTransportForTest(undefined)
@@ -29,7 +31,7 @@ test("a checkout notification refreshes the current file at the canonical projec
   const before = fileEditorDiskChangeRevision()
   observeFileWorkbenchCheckout("c:\\REVIEW\\BRANCH")
   expect({ target: selectedFileTarget(), revision: fileEditorDiskChangeRevision() }).toEqual({
-    target: { directory, path: "checklist.txt" },
+    target: { historyID, directory, path: "checklist.txt" },
     revision: before + 1,
   })
 })
@@ -42,6 +44,7 @@ test.each([
 ] as const)("%s rechecks the exact file belonging to the current editor owner", async (_trigger, notification, path) => {
   const directory = "C:/Review/Project"
   await openFileEditor(path, { directory })
+  const owner = selectedFileTarget()
   const checks: ReturnType<typeof selectedFileTarget>[] = []
   const release = registerFileEditorBeforeNavigate({
     confirmLeave: async () => null,
@@ -55,7 +58,8 @@ test.each([
   })
   try {
     requestOpenFileDiskCheck(notification)
-    expect(checks).toEqual([{ directory, path }])
+    expect(checks).toEqual([{ directory, path, historyID }])
+    expect(checks[0]).toBe(owner)
   } finally {
     release()
   }
@@ -101,10 +105,10 @@ test.each([
     const range = { startLine: 2, endLine: 3 }
     expect(await openFileReference(absolute, { directory }, range)).toBe(true)
     expect({ target: selectedFileTarget(), revision: fileEditorRevealRevision() }).toEqual({
-      target: { directory, path: relative, range }, revision: before + 1,
+      target: { historyID, directory, path: relative, range }, revision: before + 1,
     })
     expect(await openFileReference(relative, { directory }, range)).toBe(true)
-    expect(selectedFileTarget()).toEqual({ directory, path: relative, range })
+    expect(selectedFileTarget()).toEqual({ historyID, directory, path: relative, range })
   } finally {
     release()
   }
@@ -113,9 +117,10 @@ test.each([
 test("external citations and explicitly opened attachments retain exact source identities", async () => {
   const scope = { directory: "/repo" }
   await openFileReference("/repo-other/note.md", scope)
-  expect(selectedFileTarget()).toEqual({ ...scope, path: "/repo-other/note.md", sourceAbsolutePath: "/repo-other/note.md" })
+  expect(selectedFileTarget()).toEqual({ historyID, ...scope, path: "/repo-other/note.md", sourceAbsolutePath: "/repo-other/note.md" })
   await openSourceFileEditor("/repo/.opencorvus/blob.txt", scope, undefined, "研究附件.txt")
   expect(selectedFileTarget()).toEqual({
+    historyID,
     ...scope, path: "/repo/.opencorvus/blob.txt", sourceAbsolutePath: "/repo/.opencorvus/blob.txt", displayName: "研究附件.txt",
   })
 })
@@ -133,12 +138,12 @@ test("revealing another Markdown heading preserves its current file and draft ow
     const revision = fileEditorRevealRevision()
     expect(await openFileReference("/repo/notes.md", scope, { markdownSection: "results" })).toBe(true)
     expect({ target: selectedFileTarget(), revision: fileEditorRevealRevision() }).toEqual({
-      target: { ...scope, path: "notes.md", markdownSection: "results" },
+      target: { historyID, ...scope, path: "notes.md", markdownSection: "results" },
       revision: revision + 1,
     })
     expect(await openFileReference("./notes.md", scope, { markdownSection: "results-1" })).toBe(true)
     expect({ target: selectedFileTarget(), revision: fileEditorRevealRevision() }).toEqual({
-      target: { ...scope, path: "notes.md", markdownSection: "results-1" },
+      target: { historyID, ...scope, path: "notes.md", markdownSection: "results-1" },
       revision: revision + 2,
     })
   } finally {
@@ -217,7 +222,7 @@ test("revealing a heading in the current file keeps the previous document's exac
     displayName: "Guide source", documentPosition: position,
   })
   await openFileEditor("guide.md", { directory: "/other-project" })
-  expect(selectedFileTarget()).toEqual({ directory: "/other-project", path: "guide.md" })
+  expect(selectedFileTarget()).toEqual({ historyID, directory: "/other-project", path: "guide.md" })
 })
 
 test.each([
@@ -247,7 +252,7 @@ test.each([
     const range = { startLine: 2, endLine: 2, startColumn: 9 }
     expect(await openFileReference(reference, scope, range)).toBe(true)
     expect({ target: selectedFileTarget(), reveal: fileEditorRevealRevision() }).toEqual({
-      target: { ...scope, path: "notes.md", range }, reveal: reveal + 1,
+      target: { historyID, ...scope, path: "notes.md", range }, reveal: reveal + 1,
     })
   } finally {
     release()
@@ -260,7 +265,7 @@ test.each([
   ["//host/share/repo", "//host/share/repo/../outside.md"],
 ])("absolute references outside the reduced project keep their exact source target in %s", async (directory, path) => {
   expect(await openFileReference(path, { directory })).toBe(true)
-  expect(selectedFileTarget()).toEqual({ directory, path, sourceAbsolutePath: path })
+  expect(selectedFileTarget()).toEqual({ historyID, directory, path, sourceAbsolutePath: path })
 })
 
 test.each([
@@ -270,12 +275,13 @@ test.each([
   ["/repo", "note.md ", "note.md "],
 ])("editor target retains filename identity for %s / %s", async (directory, path, expected) => {
   expect(await openFileEditor(path, { directory }, { startLine: 1, endLine: 2 })).toBe(true)
-  expect(selectedFileTarget()).toEqual({ directory, path: expected, range: { startLine: 1, endLine: 2 } })
+  expect(selectedFileTarget()).toEqual({ historyID, directory, path: expected, range: { startLine: 1, endLine: 2 } })
 })
 
 test("read-only source target preserves a POSIX filename suffix", async () => {
   expect(await openSourceFileEditor("/outside/file\\name.md ", { directory: "/repo" })).toBe(true)
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "/repo", path: "/outside/file\\name.md ", sourceAbsolutePath: "/outside/file\\name.md ",
   })
 })
@@ -285,7 +291,7 @@ test("every accepted range-free open emits a reveal revision with its exact reso
   expect(await openFileEditor("acceptance-note.md", { directory: "/repo" })).toBe(true)
   const target = selectedFileTarget()
   expect({ target, revision: fileEditorRevealRevision() }).toEqual({
-    target: { directory: "/repo", path: "acceptance-note.md" },
+    target: { historyID, directory: "/repo", path: "acceptance-note.md" },
     revision: beforeOpen + 1,
   })
   expect(await openFileEditor("acceptance-note.md", { directory: "/repo" })).toBe(true)
@@ -295,7 +301,7 @@ test("every accepted range-free open emits a reveal revision with its exact reso
   })
   expect(await openFileEditor("next-note.md", { directory: "/repo" })).toBe(true)
   expect({ target: selectedFileTarget(), revision: fileEditorRevealRevision() }).toEqual({
-    target: { directory: "/repo", path: "next-note.md" },
+    target: { historyID, directory: "/repo", path: "next-note.md" },
     revision: beforeOpen + 3,
   })
 })
@@ -306,11 +312,12 @@ test("source display names update the selected target while retaining the exact 
   const before = fileEditorRevealRevision()
   expect(await openSourceFileEditor(source, scope, { startLine: 24, endLine: 24 }, "研究记录.md")).toBe(true)
   expect(selectedFileTarget()).toEqual({
+    historyID,
     ...scope, path: source, sourceAbsolutePath: source, displayName: "研究记录.md", range: { startLine: 24, endLine: 24 },
   })
   expect(await openSourceFileEditor(source, scope, { startLine: 24, endLine: 24 }, "原始名称.md")).toBe(true)
   expect({ target: selectedFileTarget(), reveal: fileEditorRevealRevision() }).toEqual({
-    target: { ...scope, path: source, sourceAbsolutePath: source, displayName: "原始名称.md", range: { startLine: 24, endLine: 24 } },
+    target: { historyID, ...scope, path: source, sourceAbsolutePath: source, displayName: "原始名称.md", range: { startLine: 24, endLine: 24 } },
     reveal: before + 2,
   })
 })
@@ -319,6 +326,7 @@ test("file editor navigation retains and updates the exact cited line range", as
   await openFileEditor("src/source.ts", { directory: "/repo" }, { startLine: 12, endLine: 18 })
 
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "/repo",
     path: "src/source.ts",
     range: { startLine: 12, endLine: 18 },
@@ -327,6 +335,7 @@ test("file editor navigation retains and updates the exact cited line range", as
   await openFileEditor("src/source.ts", { directory: "/repo" }, { startLine: 41, endLine: 41 })
 
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "/repo",
     path: "src/source.ts",
     range: { startLine: 41, endLine: 41 },
@@ -342,12 +351,13 @@ test("column navigation preserves each precise target and its reveal revision", 
   for (const [index, startColumn] of [9, 24, 24].entries()) {
     expect(await openFileEditor("src/source.ts", { directory: "/repo" }, { startLine: 7, endLine: 7, startColumn })).toBe(true)
     expect({ target: selectedFileTarget(), revision: fileEditorRevealRevision() }).toEqual({
-      target: { directory: "/repo", path: "src/source.ts", range: { startLine: 7, endLine: 7, startColumn } },
+      target: { historyID, directory: "/repo", path: "src/source.ts", range: { startLine: 7, endLine: 7, startColumn } },
       revision: before + index + 1,
     })
   }
   expect(await openSourceFileEditor("/outside/source.ts", { directory: "/repo" }, { startLine: 7, endLine: 7, startColumn: 24 })).toBe(true)
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "/repo", path: "/outside/source.ts", sourceAbsolutePath: "/outside/source.ts",
     range: { startLine: 7, endLine: 7, startColumn: 24 },
   })
@@ -361,6 +371,7 @@ test("absolute source navigation retains the exact read-only source path", async
   )
 
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "D:\\active-project",
     path: "C:\\external-worktree\\src\\source.ts",
     sourceAbsolutePath: "C:\\external-worktree\\src\\source.ts",
@@ -374,6 +385,7 @@ test("absolute source navigation retains the exact read-only source path", async
   )
 
   expect(selectedFileTarget()).toEqual({
+    historyID,
     directory: "/active-project",
     path: "/external-worktree/src/source.ts",
     sourceAbsolutePath: "/external-worktree/src/source.ts",

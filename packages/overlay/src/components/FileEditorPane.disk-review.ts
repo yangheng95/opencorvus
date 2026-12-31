@@ -46,7 +46,7 @@ export function createDiskReview(
     bumpDraftRevision, setDraft,
   } = preview
 
-  type Baseline = Pick<FileContent, "content" | "revision" | "resourceID" | "formatWarning">
+  type Baseline = Pick<FileContent, "content" | "revision" | "resourceID" | "entryIdentity" | "formatWarning">
   const [savedBaseline, setSavedBaseline] = createSignal<(Baseline & { committedDraftRevision?: number }) | null>(null)
   function getSavedSnapshot() {
     const saved = savedBaseline()
@@ -296,7 +296,7 @@ export function createDiskReview(
         disk !== comparedDiskForBase()) return
     batch(() => {
       setAcceptedContent({ value: disk, target: read.target, readerAuthority: read.authority })
-      setSavedBaseline({ content: disk.content, revision: disk.revision, resourceID: disk.resourceID })
+      setSavedBaseline({ content: disk.content, revision: disk.revision, resourceID: disk.resourceID, entryIdentity: disk.entryIdentity })
       setLoadedObservationKey(read.observationKey)
       // The adopted snapshot replaces the base that produced this conflict.
       if (needsDiskComparison()) setError(null)

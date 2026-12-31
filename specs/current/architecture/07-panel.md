@@ -2886,9 +2886,17 @@ After rejoining the notification stream, the editor checks the open project file
 once against the disk snapshot. A changed clean file accepts that content. A
 changed file with edits keeps the original editing base and draft and shows the
 disk comparison action. An unchanged editable snapshot keeps the existing view.
-Returning to the open File tab or showing the workbench again requests the same
-check for the retained accepted project content, scoped to its file and current
-connection. This also observes edits made outside OpenCorvus before the return.
+Returning to the open File tab, showing the workbench, returning to a visible
+document or switching between established source, split and preview views
+requests the same check for the active project file and current connection.
+Visibility and window focus events in the same frame share a read. The initial
+view selected by a file read does not trigger another read. This also observes
+edits made outside OpenCorvus before the return.
+An active editable project file also checks its physical entry on the Explorer
+refresh interval while visible and online. A missing or replaced entry requests
+the same disk check. Reads, saves and adopted comparisons retain the entry
+identity in the editing baseline. The entry check detects replacement, while
+the content revision still governs edits, including writes to the same entry.
 Read-only encoded previews derive their source from the accepted bytes. Identical
 bytes retain the existing PDF page and image view; changed bytes enter the same
 preview resource lifecycle. Download-only binary content accepts current metadata.

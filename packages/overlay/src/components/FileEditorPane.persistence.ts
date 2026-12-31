@@ -86,7 +86,9 @@ export function createFilePersistence(
     setSavedDraftCopyPath(undefined)
     bumpDraftRevision(n => n + 1)
     setDraft(canEdit(next) ? next!.content : "")
-    setSavedBaseline(canEdit(next) ? { content: next!.content, revision: next!.revision, resourceID: next!.resourceID } : null)
+    setSavedBaseline(next && canEdit(next) ? {
+      content: next.content, revision: next.revision, resourceID: next.resourceID, entryIdentity: next.entryIdentity,
+    } : null)
   })
 
   // A reader can only be replaced by a successful read of the same baseline.
@@ -224,6 +226,7 @@ export function createFilePersistence(
         const acceptedRevision = bumpDraftRevision(n => n + 1)
         setSavedBaseline({
           content: next.content, revision: next.revision, resourceID: next.resourceID, formatWarning: next.formatWarning,
+          entryIdentity: next.entryIdentity,
           committedDraftRevision: committed && ownsSubmittedDraft ? acceptedRevision : undefined,
         })
         setLoadedObservationKey(observed)
@@ -291,6 +294,9 @@ export function createFilePersistence(
           return failure
         })
         if (sameResource && disk.revision === baseline.revision) {
+          if (disk.entryIdentity !== baseline.entryIdentity) {
+            setSavedBaseline({ ...baseline, entryIdentity: disk.entryIdentity })
+          }
           setLoadedObservationKey(observed)
           const images = previewImages()
           if (images?.reads.size || htmlDependencies.size) {

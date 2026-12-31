@@ -3,7 +3,7 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../service
 import { showAppDialog } from "../services/app-dialog"
 import {
   activeFileTabID, bumpFileWorkbenchRevision, uploadDroppedFiles, closeFileTab,
-  fileEditorAdmissionPhase, fileEditorReserved, registerFileEditorBeforeNavigate,
+  fileEditorAdmissionPhase, fileEditorReserved, loadFileEntries, registerFileEditorBeforeNavigate,
   requestFileExplorerFolder, requestOpenFileDiskCheck, returnToFileDocument,
 } from "../services/file-workbench"
 import { isFileEditorNavigationBusy } from "../services/file-workbench/tab-admission"
@@ -21,6 +21,10 @@ import { canApplyMarkdownWritingCommand } from "../utils/markdown-writing-guard"
 import { resolveMarkdownPreviewActiveFragment, resolveMarkdownSectionHeading } from "../utils/markdown-preview-anchor"
 export { canApplyMarkdownWritingCommand }
 import { activeDirectory } from "../services/workspace"
+import { formatErrorDetails, reportWarning } from "../services/diagnostics"
+import { appStore } from "../store/app"
+import { createVisibilityInterval } from "../utils/visibility-interval"
+import { ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS } from "./FileExplorerPanel.contract"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
@@ -173,49 +177,87 @@ export function createFileDraftActions(
       })
     },
   }, props.tabID)
-  createEffect(on(props.active, (active) => {
+  const activeProjectFile = () => {
     const loaded = acceptedContent()
-    if (
-      active && loaded &&
+    return props.active() && loaded &&
       !loaded.target.sourceAbsolutePath && !loaded.target.attachment &&
-      ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority)
-    ) {
+      ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) ? loaded : undefined
+  }
+  const checkActiveFile = () => {
+    const loaded = activeProjectFile()
+    if (loaded) {
       requestOpenFileDiskCheck({
         directory: loaded.target.directory,
         path: loaded.target.path,
         resourceID: loaded.value.resourceID,
       })
     }
+  }
+  createEffect(on(props.active, checkActiveFile, { defer: true }))
+  createEffect(on(textView, (view, previous) => {
+    // The initial view is selected by the read itself. Later view changes
+    // can expose a retained snapshot even if the host never blurred.
+    if (view && previous) checkActiveFile()
   }, { defer: true }))
+  createEffect(() => {
+    const loaded = activeProjectFile()
+    const entry = savedBaseline()?.entryIdentity
+    if (!loaded || !entry || appStore.connectionStatus !== "online" || detachedDraft() ||
+        comparison() || persistence.pendingDiskUpdate()) return
+    // A host can keep the document visible and focused across external edits.
+    // Stat only the selected path. Content and conflicts still come from reload.
+    const { directory, path } = loaded.target
+    const controller = new AbortController()
+    let reading = false
+    const poll = async () => {
+      if (reading || isBusy() || fileEditorReserved()) return
+      reading = true
+      try {
+        const [node] = await loadFileEntries([path], { directory, authority: loaded.readerAuthority }, controller.signal)
+        if (controller.signal.aborted || activeProjectFile() !== loaded) return
+        const missing = preview.error()?.messageKey === "file_editor.reload_missing"
+        if (node ? missing || node.entryIdentity !== entry : !missing) checkActiveFile()
+      } catch (cause) {
+        if (!controller.signal.aborted && activeProjectFile() === loaded) {
+          reportWarning({ title: t("file_editor.reload_failed"), details: formatErrorDetails(cause) })
+        }
+      } finally {
+        reading = false
+      }
+    }
+    const interval = createVisibilityInterval(poll, ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS)
+    interval.start()
+    onCleanup(() => {
+      interval.dispose()
+      controller.abort()
+    })
+  })
   createEffect(() => {
     if (!props.active()) return
     let blurredIntoIframe = false
+    let frame: number | undefined
+    const onReturn = () => {
+      if (document.visibilityState !== "visible" || frame !== undefined) return
+      // Returning to a browser tab can emit both visibilitychange and focus.
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        if (document.visibilityState === "visible") checkActiveFile()
+      })
+    }
     const onWindowBlur = () => {
       blurredIntoIframe = document.activeElement instanceof HTMLIFrameElement
     }
     const onWindowFocus = () => {
       const fromIframe = blurredIntoIframe
       blurredIntoIframe = false
-      if (fromIframe) return
-      const loaded = acceptedContent()
-      if (
-        !loaded ||
-        loaded.target.sourceAbsolutePath ||
-        loaded.target.attachment ||
-        !ownsFileTarget(loaded.target) ||
-        !isApiAuthorityCurrent(loaded.readerAuthority)
-      ) {
-        return
-      }
-      requestOpenFileDiskCheck({
-        directory: loaded.target.directory,
-        path: loaded.target.path,
-        resourceID: loaded.value.resourceID,
-      })
+      if (!fromIframe) onReturn()
     }
+    document.addEventListener("visibilitychange", onReturn)
     window.addEventListener("blur", onWindowBlur)
     window.addEventListener("focus", onWindowFocus)
     onCleanup(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      document.removeEventListener("visibilitychange", onReturn)
       window.removeEventListener("blur", onWindowBlur)
       window.removeEventListener("focus", onWindowFocus)
     })
