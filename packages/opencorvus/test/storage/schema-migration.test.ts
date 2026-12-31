@@ -1335,7 +1335,9 @@ test("v27 binds an unambiguous historical price while retaining both events and 
     applicationId: DATABASE_APPLICATION_ID, skipRegistryReplay: true, validate() {},
   })
   expect(receipt).toMatchObject({ from: 26, action: "migrated", reconciledSchemaObjects: ["trigger:unsafe"] })
-  expect(read(sqlite, "SELECT * FROM provider_usage_event ORDER BY id")).toEqual(events)
+  expect(read(sqlite, "SELECT * FROM provider_usage_event ORDER BY id")).toEqual(
+    events.map((event) => ({ ...event, project_id: null, provider_activity_id: null, step_ordinal: null })),
+  )
   expect(read(sqlite, "SELECT * FROM rsi_usage_link")).toEqual([{ usage_id: "first", call_id: "call", micro: null }])
   expect(read(sqlite, "SELECT id,priced_usage_id,resolved_micro FROM rsi_budget_resolution"))
     .toEqual([{ id: "settlement", priced_usage_id: "late", resolved_micro: 10 }])
