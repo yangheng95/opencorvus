@@ -3,7 +3,7 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { configure } from "../src/services/api"
 import { composerDraftText, setComposerDraft, workspaceComposerDraftKey } from "../src/services/composer-draft"
-import { createConversationSession, createGlobalConversationSession } from "../src/services/conversation-session"
+import { compactConversationSession, createConversationSession, createGlobalConversationSession } from "../src/services/conversation-session"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { createTauriTransport } from "../src/services/tauri-transport"
@@ -22,7 +22,7 @@ afterEach(() => {
   configure({ serverUrl: DEFAULT_SETTINGS.serverUrl, directory: "" })
 })
 
-function interruptCreation(interrupted: TypeError): TransportRequest[] {
+function interruptSessionRequest(interrupted: TypeError): TransportRequest[] {
   const requests: TransportRequest[] = []
   __setHostTransportForTest({
     kind: "browser",
@@ -31,17 +31,33 @@ function interruptCreation(interrupted: TypeError): TransportRequest[] {
       requests.push(request)
       throw interrupted
     },
-    openStream() { throw new Error("This fixture only handles the creation request") },
-    async native() { throw new Error("This fixture only handles the creation request") },
+    openStream() { throw new Error("This fixture only handles the session request") },
+    async native() { throw new Error("This fixture only handles the session request") },
   } satisfies HostTransport)
   return requests
 }
+
+test("manual compaction waits for the server receipt and carries the caller's cancellation signal", async () => {
+  configure({ serverUrl: "http://isolated-compaction.invalid", directory })
+  const interrupted = new TypeError("The summary receipt was interrupted")
+  const requests = interruptSessionRequest(interrupted)
+  const { signal } = new AbortController()
+  await expect(compactConversationSession({
+    directory, sessionID: "ses_compact", model: "openai/gpt-6.1-sol", signal,
+  })).rejects.toBe(interrupted)
+  expect(requests[0]).toMatchObject({
+    method: "POST", path: "session/ses_compact/summarize", query: { directory },
+    body: { kind: "json", value: { providerID: "openai", modelID: "gpt-6.1-sol", auto: false } },
+    timeoutMilliseconds: null,
+  })
+  expect(requests[0]?.signal).toBe(signal)
+})
 
 test("project conversation retry preserves the exact authored draft and repeats its creation identity", async () => {
   configure({ serverUrl: "http://isolated-conversation-review.invalid", directory })
   setComposerDraft(draftKey, "A user-authored draft")
   const interrupted = new TypeError("The create receipt was interrupted")
-  const requests = interruptCreation(interrupted)
+  const requests = interruptSessionRequest(interrupted)
   const { signal } = new AbortController()
   const options = { directory, experience: "chat" as const, composerDraftKey: draftKey, selectionEpoch: boardStore.selectEpoch, signal }
   await expect(createConversationSession(options)).rejects.toBe(interrupted)
@@ -59,7 +75,7 @@ test("global Work retry keeps its own request identity and authored input", asyn
   configure({ serverUrl: "http://isolated-global-conversation-review.invalid", directory: "" })
   setComposerDraft(globalDraftKey, "An authored Work request")
   const interrupted = new TypeError("The global create receipt was interrupted")
-  const requests = interruptCreation(interrupted)
+  const requests = interruptSessionRequest(interrupted)
   const options = { experience: "work" as const, composerDraftKey: globalDraftKey, selectionEpoch: boardStore.selectEpoch }
   await expect(createGlobalConversationSession(options)).rejects.toBe(interrupted)
   await expect(createGlobalConversationSession(options)).rejects.toBe(interrupted)

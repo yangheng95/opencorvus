@@ -346,13 +346,13 @@ export async function compactConversationSession(input: {
     })
   }
   const params = new URLSearchParams({ directory })
-  return apiJson<boolean>(`session/${encodeURIComponent(sessionID)}/summarize?${params.toString()}`, {
+  return apiJson<boolean>(`session/${encodeURIComponent(sessionID)}/summarize?${params.toString()}`, serverSettledRequest({
     authority: input.authority ?? captureApiAuthority(),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ providerID, modelID, auto: false }),
     signal: input.signal,
-  })
+  }))
 }
 
 export async function selectConversationSession(options: SelectConversationSessionOptions): Promise<string> {
