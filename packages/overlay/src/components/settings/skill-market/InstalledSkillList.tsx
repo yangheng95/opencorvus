@@ -12,7 +12,7 @@ import { SettingsEmpty, SettingsRow, SettingsSurface } from "../layout"
 import { type SkillModel } from "./skill-controller"
 import { type SkillItem } from "./model"
 import { type SkillLoadIssue } from "../../../services/extensions"
-import { skillSourceBadge, skillRemoveKind, skillRemovable, isRemoteUrl } from "./presentation"
+import { skillSourceBadge, isRemoteUrl } from "./presentation"
 
 function formatSkillIssueDetail(issue: SkillLoadIssue): string {
   const kind = issue.kind
@@ -70,6 +70,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
     skillMountTarget,
     handleMountSkillToActiveSquad,
     handleRemoveSkill,
+    removalByName,
     handleUpdateSkill,
     packageUpdateServerConfigured,
     skillOpenLabel,
@@ -377,7 +378,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 {t("skill.update_server")}
                               </Button>
                             </Show>
-                            <Show when={skillRemovable(item)}>
+                            <Show when={removalByName().has(item.name)}>
                               <Button
                                 type="button"
                                 variant="outline"
@@ -385,13 +386,10 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 tone="danger"
                                 disabled={!canMutateSkills()}
                                 aria-busy={loading() || undefined}
-                                title={t("skill.delete_button_title")}
-                                aria-label={`${t("common.delete")}: ${item.name}`}
-                                onClick={() =>
-                                  void handleRemoveSkill(item.source || "", skillRemoveKind(item), item.name)
-                                }
+                                aria-label={`${t("skill.remove_source")}: ${item.name}`}
+                                onClick={() => void handleRemoveSkill(item.name)}
                               >
-                                {t("common.delete")}
+                                {t("skill.remove_source")}
                               </Button>
                             </Show>
                             <Show

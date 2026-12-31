@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { ApiError } from "../src/services/api"
+import { ApiError, captureApiAuthority } from "../src/services/api"
+import { installSkill, deleteSkill, deleteAllSkills, skillRemovalGroups } from "../src/services/extensions"
+import { loadExpertSquadCatalog } from "../src/services/expert-squad"
+import { loadGlobalComposerReferences } from "../src/services/global-composer-references"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -34,6 +37,72 @@ describe.serial("Mission Skill service request ownership", () => {
   afterEach(() => {
     __setHostTransportForTest(undefined)
     setAppStore({ connected: false })
+  })
+
+  test("removal groups all definitions by the source identity submitted to the service", async () => {
+    setAppStore({ connected: true })
+    const source = "D:/kits/reed"
+    const skills = [
+      { name: "birds", source, source_type: "config_path" },
+      { name: "weather", source: "weather-day", source_type: "managed_market" },
+      { name: "plants", source, source_type: "config_path" },
+    ]
+    expect(skillRemovalGroups(skills)).toEqual([
+      { kind: "path", source, names: ["birds", "plants"] },
+      { kind: "market", source: "weather-day", names: ["weather"] },
+    ])
+    const calls: unknown[] = []
+    __setHostTransportForTest(transport(async ({ path, body }) => {
+      calls.push({ path, body })
+      return { status: 200, ok: true, headers: {}, body: path === "skill/installed" ? [] : true }
+    }))
+    await deleteAllSkills({ skills, directory: "D:/project", isCurrentDirectory: () => false })
+    expect(calls).toEqual([
+      { path: "skill/remove", body: { kind: "json", value: { kind: "path", source } } },
+      { path: "skill/remove", body: { kind: "json", value: { kind: "market", source: "weather-day" } } },
+      { path: "skill/installed", body: undefined },
+    ])
+  })
+
+  test("a confirmed skill write separates new reference reads from earlier in-flight requests", async () => {
+    setAppStore({ connected: true })
+    const authority = captureApiAuthority()
+    const scope = { kind: "project" as const, directory: "D:/project", authority }
+    const source = "D:/kits/reed"
+    const release = deferred<void>()
+    const started = deferred<void>()
+    const reads: string[] = []
+    let version = 0
+    __setHostTransportForTest(transport(async ({ path }) => {
+      if (path === "skill/install" || path === "skill/remove") {
+        version++
+        const body = path === "skill/install" ? { source, kind: "path" } : true
+        return { status: 200, ok: true, headers: {}, body }
+      }
+      const body = { path, version }
+      reads.push(path)
+      if (reads.length === 3) started.resolve()
+      if (body.version === 0) await release.promise
+      return { status: 200, ok: true, headers: {}, body }
+    }))
+    const read = () => Promise.all([
+      loadMissionSkillCatalog(scope), loadExpertSquadCatalog(scope), loadGlobalComposerReferences(authority),
+    ])
+    const snapshots = (version: number) => [
+      { path: "mission-skill/catalog", version },
+      { path: "expert-squad/catalog", version },
+      { path: "global/composer-references", version },
+    ]
+    const first = read()
+    await started.promise
+    expect(await installSkill("path", source, "allow", scope)).toEqual({ source, kind: "path" })
+    const installed = read()
+    await deleteSkill(source, "path", scope)
+    const removed = read()
+    release.resolve()
+    expect(await first).toEqual(snapshots(0))
+    expect(await installed).toEqual(snapshots(1))
+    expect(await removed).toEqual(snapshots(2))
   })
 
   test("coalesces one settings request per exact scope while keeping concurrent scopes separate", async () => {

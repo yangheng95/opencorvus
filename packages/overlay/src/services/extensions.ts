@@ -19,6 +19,7 @@ import { appStore, setSkills, setMcp, setSkillMounts } from "../store/app"
 import { apiJson, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { isMcpServerStatus } from "./mcp"
 import { createSkillMatrixOrder } from "./skill-matrix-order"
+import { invalidateReferenceCatalog } from "./reference-catalog-refresh"
 
 // ── Types ──
 
@@ -145,10 +146,6 @@ function requestSkillMatrix(
   }, (matrix) => options.commit !== false && ownsDirectoryRequest(options) ? commitSkillMountMatrix(matrix) : matrix)
 }
 
-/**
- * Returns the removal kind for a skill, used when calling removeSkillSource.
- * Mirrors skillRemoveKind.
- */
 function skillRemoveKind(item: SkillDescriptor): string {
   if (item?.source_type === "managed_market") return "market"
   if (item?.source_type === "managed_git") return "git"
@@ -157,13 +154,18 @@ function skillRemoveKind(item: SkillDescriptor): string {
   return ""
 }
 
-/**
- * Returns true when a skill can be removed (non-builtin, has a source and a
- * known removal kind).
- * Mirrors skillRemovable.
- */
-function skillRemovable(item: SkillDescriptor): boolean {
-  return !item?.builtin && !!item?.source && !!skillRemoveKind(item)
+// The remove endpoint takes a source, which can supply several installed skills.
+export function skillRemovalGroups(skills: readonly SkillDescriptor[]) {
+  const groups = new Map<string, { kind: string; source: string; names: string[] }>()
+  for (const skill of skills) {
+    const kind = skillRemoveKind(skill)
+    if (skill.builtin || !skill.source || !kind) continue
+    const key = JSON.stringify([kind, skill.source])
+    const group = groups.get(key)
+    if (group) group.names.push(skill.name)
+    else groups.set(key, { kind, source: skill.source, names: [skill.name] })
+  }
+  return Array.from(groups.values())
 }
 
 export interface ExtensionLoadIssue {
@@ -248,22 +250,32 @@ export async function loadSkillMountMatrix(options: SkillMountRequestOptions = {
     apiJson<AgentSkillMountMatrix>(skillMountPath("skill/mounts", options), { authority: options.authority }))
 }
 
+async function writeSkillCatalog<T>(path: string, body: unknown, authority: ApiAuthority): Promise<T> {
+  const response = await apiJson<T>(path, {
+    authority,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
+  return response
+}
+
 export async function batchMountSkillToSquad(
   input: { defaultSkillRef: string; expertSquadID?: string; override?: boolean | null },
   options: DirectoryOwnedRequestOptions & { commit?: boolean } = {},
 ): Promise<AgentSkillMountMatrix> {
-  options = { ...options, authority: options.authority ?? captureApiAuthority() }
-  return requestSkillMatrix(options, "write", () =>
-    apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount/batch", options), {
-      authority: options.authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+  const authority = options.authority ?? captureApiAuthority()
+  return requestSkillMatrix({ ...options, authority }, "write", () =>
+    writeSkillCatalog<AgentSkillMountMatrix>(
+      directoryOwnedPath("skill/mount/batch", options),
+      {
         defaultSkillRef: input.defaultSkillRef,
         ...(input.expertSquadID ? { expertSquadID: input.expertSquadID } : {}),
         override: input.override === undefined ? true : input.override,
-      }),
-    }))
+      },
+      authority,
+    ))
 }
 
 export async function loadMcpStatus(options: DirectoryOwnedRequestOptions = {}): Promise<McpStatusResponse> {
@@ -299,12 +311,7 @@ async function removeSkillSource(
   kind: string,
   options: DirectoryOwnedRequestOptions = {},
 ): Promise<void> {
-  await apiJson(directoryOwnedPath("skill/remove", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source, kind }),
-  })
+  await writeSkillCatalog(directoryOwnedPath("skill/remove", options), { source, kind }, options.authority ?? captureApiAuthority())
 }
 
 /**
@@ -319,14 +326,10 @@ export async function installSkill(
 ): Promise<{ source: string; path?: string; kind: string }> {
   const directory = String(options.directory || "").trim()
   if (!directory && kind === "path") throw new Error("Project directory is required for a path Skill source")
-  return await apiJson<{ source: string; path?: string; kind: string }>(
+  return await writeSkillCatalog(
     directory ? directoryOwnedPath("skill/install", options) : "global/skill/install",
-    {
-      authority: options.authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind, value, policy: policy || undefined }),
-    },
+    { kind, value, policy: policy || undefined },
+    options.authority,
   )
 }
 
@@ -346,12 +349,7 @@ export async function installSkillMarket(
   policy: "allow" | "deny",
   authority: ApiAuthority,
 ): Promise<SkillMarketInstallResult> {
-  return await apiJson<SkillMarketInstallResult>("global/skill/market/install", {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, expected_hash: expectedHash, policy }),
-  })
+  return await writeSkillCatalog("global/skill/market/install", { id, expected_hash: expectedHash, policy }, authority)
 }
 
 export type SkillUpdateSource = NonNullable<SkillUpdateData["body"]>["source"]
@@ -363,12 +361,7 @@ export async function updateSkill(
 ): Promise<SkillUpdateResponse> {
   const identity = name.trim()
   if (!identity) throw new Error("Skill name is required for update")
-  return await apiJson(directoryOwnedPath("skill/update", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: identity, source }),
-  })
+  return await writeSkillCatalog(directoryOwnedPath("skill/update", options), { name: identity, source }, options.authority)
 }
 
 export async function importSkillFile(
@@ -377,12 +370,11 @@ export async function importSkillFile(
   policy: "allow" | "deny",
   options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
-  return await apiJson(directoryOwnedPath("skill/import-file", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filename, content, policy: policy || undefined }),
-  })
+  return await writeSkillCatalog(
+    directoryOwnedPath("skill/import-file", options),
+    { filename, content, policy: policy || undefined },
+    options.authority,
+  )
 }
 
 export interface SkillImportPackageFile {
@@ -396,12 +388,11 @@ export async function importSkillPackage(
   policy: "allow" | "deny",
   options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
-  return await apiJson(directoryOwnedPath("skill/import-file", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sourceName, files, policy: policy || undefined }),
-  })
+  return await writeSkillCatalog(
+    directoryOwnedPath("skill/import-file", options),
+    { sourceName, files, policy: policy || undefined },
+    options.authority,
+  )
 }
 
 export async function importSkillArchive(
@@ -410,12 +401,11 @@ export async function importSkillArchive(
   policy: "allow" | "deny",
   options: DirectoryOwnedRequestOptions & { authority: ApiAuthority },
 ): Promise<{ name: string; source: string; kind: "path"; names?: string[]; sources?: string[] }> {
-  return await apiJson(directoryOwnedPath("skill/import-file", options), {
-    authority: options.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filename, archiveBase64, policy: policy || undefined }),
-  })
+  return await writeSkillCatalog(
+    directoryOwnedPath("skill/import-file", options),
+    { filename, archiveBase64, policy: policy || undefined },
+    options.authority,
+  )
 }
 
 /**
@@ -445,13 +435,12 @@ export async function deleteAllSkills(
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
   assertApiAuthorityCurrent(options.authority)
   const skills: readonly SkillDescriptor[] = options.skills ?? await loadInstalledSkills(options)
-  const custom = skills.filter((item) => !item.builtin)
-  const list = custom.filter(skillRemovable)
+  const list = skillRemovalGroups(skills)
   if (list.length === 0) return
   let removalError: unknown
-  for (const item of list) {
+  for (const { source, kind } of list) {
     try {
-      await removeSkillSource(item.source!, skillRemoveKind(item), options)
+      await removeSkillSource(source, kind, options)
     } catch (error) {
       if (error instanceof ApiAuthorityChangedError) throw error
       removalError = error

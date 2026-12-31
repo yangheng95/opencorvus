@@ -2,6 +2,7 @@ import { Feedback } from "../ui/Feedback"
 import type { MissionSkillSettingsResponse } from "@opencorvus-ai/sdk"
 import { Show, batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { invalidateReferenceCatalog } from "../../services/reference-catalog-refresh"
 import { expertSquadSettingsScope, type ExpertSquadCatalogScopeState } from "../../services/expert-squad-scope"
 import { ensureMissionSkillDirectory, loadMissionSkillSettings } from "../../services/mission-skill"
 import { activeProjectDirectory } from "../../services/project-directory"
@@ -179,6 +180,12 @@ export default function MissionSkillPanel() {
     }
   }
 
+  function refreshReferences(retryTrigger?: HTMLButtonElement): void {
+    if (scopeUnavailable() || loading()) return
+    invalidateReferenceCatalog()
+    void refresh(retryTrigger)
+  }
+
   async function refresh(retryTrigger?: HTMLButtonElement): Promise<void> {
     if (disposed) return
     const scope = currentScope()
@@ -331,9 +338,7 @@ export default function MissionSkillPanel() {
             disabled={scopeUnavailable()}
             aria-disabled={refreshBusy() || undefined}
             aria-busy={refreshBusy() || undefined}
-            onClick={() => {
-              if (!scopeUnavailable() && !loading()) void refresh()
-            }}
+            onClick={() => refreshReferences()}
           >
             <Icon name={loading() ? "loading" : "refresh"} />
             {t(refreshBusy() ? (readFailure() ? "common.retrying" : "common.loading") : "common.refresh")}
@@ -361,9 +366,7 @@ export default function MissionSkillPanel() {
                   tone="neutral"
                   aria-disabled={refreshBusy() || undefined}
                   aria-busy={refreshBusy() || undefined}
-                  onClick={(event) => {
-                    if (!scopeUnavailable() && !loading()) void refresh(event.currentTarget)
-                  }}
+                  onClick={(event) => refreshReferences(event.currentTarget)}
                 >
                   <Icon name={refreshBusy() ? "loading" : "refresh"} />
                   {t(refreshBusy() ? "common.retrying" : "common.retry")}

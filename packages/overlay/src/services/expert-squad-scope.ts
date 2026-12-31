@@ -1,6 +1,7 @@
+import { referenceCatalogRevision } from "./reference-catalog-refresh"
 import { appStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
-import { expertSquadCatalogRefreshToken, type ExpertSquadCatalogScope } from "./expert-squad"
+import type { ExpertSquadCatalogScope } from "./expert-squad"
 import { activeProjectDirectory } from "./project-directory"
 import { captureApiAuthority, type ApiAuthority } from "./api"
 
@@ -54,7 +55,7 @@ function catalogTarget(scope: Exclude<ExpertSquadCatalogScopeState, { kind: "una
 export function expertSquadCatalogRequestKeyForScope(
   scope: Extract<ExpertSquadCatalogScopeState, { kind: "project" | "session" }>,
 ): string {
-  return `${expertSquadCatalogScopeKeyForRequest(scope)}:${expertSquadCatalogRefreshToken()}`
+  return `${expertSquadCatalogScopeKeyForRequest(scope)}:${referenceCatalogRevision()}`
 }
 
 function expertSquadCatalogScopeKeyForRequest(
@@ -95,5 +96,5 @@ export function composerReferenceCatalogScopeKey(productPillar: "code" | "work")
 
 export function composerReferenceCatalogRequestKey(productPillar: "code" | "work"): string {
   const { key, refreshes } = composerReferenceCatalogContext(productPillar)
-  return refreshes ? `${key}:${expertSquadCatalogRefreshToken()}` : key
+  return refreshes ? `${key}:${referenceCatalogRevision()}` : key
 }

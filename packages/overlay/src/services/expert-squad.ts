@@ -1,5 +1,6 @@
+import { invalidateReferenceCatalog, referenceCatalogRevision } from "./reference-catalog-refresh"
 import { directoryScopedPath } from "./task-path"
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 import type {
   ExpertSquadCatalogResponse,
   ExpertSquadConfigurationGetResponse,
@@ -105,7 +106,6 @@ export interface ExpertSquadUninstallResult {
 
 export type ExpertSquadUninstallReceipt = ExpertSquadUninstallResult & { directory: string }
 
-const [expertSquadCatalogRefreshTokenValue, setExpertSquadCatalogRefreshTokenValue] = createSignal(0)
 const [expertSquadUninstallReceiptValue, setExpertSquadUninstallReceiptValue] =
   createSignal<ExpertSquadUninstallReceipt | null>(null)
 let pendingExpertSquadCatalogLoad: { key: string; promise: Promise<ExpertSquadCatalog>; authority: ApiAuthority } | null = null
@@ -115,21 +115,12 @@ export function retireExpertSquadProjection(): void {
   setExpertSquadUninstallReceiptValue(null)
 }
 
-export function expertSquadCatalogRefreshToken(): number {
-  return expertSquadCatalogRefreshTokenValue()
-}
-
 export function expertSquadUninstallReceipt(): ExpertSquadUninstallReceipt | null {
   return expertSquadUninstallReceiptValue()
 }
 
 export function clearExpertSquadUninstallReceipt(receipt: ExpertSquadUninstallReceipt): void {
   setExpertSquadUninstallReceiptValue((current) => (current === receipt ? null : current))
-}
-
-export function markExpertSquadCatalogStale(): void {
-  pendingExpertSquadCatalogLoad = null
-  setExpertSquadCatalogRefreshTokenValue((value) => value + 1)
 }
 
 export function expertSquadCatalogPath(scope: ExpertSquadCatalogScope): string {
@@ -149,7 +140,7 @@ export async function loadExpertSquadCatalog(scope: ExpertSquadCatalogScope): Pr
     throw new Error("Cannot load expert squads while disconnected")
   }
   const path = expertSquadCatalogPath(scope)
-  const key = `${authority.revision}:${path}`
+  const key = `${authority.revision}:${untrack(referenceCatalogRevision)}:${path}`
   if (pendingExpertSquadCatalogLoad?.key === key && isApiAuthorityCurrent(pendingExpertSquadCatalogLoad.authority)) return await pendingExpertSquadCatalogLoad.promise
   const promise = apiJson<ExpertSquadCatalog>(path, { authority })
   pendingExpertSquadCatalogLoad = { key, promise, authority }
@@ -279,7 +270,7 @@ export async function setProjectExpertSquadActive(
     },
     { directory, isCurrentDirectory: options.isCurrentDirectory, authority },
   )
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return saved
 }
 
@@ -290,7 +281,7 @@ export async function setSessionExpertSquadActive(
   authority = captureApiAuthority(),
 ): Promise<SessionConfigResponse> {
   const saved = await patchSessionConfig({ sessionID, directory, authority, diff: { prompt_profile: { active: expertSquadID } } })
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return saved
 }
 
@@ -300,7 +291,7 @@ export async function clearSessionExpertSquadOverride(
   authority = captureApiAuthority(),
 ): Promise<SessionConfigResponse> {
   const saved = await patchSessionConfig({ sessionID, directory, authority, diff: { prompt_profile: null } })
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return saved
 }
 
@@ -322,11 +313,11 @@ export async function importExpertSquadFolder(input: ExpertSquadImportFolderInpu
         }),
       }),
     )) as ExpertSquadImportResult
-    if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+    if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
     return result
   } catch (error) {
     if (isApiAuthorityCurrent(authority) && (!(error instanceof ApiError) || error.status >= 500)) {
-      markExpertSquadCatalogStale()
+      invalidateReferenceCatalog()
     }
     throw error
   }
@@ -355,11 +346,11 @@ export async function importExpertSquadArchive(input: ExpertSquadImportFileInput
         }),
       }),
     )) as ExpertSquadImportResult
-    if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+    if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
     return result
   } catch (error) {
     if (isApiAuthorityCurrent(authority) && (!(error instanceof ApiError) || error.status >= 500)) {
-      markExpertSquadCatalogStale()
+      invalidateReferenceCatalog()
     }
     throw error
   }
@@ -443,7 +434,7 @@ export async function installExpertSquadMarketPackage(
       outcome = { kind: "unconfirmed", id, receiptError, inspectionError }
     }
   }
-  if (outcome.kind !== "unconfirmed" && isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (outcome.kind !== "unconfirmed" && isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return outcome
 }
 
@@ -466,7 +457,7 @@ export async function updateExpertSquadPackage(
       body: JSON.stringify({ id, installationScope, source, expectedCurrentPackageDigest }),
     }),
   )) as ExpertSquadUpdateResult
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return result
 }
 
@@ -488,7 +479,7 @@ export async function uninstallExpertSquadPackage(
     }),
   )) as ExpertSquadUninstallResult
   if (isApiAuthorityCurrent(authority)) {
-    markExpertSquadCatalogStale()
+    invalidateReferenceCatalog()
     setExpertSquadUninstallReceiptValue({ ...result, directory: directory.trim() })
   }
   return result

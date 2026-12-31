@@ -1,3 +1,4 @@
+import { invalidateReferenceCatalog } from "./reference-catalog-refresh"
 import { eventProperties, eventTaskID, isRecord, isSettledExecutionStatus, type ConversationEvent } from "./tree/event-identity"
 import { recordSelectedTaskSseEventActivity } from "./task-runtime-activity"
 // ── SSE Event Router & Board/Task Lifecycle ──
@@ -31,7 +32,6 @@ import { markSessionConfigStale } from "./config"
 import { invalidateComposerSlashCatalog } from "./composer-slash-refresh"
 import { refreshActiveComposerModelFromSession } from "./composer-model"
 import { captureApiAuthority, isApiAuthorityCurrent } from "./api"
-import { markExpertSquadCatalogStale } from "./expert-squad"
 import {
   applyEvent as applyTreeWriterEvent,
   rewindConversationTree,
@@ -453,7 +453,7 @@ export function handleTaskListNotification(
     // Task-owned extension writes (including Multica import) do not pass
     // through Overlay mutation services. The global task-list settlement edge
     // invalidates their catalog.
-    markExpertSquadCatalogStale()
+    invalidateReferenceCatalog()
   }
   // The list carries hints, not conversation payloads. During hydration the
   // old sequence is not a valid gap detector. The selected stream will replay

@@ -1,10 +1,16 @@
 import type { GlobalComposerReferencesResponse } from "@opencorvus-ai/sdk"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import type { ExpertSquadSearchResponse } from "@opencorvus-ai/sdk"
+import { untrack } from "solid-js"
+import { referenceCatalogRevision } from "./reference-catalog-refresh"
 
 export type { GlobalComposerReferencesResponse }
 
-let pendingGlobalComposerReferences: { promise: Promise<GlobalComposerReferencesResponse>; authority: ApiAuthority } | null = null
+let pendingGlobalComposerReferences: {
+  promise: Promise<GlobalComposerReferencesResponse>
+  authority: ApiAuthority
+  revision: number
+} | null = null
 
 export function retireGlobalComposerReferences(): void {
   pendingGlobalComposerReferences = null
@@ -12,8 +18,11 @@ export function retireGlobalComposerReferences(): void {
 
 export async function loadGlobalComposerReferences(authority = captureApiAuthority()): Promise<GlobalComposerReferencesResponse> {
   assertApiAuthorityCurrent(authority)
-  if (pendingGlobalComposerReferences && isApiAuthorityCurrent(pendingGlobalComposerReferences.authority)) return await pendingGlobalComposerReferences.promise
-  const pending = { authority, promise: apiJson<GlobalComposerReferencesResponse>("global/composer-references", { authority }) }
+  const revision = untrack(referenceCatalogRevision)
+  if (pendingGlobalComposerReferences?.revision === revision && isApiAuthorityCurrent(pendingGlobalComposerReferences.authority)) {
+    return await pendingGlobalComposerReferences.promise
+  }
+  const pending = { authority, revision, promise: apiJson<GlobalComposerReferencesResponse>("global/composer-references", { authority }) }
   pendingGlobalComposerReferences = pending
   try {
     return await pending.promise

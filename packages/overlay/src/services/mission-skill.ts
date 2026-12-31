@@ -7,6 +7,8 @@ import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import { resourceAbortReason, shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
 import type { ExpertSquadCatalogScope } from "./expert-squad"
+import { untrack } from "solid-js"
+import { referenceCatalogRevision } from "./reference-catalog-refresh"
 
 const pendingMissionSkillCatalogLoads = new Map<
   string,
@@ -48,15 +50,16 @@ function readSharedMissionSkill<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   if (signal?.aborted) return Promise.reject(resourceAbortReason(signal))
-  const pending = pendingLoads.get(path)
+  const key = `${untrack(referenceCatalogRevision)}:${path}`
+  const pending = pendingLoads.get(key)
   if (pending?.authority.revision === authority.revision && !pending.shared.signal.aborted) {
     return pending.shared.read(signal)
   }
   const shared = shareResourceRead((sharedSignal) => apiJson<T>(path, { authority, signal: sharedSignal }))
   const entry = { authority, shared }
-  pendingLoads.set(path, entry)
+  pendingLoads.set(key, entry)
   const cleanup = () => {
-    if (pendingLoads.get(path) === entry) pendingLoads.delete(path)
+    if (pendingLoads.get(key) === entry) pendingLoads.delete(key)
   }
   shared.promise.then(cleanup, cleanup)
   shared.signal.addEventListener("abort", cleanup, { once: true })

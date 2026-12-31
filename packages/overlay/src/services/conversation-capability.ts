@@ -1,6 +1,6 @@
+import { invalidateReferenceCatalog } from "./reference-catalog-refresh"
 import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent } from "./api"
-import { markExpertSquadCatalogStale } from "./expert-squad"
 import type {
   ChatCapabilitySettings,
   ConversationCapabilityUpdate,
@@ -46,6 +46,6 @@ export async function updateConversationCapability<Experience extends Conversati
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(assignment),
   })
-  if (isApiAuthorityCurrent(authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(authority)) invalidateReferenceCatalog()
   return response
 }

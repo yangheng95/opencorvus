@@ -1,8 +1,8 @@
+import { invalidateReferenceCatalog } from "./reference-catalog-refresh"
 import { createSignal } from "solid-js"
 import { openConfigDialog } from "./config-dialog-control"
 import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import {
-  markExpertSquadCatalogStale,
   type ExpertSquadImportResult,
   type ExpertSquadInstallationScope,
 } from "./expert-squad"
@@ -45,7 +45,7 @@ export async function importExactExpertSquadHandoff(input: {
       expectedPackageDigest: input.handoff.packageDigest,
     }),
   })) as ExpertSquadImportResult
-  if (isApiAuthorityCurrent(input.authority)) markExpertSquadCatalogStale()
+  if (isApiAuthorityCurrent(input.authority)) invalidateReferenceCatalog()
   return result
 }
 

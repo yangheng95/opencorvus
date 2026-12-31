@@ -9,7 +9,7 @@ import { McpServers } from "./skill-market/McpServers"
 import { type DirectoryProp } from "./skill-market/model"
 
 export function SkillResourceManagementPanel(
-  props: { active?: boolean; directory?: DirectoryProp; onResourcesChanged?: () => void } = {},
+  props: { active?: boolean; directory?: DirectoryProp } = {},
 ) {
   const scope = createResourceScope(props, "skill")
   const model = createSkillController(scope)

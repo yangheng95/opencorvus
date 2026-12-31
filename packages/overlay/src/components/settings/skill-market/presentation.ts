@@ -180,18 +180,6 @@ export function externalMcpStatusBadgeTone(status: ExternalMcpDiscoveryStatus): 
   }
 }
 
-export function skillRemoveKind(item: SkillItem): string {
-  if (String(item.source_type) === "managed_market") return "market"
-  if (item.source_type === "managed_git") return "git"
-  if (item.source_type === "config_url") return "url"
-  if (item.source_type === "config_path") return "path"
-  return ""
-}
-
-export function skillRemovable(item: SkillItem): boolean {
-  return !item.builtin && !!item.source && !!skillRemoveKind(item)
-}
-
 export function isRemoteUrl(value: string): boolean {
   return /^https?:\/\//i.test(value)
 }

@@ -1,6 +1,6 @@
 import { createSignal, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
-import { formatErrorDetails, runPostCommitUiEffect } from "../../../services/diagnostics"
+import { formatErrorDetails } from "../../../services/diagnostics"
 import type { SkillInventoryScope } from "../../../store/app"
 import { nativeConfirm } from "../../../utils/native"
 import {
@@ -14,7 +14,7 @@ export function createMarketInstall(
   skillScope: () => SkillInventoryScope | undefined,
   refreshSkillLibrary: (directory: string) => Promise<void>,
 ) {
-  const { setNotice, setPanelError, setPanelNotice, notifyResourceChange } = scope
+  const { setNotice, setPanelError, setPanelNotice } = scope
   const marketRiskLabel = (level: SkillMarketDetail["risk"]["level"]) => t(`skill.market_risk.${level}`)
   let marketConfirmOpen = false
   const [marketQuery, setMarketQuery] = createSignal("")
@@ -129,7 +129,6 @@ export function createMarketInstall(
       } catch (error) {
         if (owns()) setPanelNotice("skill.market_install_success", { vars, tone: "warning", details: formatErrorDetails(error) })
       }
-      if (owns()) runPostCommitUiEffect({ title: t("skill.market_install_success", vars()) }, notifyResourceChange)
     } finally {
       if (owns()) setMarketLoading(false)
     }

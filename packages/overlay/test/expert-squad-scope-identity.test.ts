@@ -1,9 +1,10 @@
+import { invalidateReferenceCatalog, referenceCatalogRevision } from "../src/services/reference-catalog-refresh"
 import { taskBoard } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
-import { expertSquadCatalogPath, expertSquadCatalogRefreshToken, markExpertSquadCatalogStale } from "../src/services/expert-squad"
+import { expertSquadCatalogPath } from "../src/services/expert-squad"
 import { captureApiAuthority } from "../src/services/api"
 import {
   composerReferenceCatalogRequestKey,
@@ -65,11 +66,11 @@ test("Composer refresh advances the request while the project and pillar own the
   setBoardStore({ selectedSource: null, board: null, tasks: [], taskSwitching: false })
   const authority = captureApiAuthority()
   const workContext = `api:${authority.revision}:work:expert-squad:catalog:project:D:/owned/project`
-  const refresh = expertSquadCatalogRefreshToken()
+  const refresh = referenceCatalogRevision()
   expect(composerReferenceCatalogScopeKey("work")).toBe(workContext)
   expect(composerReferenceCatalogRequestKey("work")).toBe(`${workContext}:${refresh}`)
 
-  markExpertSquadCatalogStale()
+  invalidateReferenceCatalog()
   expect(composerReferenceCatalogScopeKey("work")).toBe(workContext)
   expect(composerReferenceCatalogRequestKey("work")).toBe(`${workContext}:${refresh + 1}`)
   expect(composerReferenceCatalogScopeKey("code")).toBe(

@@ -36,7 +36,6 @@ export function createSkillInstallForm(
     selectedDirectory,
     currentDirectory,
     skillPanelActive,
-    notifyResourceChange,
   } = scope
   const nativeCommands = getHostTransport().capabilities.nativeCommands
   const canPickSkillDirectory = createMemo(() => nativeCommands["workspace.pickDir"])
@@ -207,7 +206,6 @@ export function createSkillInstallForm(
       const resultNotice = buildSkillInstallResultNotice(installedLabel, submittedPolicy, { directory })
       setPanelNotice(resultNotice.key, resultNotice)
       await refreshSkillLibrary(directory)
-      if (owns()) notifyResourceChange()
     } catch (e) {
       if (owns()) reportSkillImportFailure(e, directory, "skill-install")
     } finally {

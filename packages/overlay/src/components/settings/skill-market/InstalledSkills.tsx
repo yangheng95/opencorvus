@@ -224,6 +224,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                     </Button>
                   </Show>
                 </div>
+                <TextField.Description>{t("skill.install_scope")}</TextField.Description>
                 <Show when={skillForm.type === "url" && skillUrlError()}>
                   <TextField.ErrorMessage role="alert" data-ui="skill-install-url-error">
                     {t("skill.source_url_invalid")}

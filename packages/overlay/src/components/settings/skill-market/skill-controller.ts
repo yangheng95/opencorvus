@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createMemo, on, onCleanup } from "solid-js"
 import { createSkillInstallForm } from "./skill-install-form"
-import { t } from "../../../utils/i18n"
+import { invalidateReferenceCatalog } from "../../../services/reference-catalog-refresh"
+import { localeTag, t } from "../../../utils/i18n"
 import { builtinSkillSearchTerms } from "../../../utils/builtin-skill-description"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import {
@@ -17,6 +18,7 @@ import {
   loadInstalledSkills,
   loadSkillIssues,
   loadSkillMountMatrix,
+  skillRemovalGroups,
   deleteSkill,
   updateSkill,
   importSkillArchive,
@@ -59,7 +61,6 @@ export function createSkillController(scope: ResourceScope) {
     selectedDirectory,
     currentDirectory,
     skillPanelActive,
-    notifyResourceChange,
   } = scope
   const nativeCommands = getHostTransport().capabilities.nativeCommands
   const canOpenRemoteUrl = createMemo(() => nativeCommands["open-url"])
@@ -90,6 +91,9 @@ export function createSkillController(scope: ResourceScope) {
   }
   const canMutateSkills = () => skillInventoryCurrent() && skillInventoryWritable() && !loading()
   const poolSkills = createMemo(() => (skillInventoryCurrent() ? (appStore.skills as SkillItem[]) : []))
+  const removalByName = createMemo(() =>
+    new Map(skillRemovalGroups(poolSkills()).flatMap((group) => group.names.map((name) => [name, group] as const))),
+  )
   const [installedSkillQuery, setInstalledSkillQuery] = createSignal("")
   const [mountingSkills, setMountingSkills] = createSignal<Set<string>>(new Set())
   const matchingInstalledSkills = createMemo(() => {
@@ -224,7 +228,6 @@ export function createSkillController(scope: ResourceScope) {
           tone: "success",
           vars: () => ({ name: item.name, squad: matrix.active_profile }),
         })
-        notifyResourceChange()
       }
     } catch (error) {
       if (ownsTarget()) setPanelError(error)
@@ -250,9 +253,11 @@ export function createSkillController(scope: ResourceScope) {
 
   const skillScope = () => (disposed ? undefined : skillOwner())
 
-  async function handleRemoveSkill(source: string, kind: string, name: string) {
+  async function handleRemoveSkill(name: string) {
     const owner = skillScope()
-    if (!owner || !canMutateSkills() || skillConfirmOpen) return
+    const target = removalByName().get(name)
+    if (!owner || !target || !canMutateSkills() || skillConfirmOpen) return
+    const ownsTarget = () => skillScope() === owner && canMutateSkills() && removalByName().get(name) === target
     const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
@@ -264,25 +269,25 @@ export function createSkillController(scope: ResourceScope) {
     skillConfirmOpen = true
     let confirmed = false
     try {
-      confirmed = await nativeConfirm(t("skill.delete_confirm", { name }), {
-        title: t("common.delete"),
-        okLabel: t("common.delete"),
+      const names = new Intl.ListFormat(localeTag()).format(target.names)
+      confirmed = await nativeConfirm(t("skill.delete_confirm", { names }), {
+        title: t("skill.remove_source"),
+        okLabel: t("skill.remove_source"),
         okTone: "danger",
-        openingGuard: () => skillScope() === owner && canMutateSkills(),
+        openingGuard: ownsTarget,
       })
     } finally {
       skillConfirmOpen = false
     }
-    if (!confirmed || skillScope() !== owner || !canMutateSkills()) return
+    if (!confirmed || !ownsTarget()) return
     setLoading(true)
     setNotice(undefined)
     try {
-      await deleteSkill(source, kind, owner)
+      await deleteSkill(target.source, target.kind, owner)
       retireSkillInventory(owner)
       if (skillScope() !== owner) return
       await refreshSkillLibrary(directory)
       if (skillScope() === owner) {
-        notifyResourceChange()
         window.requestAnimationFrame(() => {
           if (skillScope() !== owner) return
           const active = document.activeElement
@@ -334,7 +339,6 @@ export function createSkillController(scope: ResourceScope) {
       if (skillScope() !== owner) return
       await refreshSkillLibrary(directory)
       if (skillScope() === owner) {
-        notifyResourceChange()
         setPanelNotice("skill.update_success", {
           vars: () => ({ name: result.name, version: result.version || t("skill.builtin") }),
           tone: "success",
@@ -448,7 +452,6 @@ export function createSkillController(scope: ResourceScope) {
         directory,
       })
       await refreshSkillLibrary(directory)
-      if (owns()) notifyResourceChange()
     } catch (e) {
       if (owns()) reportSkillImportFailure(e, directory, "skill-drop")
     } finally {
@@ -461,6 +464,7 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleReloadSkills() {
     if (skillReadPending() || !selectedDirectory()) return
+    invalidateReferenceCatalog()
     await refreshSkillLibrary(currentDirectory())
   }
 
@@ -500,6 +504,7 @@ export function createSkillController(scope: ResourceScope) {
     installedSkillNavigation,
     skillMountTarget,
     handleMountSkillToActiveSquad,
+    removalByName,
     handleRemoveSkill,
     handleUpdateSkill,
     packageUpdateServerConfigured,

@@ -1,8 +1,8 @@
+import { referenceCatalogRevision } from "../src/services/reference-catalog-refresh"
 import type { ExpertSquadInspection } from "../src/services/expert-squad"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, configure } from "../src/services/api"
 import {
-  expertSquadCatalogRefreshToken,
   installExpertSquadMarketPackage,
   type ExpertSquadMarketInstallResult,
 } from "../src/services/expert-squad"
@@ -63,14 +63,14 @@ test("a matching receipt is published as the installation result", async () => {
     },
   }
   useTransport(() => response(200, receipt, "owned-install"))
-  const before = expertSquadCatalogRefreshToken()
+  const before = referenceCatalogRevision()
 
   const outcome = await installExpertSquadMarketPackage(directory, item, "project")
 
   expect(outcome.kind).toBe("receipt")
   if (outcome.kind !== "receipt") throw new Error("Expected the original receipt")
   expect(outcome.receipt).toBe(receipt)
-  expect(expertSquadCatalogRefreshToken()).toBe(before + 1)
+  expect(referenceCatalogRevision()).toBe(before + 1)
 })
 
 test("an interrupted receipt confirms the exact project installation by inspection", async () => {
@@ -81,7 +81,7 @@ test("an interrupted receipt confirms the exact project installation by inspecti
     if (request.method === "POST") throw receiptError
     return response(200, inspection, "owned-inspection")
   })
-  const before = expertSquadCatalogRefreshToken()
+  const before = referenceCatalogRevision()
 
   const outcome = await installExpertSquadMarketPackage(directory, item, "project")
 
@@ -91,7 +91,7 @@ test("an interrupted receipt confirms the exact project installation by inspecti
     ["GET", "expert-squad/inspect"],
   ])
   expect(requests[1]?.query).toEqual({ directory, ...item, installationScope: "project" })
-  expect(expertSquadCatalogRefreshToken()).toBe(before + 1)
+  expect(referenceCatalogRevision()).toBe(before + 1)
 })
 
 test("an inconclusive inspection preserves the transport cause and exact public error", async () => {

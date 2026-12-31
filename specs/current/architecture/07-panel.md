@@ -9395,8 +9395,20 @@ About and Usage. Semantic colors remain for status and analytical graphics.
 Network and Provider result/error notices use the shared Feedback primitive.
 Skill Library labels use the interface language. The install form derives its
 field label and example from the selected source: local directory, remote skill
-index directory, or Git repository. Catalog identities and supplied descriptions
-retain their original content.
+index directory, or Git repository. The form identifies the global scope of
+installation and permissions before submission. File drops install into the
+current project only. Catalog identities and supplied descriptions retain their
+original content. Removal addresses one source. The confirmation lists the
+skills that share its removal kind and source in the full project inventory,
+even when a search hides other entries. It explains the impact of global
+sources and managed installation files.
+
+Confirmed skill changes on the active connection and explicit refreshes of
+either skill library advance the same composer reference revision as squad
+changes. The active composer reads its own scope again, including global,
+project, session and selected task contexts. Concurrent reads may share work
+within a revision. A read started before the change cannot supply the refreshed
+catalog. Closing settings does not cancel publication of a confirmed change.
 An in-flight Skill Library install belongs to its form and current project and
 connection. The form presents the pending action and keeps its own diagnostics;
 closing it returns still-owned focus to the install trigger. Retiring the view

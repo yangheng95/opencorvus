@@ -1,3 +1,4 @@
+import { invalidateReferenceCatalog } from "../services/reference-catalog-refresh"
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { visibleComposerReferences, type ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { ComposerSquadSelection } from "../components/ChatComposer.contract"
@@ -18,7 +19,6 @@ import {
   type ExpertSquadCatalogScope,
   type ExpertSquadOption,
   loadExpertSquadCatalog,
-  markExpertSquadCatalogStale,
   inspectExpertSquad,
   searchExpertSquads,
   type ExpertSquadMarketIndexItem,
@@ -326,7 +326,7 @@ export async function searchComposerExpertSquads(
     if (!owns()) return
     const inventory = composerExpertSquadCatalogSnapshot().inventory
     if (inventory && inventory.revision !== page.catalog_revision) {
-      markExpertSquadCatalogStale()
+      invalidateReferenceCatalog()
       return
     }
     // A paste or selection may have completed while the picker request was in flight.
