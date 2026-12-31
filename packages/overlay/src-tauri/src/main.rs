@@ -26,22 +26,15 @@ mod window;
 
 #[cfg(target_os = "macos")]
 use crate::menus::{build_macos_application_menu, emit_native_action};
-#[cfg(windows)]
-use crate::window::install_overlay_window_geometry_constraints;
 use crate::{
-    contracts::DEVTOOLS_ENABLED,
     handoff::{accept_expert_squad_install_handoff, PendingExpertSquadInstallHandoff},
-    icons::set_window_icon,
     lifecycle::restart_from_tray,
     menus::build_tray,
     paths::{ensure_private_dir, overlay_runtime_paths},
     settings::{load_overlay_settings, overlay_settings_path},
     supervisor::Server,
     update::DesktopUpdateCoordinator,
-    window::{
-        clear_native_notification_attention, overlay_main_size_constraints,
-        overlay_main_window_placement, OVERLAY_STARTUP_SURFACE_DARK, OVERLAY_STARTUP_SURFACE_LIGHT,
-    },
+    window::clear_native_notification_attention,
 };
 use tauri::Manager;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -130,6 +123,7 @@ fn main() {
         commands::overlay_desktop_update_check,
         commands::overlay_desktop_update_download,
         commands::overlay_desktop_update_install,
+        window::overlay_new_window,
         commands::overlay_quit
     ]);
 
@@ -169,21 +163,9 @@ fn main() {
             ensure_private_dir(&runtime_paths.root)?;
             ensure_private_dir(&runtime_paths.webview_dir)?;
             ensure_private_dir(&runtime_paths.preview_webview_dir())?;
+            app.manage(runtime_paths);
             #[cfg(windows)]
-            {
-                app.manage(runtime_paths.clone());
-                app.handle().plugin(trusted_webviews::plugin())?;
-            }
-            let main_window_config = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|window| window.label == "main")
-                .ok_or_else(|| std::io::Error::other("main window config must exist"))?;
-            let constraints = overlay_main_size_constraints(app.config());
-            let placement =
-                overlay_main_window_placement(app, constraints).map_err(std::io::Error::other)?;
+            app.handle().plugin(trusted_webviews::plugin())?;
             // Keep the diagnostic surface available if startup cannot load settings.
             let saved = match overlay_settings_path(app.handle()).and_then(|path| load_overlay_settings(&path)) {
                 Ok(saved) => saved,
@@ -197,59 +179,7 @@ fn main() {
             app.set_menu(build_macos_application_menu(app.handle(), locale)?)?;
             app.manage(build_tray(app.handle(), locale, restart_from_tray)?);
             let startup_theme = saved.map(|settings| settings.theme).unwrap_or_else(|| "system".into());
-            let startup_theme_json = serde_json::to_string(&startup_theme)?;
-            tauri::WebviewWindowBuilder::from_config(app.handle(), main_window_config)?
-                .initialization_script(format!(
-                    "globalThis.__OPENCORVUS_STARTUP_THEME__ = {startup_theme_json}; globalThis.__OPENCORVUS_DEVTOOLS__ = {DEVTOOLS_ENABLED};"
-                ))
-                .inner_size(placement.size.width, placement.size.height)
-                .position(placement.position.x, placement.position.y)
-                .data_directory(runtime_paths.webview_dir)
-                .on_download(os::handle_download)
-                .build()?;
-            // bundle.icon applies to packaged apps; set the runtime icon as well
-            // so development builds use the same native taskbar/Alt+Tab identity.
-            if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "macos")]
-                window.with_webview(|webview| {
-                    if let Err(error) = platform::macos_webview_keyboard::install_arrow_key_repair(webview.inner()) {
-                        eprintln!("overlay: [keyboard_repair_failed] {error}");
-                    }
-                })?;
-
-                set_window_icon(&window);
-                // macOS receives its full-size Overlay titlebar during window
-                // construction. Windows and Linux remove the hidden
-                // construction decoration before this window is ever shown.
-                #[cfg(not(target_os = "macos"))]
-                window.set_decorations(false)?;
-                #[cfg(not(target_os = "macos"))]
-                window.remove_menu()?;
-                let startup_surface = match startup_theme.as_str() {
-                    "dark" => OVERLAY_STARTUP_SURFACE_DARK,
-                    "light" => OVERLAY_STARTUP_SURFACE_LIGHT,
-                    _ if window
-                        .theme()
-                        .is_ok_and(|theme| theme == tauri::Theme::Dark) =>
-                    {
-                        OVERLAY_STARTUP_SURFACE_DARK
-                    }
-                    _ => OVERLAY_STARTUP_SURFACE_LIGHT,
-                };
-                window.set_background_color(Some(startup_surface))?;
-
-                // Keep the WebView2 controller at its configured construction
-                // size. Resizing the native parent before its first document
-                // paint leaves a temporarily uncovered backing surface.
-                let min_size = constraints.map_err(std::io::Error::other)?.min_size;
-                window.set_min_size(Some(tauri::LogicalSize::new(
-                    min_size.width,
-                    min_size.height,
-                )))?;
-                #[cfg(windows)]
-                install_overlay_window_geometry_constraints(&window, constraints)
-                    .map_err(std::io::Error::other)?;
-            }
+            window::build_workbench(app.handle(), None, &startup_theme)?;
 
             Ok(())
         })

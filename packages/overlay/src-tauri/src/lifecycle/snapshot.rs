@@ -24,7 +24,34 @@ struct StartupAttempt {
 #[derive(Default)]
 pub(crate) struct StartupSnapshot(std::sync::Mutex<StartupAttempt>);
 
+#[cfg(test)]
+#[test]
+fn workbench_reads_the_current_startup_generation_across_a_main_retry() {
+    let snapshot = StartupSnapshot::default();
+    let first = snapshot.begin(None).unwrap();
+    snapshot
+        .publish(
+            first,
+            StartupProgress::starting(42, crate::contracts::NativeLocale::EnUs),
+            None,
+        )
+        .unwrap();
+    let observed = snapshot.current_attempt().unwrap();
+    assert_eq!(observed, first);
+    assert_eq!(snapshot.read(observed).unwrap().unwrap().generation, 1);
+    let next = snapshot.begin(Some(first)).unwrap();
+    assert_eq!(snapshot.current_attempt().unwrap(), next);
+}
+
 impl StartupSnapshot {
+    pub(super) fn current_attempt(&self) -> Result<u64, String> {
+        let current = crate::lock_state(&self.0, "startup snapshot")?;
+        if current.id == 0 {
+            return Err("The main window has not started its backend".into());
+        }
+        Ok(current.id)
+    }
+
     pub(super) fn begin(&self, retry_of: Option<u64>) -> Result<u64, String> {
         let mut current = crate::lock_state(&self.0, "startup snapshot")?;
         if retry_of.is_some_and(|id| id != current.id) {

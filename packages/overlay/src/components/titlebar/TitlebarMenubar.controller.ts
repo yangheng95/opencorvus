@@ -250,9 +250,13 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
     }
   }
 
-  function openNewWindow() {
-    window.open(window.location.href, "_blank", "noopener")
+  async function openNewWindow() {
     closeMenu()
+    if (nativeCommands["window.new"]) {
+      await hostTransport.native({ kind: "window.new" })
+      return
+    }
+    window.open(window.location.href, "_blank", "noopener")
   }
 
   function openSearch() {
@@ -263,7 +267,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
 
   function requestQuit() {
     closeMenu()
-    return confirmOverlayWindowClose()
+    return confirmOverlayWindowClose("application")
   }
 
   const fileShortcutActions: Record<FileShortcutID, () => void | Promise<void>> = {

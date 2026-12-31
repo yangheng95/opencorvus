@@ -16,14 +16,14 @@ fn validate_menu(caller: &str, options: &WindowConfig) -> Result<(), String> {
             .and_then(|value| value.parse::<u64>().ok()),
         _ => None,
     };
-    if caller == "main"
-        && options.label == "native-menu-surface"
-        && options.parent.as_deref() == Some("main")
+    if crate::window::is_workbench(caller)
+        && options.label == format!("native-menu-surface-{caller}")
+        && options.parent.as_deref() == Some(caller)
         && generation.is_some_and(|value| value > 0)
     {
         Ok(())
     } else {
-        Err("Expected a main-owned native menu document".into())
+        Err("Expected a native menu document owned by the calling window".into())
     }
 }
 
@@ -133,14 +133,21 @@ mod tests {
     #[test]
     fn trusted_menu_configuration_uses_a_local_generation_bound_document() {
         let mut options: WindowConfig = serde_json::from_value(serde_json::json!({
-            "label":"native-menu-surface", "parent":"main", "url":"native-menu.html?generation=42"
+            "label":"native-menu-surface-main", "parent":"main", "url":"native-menu.html?generation=42"
         }))
         .unwrap();
         assert_eq!(validate_menu("main", &options), Ok(()));
-        options.url = WebviewUrl::External(tauri::Url::parse("https://example.org").unwrap());
+        options.label = "native-menu-surface-workbench-2".into();
+        options.parent = Some("workbench-2".into());
+        assert_eq!(validate_menu("workbench-2", &options), Ok(()));
         assert_eq!(
             validate_menu("main", &options),
-            Err("Expected a main-owned native menu document".into())
+            Err("Expected a native menu document owned by the calling window".into())
+        );
+        options.url = WebviewUrl::External(tauri::Url::parse("https://example.org").unwrap());
+        assert_eq!(
+            validate_menu("workbench-2", &options),
+            Err("Expected a native menu document owned by the calling window".into())
         );
     }
 }

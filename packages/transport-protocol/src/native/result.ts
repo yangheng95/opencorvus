@@ -43,6 +43,7 @@ const nativeResultDecoders = {
   "desktopUpdate.check": parseDesktopUpdateInfo,
   "desktopUpdate.download": parseDesktopUpdateInfo,
   "desktopUpdate.install": booleanResult,
+  "window.new": booleanResult,
   "window.quit": booleanResult,
   "workspace.pickDir": optionalTextResult,
   "workspace.openProjectEditor": booleanResult,

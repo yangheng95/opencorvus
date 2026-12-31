@@ -1,7 +1,152 @@
 use serde::Deserialize;
 #[cfg(windows)]
 use std::sync::OnceLock;
+use tauri::Manager;
 use tauri::{utils::config::Color, Runtime};
+
+pub(crate) fn is_workbench(label: &str) -> bool {
+    label == "main"
+        || label.strip_prefix("workbench-").is_some_and(|id| {
+            id.parse::<u64>()
+                .is_ok_and(|value| value > 0 && value.to_string() == id)
+        })
+}
+
+fn workbench_config(
+    config: &tauri::Config,
+    source: Option<&tauri::Url>,
+) -> Result<tauri::utils::config::WindowConfig, &'static str> {
+    let mut window = config
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .ok_or("main window config must exist")?
+        .clone();
+    if let Some(source) = source {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        window.label = format!("workbench-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        // Only carry the current workspace route. The origin and document are always app-owned.
+        let mut path = String::from("index.html");
+        if let Some(query) = source.query() {
+            path.push('?');
+            path.push_str(query);
+        }
+        if let Some(fragment) = source.fragment() {
+            path.push('#');
+            path.push_str(fragment);
+        }
+        window.url = tauri::WebviewUrl::App(path.into());
+    }
+    Ok(window)
+}
+
+pub(crate) fn build_workbench<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    source: Option<&tauri::Url>,
+    startup_theme: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = workbench_config(app.config(), source)?;
+    let constraints = overlay_main_size_constraints(app.config());
+    let placement = overlay_main_window_placement(app, constraints)?;
+    let directory = app
+        .state::<crate::paths::OverlayRuntimePaths>()
+        .webview_dir
+        .clone();
+    let startup_theme_json = serde_json::to_string(startup_theme)?;
+    let devtools = crate::contracts::DEVTOOLS_ENABLED;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .initialization_script(format!(
+            "globalThis.__OPENCORVUS_STARTUP_THEME__ = {startup_theme_json}; globalThis.__OPENCORVUS_DEVTOOLS__ = {devtools};"
+        ))
+        .inner_size(placement.size.width, placement.size.height)
+        .position(placement.position.x, placement.position.y)
+        .data_directory(directory)
+        .on_download(crate::os::handle_download)
+        .build()?;
+    #[cfg(target_os = "macos")]
+    window.with_webview(|webview| {
+        if let Err(error) =
+            crate::platform::macos_webview_keyboard::install_arrow_key_repair(webview.inner())
+        {
+            eprintln!("overlay: [keyboard_repair_failed] {error}");
+        }
+    })?;
+
+    crate::icons::set_window_icon(&window);
+    // macOS receives its full-size Overlay titlebar during window
+    // construction. Windows and Linux remove the hidden
+    // construction decoration before this window is ever shown.
+    #[cfg(not(target_os = "macos"))]
+    window.set_decorations(false)?;
+    #[cfg(not(target_os = "macos"))]
+    window.remove_menu()?;
+    let startup_surface = match startup_theme {
+        "dark" => OVERLAY_STARTUP_SURFACE_DARK,
+        "light" => OVERLAY_STARTUP_SURFACE_LIGHT,
+        _ if window
+            .theme()
+            .is_ok_and(|theme| theme == tauri::Theme::Dark) =>
+        {
+            OVERLAY_STARTUP_SURFACE_DARK
+        }
+        _ => OVERLAY_STARTUP_SURFACE_LIGHT,
+    };
+    window.set_background_color(Some(startup_surface))?;
+
+    // Keep the WebView2 controller at its configured construction
+    // size. Resizing the native parent before its first document
+    // paint leaves a temporarily uncovered backing surface.
+    let min_size = constraints.map_err(std::io::Error::other)?.min_size;
+    window.set_min_size(Some(tauri::LogicalSize::new(
+        min_size.width,
+        min_size.height,
+    )))?;
+    #[cfg(windows)]
+    install_overlay_window_geometry_constraints(&window, constraints)
+        .map_err(std::io::Error::other)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn overlay_new_window<R: Runtime>(
+    webview: tauri::Webview<R>,
+) -> Result<bool, String> {
+    if !is_workbench(webview.label()) {
+        return Err("Expected a workbench window".into());
+    }
+    let source = webview.url().map_err(|error| error.to_string())?;
+    let app = webview.app_handle();
+    let settings =
+        crate::settings::load_overlay_settings(&crate::settings::overlay_settings_path(app)?)?;
+    let theme = settings.map(|s| s.theme).unwrap_or_else(|| "system".into());
+    build_workbench(app, Some(&source), &theme).map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn workbench_uses_the_local_document_with_the_callers_session_route() {
+    let mut config = tauri::Config::default();
+    let mut main = tauri::utils::config::WindowConfig::default();
+    main.label = "main".into();
+    config.app.windows = vec![main];
+    let source =
+        tauri::Url::parse("http://tauri.localhost/?sessionID=ses_a&directory=D%3A%5Cwork#turn")
+            .unwrap();
+    let child = workbench_config(&config, Some(&source)).unwrap();
+    assert!(is_workbench(&child.label));
+    assert!(child.label.starts_with("workbench-"));
+    let tauri::WebviewUrl::App(path) = child.url else {
+        panic!("expected an application document")
+    };
+    assert_eq!(
+        path,
+        std::path::PathBuf::from("index.html?sessionID=ses_a&directory=D%3A%5Cwork#turn")
+    );
+    assert_eq!(workbench_config(&config, None).unwrap().label, "main");
+}
 
 pub(crate) const OVERLAY_STARTUP_SURFACE_LIGHT: Color = Color(255, 255, 255, 255);
 pub(crate) const OVERLAY_STARTUP_SURFACE_DARK: Color = Color(19, 19, 21, 255);
@@ -105,7 +250,7 @@ fn overlay_window_placement_config(
 }
 
 pub(crate) fn overlay_main_window_placement<R: Runtime>(
-    app: &tauri::App<R>,
+    app: &tauri::AppHandle<R>,
     constraints: MainConstraints,
 ) -> Result<OverlayWindowPlacement, String> {
     let constraints = constraints?;

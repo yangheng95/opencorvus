@@ -11,7 +11,7 @@ import {
   NATIVE_MENU_SURFACE_ACTION_EVENT,
   NATIVE_MENU_SURFACE_DISMISS_EVENT,
   NATIVE_MENU_SURFACE_FAILED_EVENT,
-  NATIVE_MENU_SURFACE_LABEL,
+  nativeMenuWindowLabel,
   NATIVE_MENU_SURFACE_MEASURED_EVENT,
   NATIVE_MENU_SURFACE_MODEL_EVENT,
   NATIVE_MENU_SURFACE_READY_EVENT,
@@ -354,9 +354,10 @@ async function ensureSurfaceWindow(): Promise<WebviewWindow> {
       rejectReady = reject
     })
     void readyPromise.catch(() => undefined)
-    const popup = new WebviewWindow(NATIVE_MENU_SURFACE_LABEL, {
+    const owner = getCurrentWindow().label
+    const popup = new WebviewWindow(nativeMenuWindowLabel(owner), {
       url: `native-menu.html?generation=${generation}`,
-      parent: "main",
+      parent: owner,
       width: 1,
       height: 1,
       visible: false,
@@ -538,7 +539,7 @@ export async function openCommandMenuSurface(options: OpenCommandMenuSurfaceOpti
       await presentation.catch(() => undefined)
       return
     }
-    await lifetime.wait(emitTo(NATIVE_MENU_SURFACE_LABEL, NATIVE_MENU_SURFACE_MODEL_EVENT, model))
+    await lifetime.wait(emitTo(popup.label, NATIVE_MENU_SURFACE_MODEL_EVENT, model))
     if (!ownsPresentation(requestID, popup)) {
       await presentation.catch(() => undefined)
       return

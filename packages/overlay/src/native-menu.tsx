@@ -6,12 +6,13 @@ import { createSignal, onCleanup, onMount } from "solid-js"
 import { render } from "solid-js/web"
 import { CommandMenuSurface } from "./components/CommandMenuSurface"
 import {
-  createMenuLifetime, NATIVE_MENU_SURFACE_ACTION_EVENT, NATIVE_MENU_SURFACE_DISMISS_EVENT,
+  createMenuLifetime, nativeMenuOwner, NATIVE_MENU_SURFACE_ACTION_EVENT, NATIVE_MENU_SURFACE_DISMISS_EVENT,
   NATIVE_MENU_SURFACE_FAILED_EVENT,
   NATIVE_MENU_SURFACE_MEASURED_EVENT, NATIVE_MENU_SURFACE_MODEL_EVENT,
   NATIVE_MENU_SURFACE_READY_EVENT, type NativeMenuSurfaceModel,
 } from "./services/native-menu-surface-contract"
 
+const owner = nativeMenuOwner(getCurrentWindow().label)
 const surfaceGeneration = Number(new URLSearchParams(location.search).get("generation"))
 if (!Number.isInteger(surfaceGeneration) || surfaceGeneration < 1) {
   throw new Error("Native menu surface requires a valid window generation")
@@ -22,12 +23,12 @@ function NativeMenuSurfaceHost() {
 
   async function dismiss(): Promise<void> {
     const requestID = model()?.requestID
-    if (requestID !== undefined) await emitTo("main", NATIVE_MENU_SURFACE_DISMISS_EVENT, { requestID })
+    if (requestID !== undefined) await emitTo(owner, NATIVE_MENU_SURFACE_DISMISS_EVENT, { requestID })
   }
 
   async function choose(itemID: string): Promise<void> {
     const requestID = model()?.requestID
-    if (requestID !== undefined) await emitTo("main", NATIVE_MENU_SURFACE_ACTION_EVENT, { requestID, itemID })
+    if (requestID !== undefined) await emitTo(owner, NATIVE_MENU_SURFACE_ACTION_EVENT, { requestID, itemID })
   }
 
   onMount(() => {
@@ -46,20 +47,20 @@ function NativeMenuSurfaceHost() {
         if (!lifetime.signal.aborted && !focused && model()) void dismiss().catch((error) => console.error("[native-menu-surface] failed to dismiss", error))
       }))
       lifetime.signal.throwIfAborted()
-      await emitTo("main", NATIVE_MENU_SURFACE_READY_EVENT, { generation: surfaceGeneration })
+      await emitTo(owner, NATIVE_MENU_SURFACE_READY_EVENT, { generation: surfaceGeneration })
     })().catch((error) => {
       if (lifetime.signal.aborted) return
       lifetime.dispose()
       const message = error instanceof Error ? error.message : String(error)
       console.error("[native-menu-surface] initialization failed", error)
-      void emitTo("main", NATIVE_MENU_SURFACE_FAILED_EVENT, { generation: surfaceGeneration, message }).catch((emitError) => {
+      void emitTo(owner, NATIVE_MENU_SURFACE_FAILED_EVENT, { generation: surfaceGeneration, message }).catch((emitError) => {
         console.error("[native-menu-surface] failed to report initialization error", emitError)
       })
     })
   })
 
   return <CommandMenuSurface model={model()} onAction={choose} onDismiss={dismiss} onMeasure={(measurement) => {
-    void emitTo("main", NATIVE_MENU_SURFACE_MEASURED_EVENT, measurement).catch((error) => {
+    void emitTo(owner, NATIVE_MENU_SURFACE_MEASURED_EVENT, measurement).catch((error) => {
       console.error("[native-menu-surface] failed to report measurement", error)
     })
   }} />

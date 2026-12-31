@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Default capability for the overlay panel",
-  "windows": ["main", "native-menu-surface"],
+  "windows": ["main", "workbench-*", "native-menu-surface-*"],
   "permissions": [
     "core:default",
     "core:window:default",

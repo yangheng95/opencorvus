@@ -3657,6 +3657,7 @@
   "titlebar.close_confirm_message": "关闭 OpenCorvus 并停止本地后端进程？",
   "titlebar.close_confirm_quit": "退出",
   "titlebar.close_confirm_title": "退出 OpenCorvus？",
+  "titlebar.close_window_unsaved": "关闭此窗口并放弃其中未保存的更改？",
   "titlebar.close": "关闭",
   "titlebar.connection.connecting": "连接中",
   "titlebar.connection_diagnostics": "连接诊断",

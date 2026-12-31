@@ -335,11 +335,14 @@ pub(crate) fn begin_document_startup<R: Runtime>(
     webview: tauri::Webview<R>,
     retry_of: Option<u64>,
 ) -> Result<u64, String> {
-    if webview.label() != "main" {
-        return Err("Only the main document can initialize the managed backend".into());
-    }
     let app = webview.app_handle().clone();
     let snapshot = app.state::<StartupSnapshot>();
+    if webview.label() != "main" {
+        if retry_of.is_none() && crate::window::is_workbench(webview.label()) {
+            return snapshot.current_attempt();
+        }
+        return Err("Only the main document can initialize the managed backend".into());
+    }
     let intent = if retry_of.is_some() {
         StartupIntent::Retry
     } else {

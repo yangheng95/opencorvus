@@ -3657,6 +3657,7 @@
   "titlebar.close_confirm_message": "Close OpenCorvus and stop the local backend process?",
   "titlebar.close_confirm_quit": "Quit",
   "titlebar.close_confirm_title": "Quit OpenCorvus?",
+  "titlebar.close_window_unsaved": "Close this window and discard its unsaved changes?",
   "titlebar.close": "Close",
   "titlebar.connection.connecting": "Connecting",
   "titlebar.connection_diagnostics": "Connection Diagnostics",

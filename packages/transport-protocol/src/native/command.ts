@@ -72,6 +72,7 @@ export type NativeCommand =
   | { kind: "desktopUpdate.check" }
   | { kind: "desktopUpdate.download"; expectedVersion: string }
   | { kind: "desktopUpdate.install"; expectedVersion: string }
+  | { kind: "window.new" }
   | { kind: "window.quit" }
   | { kind: "workspace.pickDir"; start?: string }
   | { kind: "workspace.openProjectEditor"; editor: ProjectEditorID; path: string; line?: number; column?: number }
@@ -117,6 +118,7 @@ export const NATIVE_COMMAND_KINDS = [
   "desktopUpdate.check",
   "desktopUpdate.download",
   "desktopUpdate.install",
+  "window.new",
   "window.quit",
   "workspace.pickDir",
   "workspace.openProjectEditor",
@@ -245,6 +247,7 @@ export function isNativeCommand(value: unknown): value is NativeCommand {
     case "server.restart":
     case "devtools.toggle":
     case "desktopUpdate.check":
+    case "window.new":
     case "window.quit":
     case "notification.permission":
     case "notification.requestPermission":

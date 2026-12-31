@@ -1,6 +1,13 @@
 import type { IconName } from "../components/ui/Icon"
 
 export const NATIVE_MENU_SURFACE_LABEL = "native-menu-surface"
+export const nativeMenuWindowLabel = (owner: string) => `${NATIVE_MENU_SURFACE_LABEL}-${owner}`
+
+export function nativeMenuOwner(label: string): string {
+  const owner = label.slice(NATIVE_MENU_SURFACE_LABEL.length + 1)
+  if (!owner || nativeMenuWindowLabel(owner) !== label) throw new Error("Missing native menu owner")
+  return owner
+}
 export const NATIVE_MENU_SURFACE_READY_EVENT = "native-menu-surface:ready"
 export const NATIVE_MENU_SURFACE_MODEL_EVENT = "native-menu-surface:model"
 export const NATIVE_MENU_SURFACE_MEASURED_EVENT = "native-menu-surface:measured"

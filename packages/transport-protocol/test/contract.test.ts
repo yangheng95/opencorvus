@@ -507,6 +507,7 @@ describe("native command validation", () => {
           },
         },
       },
+      { kind: "window.new" },
       { kind: "clipboard.readText" },
       { kind: "clipboard.writeText", text: "debug bundle" },
       { kind: "file.save", filename: "report.pdf", bytes: new Uint8Array([37, 80, 68, 70]) },
@@ -579,6 +580,7 @@ describe("native command validation", () => {
       }
       expect(() => decodeNativeResult(kind, { kind: "ready", value: { ...server, port: 65536 } })).toThrow()
     }
+    expect(decodeNativeResult("window.new", true)).toBe(true)
     expect(decodeNativeResult("notification.permission", "denied")).toBe("denied")
     expect(decodeNativeResult("settings.save", persistedSettings)).toEqual(persistedSettings)
     expect(decodeNativeResult("browserPreview.selection.take", null)).toEqual({ kind: "waiting" })

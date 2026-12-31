@@ -7410,11 +7410,21 @@ size synchronization within the same lease does not reapply the URL. Explicit
 operator URL navigation and history back/forward/reload own subsequent live-tab
 navigation.
 
+On desktop, File → New Window and its shortcut request a new application
+window through `window.new`. The native host assigns the window identity
+and opens the local workbench with the invoking window's current route.
+The main document owns backend startup and retry. Additional windows read
+the same startup snapshot, share the application profile, and navigate
+independently. Closing an additional window checks its unsaved changes and
+leaves the service running. Explicit application exit and main window close
+retain the application quit confirmation.
+
 On desktop the Browser page is an operating-system child WebView, so Cascading Style
 Sheets (CSS) elevation in host Hypertext Markup Language (HTML) cannot cover it.
 The Browser ellipsis, Right Dock add and overflow controls, and Environment
 Local and branch selectors therefore share one transparent, undecorated Tauri
-WebviewWindow owned by `main` on desktop. The owned window is the single styled menu layer
+WebviewWindow per workbench. Menu actions and measurements return to the
+owning workbench. The owned window is the single styled menu layer
 above the child, measures its rendered content before it is shown, and is
 positioned from the trigger's screen geometry with an explicit bottom-end or
 right-start placement.

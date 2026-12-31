@@ -21,7 +21,14 @@ pub(crate) fn emit_native_action<R: Runtime>(app: &AppHandle<R>, id: &str) {
             show_window(&window);
         }
     }
-    if let Err(error) = app.emit_to("main", NATIVE_MENU_EVENT, id) {
+    let target = app.webview_windows().into_values().find(|window| {
+        crate::window::is_workbench(window.label()) && window.is_focused().unwrap_or(false)
+    });
+    let label = target
+        .as_ref()
+        .map(|window| window.label())
+        .unwrap_or("main");
+    if let Err(error) = app.emit_to(label, NATIVE_MENU_EVENT, id) {
         eprintln!("overlay: [native_menu_emit_failed] action={id} {error}");
     }
 }

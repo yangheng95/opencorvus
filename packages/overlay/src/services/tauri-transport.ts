@@ -439,6 +439,8 @@ async function dispatchNative(
       return native.invoke("overlay_desktop_update_download", { expectedVersion: command.expectedVersion })
     case "desktopUpdate.install":
       return native.invoke("overlay_desktop_update_install", { expectedVersion: command.expectedVersion })
+    case "window.new":
+      return native.invoke("overlay_new_window")
     case "window.quit":
       return native.invoke("overlay_quit")
     case "workspace.pickDir":
