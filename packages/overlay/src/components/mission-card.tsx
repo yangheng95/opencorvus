@@ -39,6 +39,56 @@ export function missionDirectoryLabel(directory: string): string {
 
 export { missionSearchParts }
 
+export function MissionDraftButtons(props: {
+  contextID: string
+  focusKey?: (action: string) => string
+  actionBusy: boolean
+  dispatching: boolean
+  onEdit: () => void
+  onDispatch: () => void
+}) {
+  const editLabelID = createUniqueId()
+  const startLabelID = createUniqueId()
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        tone="neutral"
+        aria-labelledby={`${editLabelID} ${props.contextID}`}
+        data-mission-focus={props.focusKey?.("edit")}
+        aria-disabled={props.actionBusy || undefined}
+        onClick={() => {
+          if (!props.actionBusy) props.onEdit()
+        }}
+      >
+        <Icon name="edit" size="compact" />
+        <span id={editLabelID}>{t("mission_board.edit.action")}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="solid"
+        size="sm"
+        tone="accent"
+        data-ui="mission-board-dispatch"
+        data-mission-focus={props.focusKey?.("dispatch")}
+        aria-labelledby={`${startLabelID} ${props.contextID}`}
+        aria-disabled={props.actionBusy || undefined}
+        aria-busy={props.dispatching || undefined}
+        onClick={() => {
+          if (!props.actionBusy) props.onDispatch()
+        }}
+      >
+        <Icon name={props.dispatching ? "loading" : "send"} size="compact" />
+        <span id={startLabelID}>
+          {props.dispatching ? t("mission_board.create.dispatching") : t("mission_board.create.dispatch")}
+        </span>
+      </Button>
+    </>
+  )
+}
+
 export function MissionBoardCard(props: {
   mission: MissionRecord
   displayTitle?: string
@@ -61,8 +111,6 @@ export function MissionBoardCard(props: {
   const now = useNowTick()
   const openLabelID = createUniqueId()
   const titleID = createUniqueId()
-  const editLabelID = createUniqueId()
-  const startLabelID = createUniqueId()
   const projectNameID = createUniqueId()
   const projectParentID = createUniqueId()
   const projectLabelRefs = () => {
@@ -339,40 +387,14 @@ export function MissionBoardCard(props: {
               {t("mission_board.create.manual_draft")}
             </Badge>
             <div class="mission-board-card__draft-controls">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                tone="neutral"
-                aria-labelledby={`${editLabelID} ${titleID}${projectLabelRefs()}`}
-                data-mission-focus={focusKey("edit")}
-                aria-disabled={props.actionBusy || undefined}
-                onClick={() => {
-                  if (!props.actionBusy) props.onEdit()
-                }}
-              >
-                <Icon name="edit" size="compact" />
-                <span id={editLabelID}>{t("mission_board.edit.action")}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="solid"
-                size="sm"
-                tone="accent"
-                data-ui="mission-board-dispatch"
-                data-mission-focus={focusKey("dispatch")}
-                aria-labelledby={`${startLabelID} ${titleID}${projectLabelRefs()}`}
-                aria-disabled={props.actionBusy || undefined}
-                aria-busy={props.dispatching || undefined}
-                onClick={() => {
-                  if (!props.actionBusy) props.onDispatch()
-                }}
-              >
-                <Icon name={props.dispatching ? "loading" : "send"} size="compact" />
-                <span id={startLabelID}>
-                  {props.dispatching ? t("mission_board.create.dispatching") : t("mission_board.create.dispatch")}
-                </span>
-              </Button>
+              <MissionDraftButtons
+                contextID={titleID + projectLabelRefs()}
+                focusKey={focusKey}
+                actionBusy={props.actionBusy}
+                dispatching={props.dispatching}
+                onEdit={props.onEdit}
+                onDispatch={props.onDispatch}
+              />
             </div>
           </div>
         </Show>

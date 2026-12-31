@@ -24,6 +24,7 @@ import {
 } from "./mission-card"
 
 export interface MissionBoardProps {
+  selectedSessionID: string
   projectDirectories: readonly string[]
   defaultProjectDirectory: string
   onInstallMoreExpertSquads?: (projectDirectory: string) => void
@@ -140,15 +141,15 @@ export function createMissionBoardModel(props: MissionBoardProps) {
       }),
     )
   })
-  const editingDraftProjectLabel = createMemo(() => {
-    const target = editingDraft()
+  function draftProjectLabel(target: { directory: string } | null) {
     if (!target) return ""
     const project = projectContexts().get(projectDirectoryKey(target.directory))
     return projectNameWithDirectoryHint(
       project?.label ?? missionDirectoryLabel(target.directory),
       project?.distinctPath ? project.parent : undefined,
     )
-  })
+  }
+  const editingDraftProjectLabel = createMemo(() => draftProjectLabel(editingDraft()))
   const projectOptions = createMemo<ProjectOption[]>(() => [
     { value: "", label: t("mission_board.all_projects") },
     ...[...projectContexts().values()].sort((left, right) => left.label.localeCompare(right.label)),
@@ -176,6 +177,20 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   }
   const visibleMissions = createMemo(() => missionBoardStore.records.filter(matchesFilters))
   const hasAcceptedBoard = () => appStore.connected && missionBoardStore.accepted
+  function outsideDraft(sessionID: string, directory: string) {
+    if (!sessionID || !hasAcceptedBoard()) return
+    const record = missionBoardStore.records.find((row) => row.sessionID === sessionID)
+    if (record?.pendingPrompt && projectDirectoryKey(record.directory) === projectDirectoryKey(directory) &&
+        !matchesFilters(record)) return record
+  }
+  const savedOutside = createMemo(() => {
+    const receipt = currentSavedDraftReceipt()
+    return receipt && outsideDraft(receipt.sessionID, receipt.directory)
+  })
+  const selectedOutside = createMemo(() => {
+    if (currentSavedDraftReceipt()?.sessionID === props.selectedSessionID) return
+    return outsideDraft(props.selectedSessionID, props.defaultProjectDirectory)
+  })
   const canBrowseSearchResults = () =>
     hasAcceptedBoard() && Boolean(search().trim()) && visibleMissions().length > 0 && !pendingAction()
   const searchNavigation = createSearchResultNavigation(() => {
@@ -292,11 +307,19 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     return receipt
   }
 
-  function openDraftEditor(draft: MissionDraftEditTarget) {
+  function openDraftEditor(mission: MissionRecord) {
+    if (!mission.pendingPrompt || pendingAction()) return
     const active = document.activeElement
     editOpener = active instanceof HTMLElement ? active : null
     editReceiptID = undefined
-    setEditingDraft(draft)
+    setEditingDraft({
+      missionID: mission.missionID,
+      sessionID: mission.sessionID,
+      directory: mission.directory,
+      productPillar: mission.productPillar,
+      title: missionDisplayTitle(mission),
+      expectedRequest: mission.pendingPrompt.text,
+    })
   }
 
   function editReturnFocus() {
@@ -566,6 +589,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     set lanesElement(value: typeof lanesElement) { lanesElement = value },
   }
   return {
+    savedOutside, selectedOutside, draftProjectLabel,
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,

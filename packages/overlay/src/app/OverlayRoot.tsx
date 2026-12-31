@@ -72,6 +72,7 @@ export function OverlayRoot() {
       sideChatVisible={rightDockOpen() && rightDockActiveTabID() === "side-chat"}
       missionBoard={
         <MissionBoard
+          selectedSessionID={activeSessionID()}
           projectDirectories={missionBoardProjectDirectories()}
           defaultProjectDirectory={activeDirectory()}
           onInstallMoreExpertSquads={(directory) =>

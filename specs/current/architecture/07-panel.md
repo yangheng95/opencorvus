@@ -3488,6 +3488,12 @@ technology and navigates to the exact session through the existing selection.
 A pending, failed, or filtered active list does not control the action.
 Navigation reads the current persisted record, including its archive state.
 Search/project values stay unchanged.
+When the saved draft or the currently selected Mission draft is outside the
+filters, the board identifies its project separately from search results and
+offers the same Edit request and Start controls as the card. Only a matching
+pending record from the accepted board, by session and project, supplies those
+actions. A matching saved receipt takes precedence over the current-draft notice.
+The receipt's Open Mission action stays independent of list readiness.
 After saving from the empty state's Create Mission button, the closing dialog
 returns focus to Open Mission on that accepted receipt. A saved edit that
 moves its card out of the active filters returns focus to the same action

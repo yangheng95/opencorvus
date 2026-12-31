@@ -4,7 +4,6 @@ import { projectDirectoryKey } from "../utils/project-directory"
 import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 import { localeTag, t } from "../utils/i18n"
 import { MissionBoardCard, type MissionTask, type ProjectOption } from "./mission-card"
-import type { MissionDraftEditTarget } from "./MissionDraftEditDialog"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -32,7 +31,7 @@ export function MissionBoardLanes(props: {
   onOpenMission: (mission: MissionRecord) => void
   onOpenTask: (task: MissionTask) => void
   onDispatch: (mission: MissionRecord) => void
-  onEdit: (draft: MissionDraftEditTarget) => void
+  onEdit: (mission: MissionRecord) => void
   onDelete: (mission: MissionRecord, opener?: HTMLButtonElement) => void
 }) {
   const { laneMissions, pendingAction, laneHeadings, jumpToLane, openCreateDialog, resetFilters } = props
@@ -159,16 +158,7 @@ export function MissionBoardLanes(props: {
                         onOpen={() => void props.onOpenMission(mission)}
                         onOpenTask={(task) => void props.onOpenTask(task)}
                         onDispatch={() => props.onDispatch(mission)}
-                        onEdit={() =>
-                          props.onEdit({
-                            missionID: mission.missionID,
-                            sessionID: mission.sessionID,
-                            directory: mission.directory,
-                            productPillar: mission.productPillar,
-                            title: props.missionDisplayTitle(mission),
-                            expectedRequest: mission.pendingPrompt!.text,
-                          })
-                        }
+                        onEdit={() => props.onEdit(mission)}
                         onDelete={(opener) => props.onDelete(mission, opener)}
                       />
                     )}

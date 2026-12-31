@@ -1,5 +1,5 @@
-import { Show } from "solid-js"
-import { missionBoardStore } from "../services/mission-board"
+import { createUniqueId, Show } from "solid-js"
+import { missionBoardStore, type MissionRecord } from "../services/mission-board"
 import { formatErrorDetails } from "../services/diagnostics"
 import { projectDirectoryKey, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { t } from "../utils/i18n"
@@ -14,13 +14,14 @@ import { Feedback } from "./ui/Feedback"
 import { MissionDraftEditDialog } from "./MissionDraftEditDialog"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { captureApiAuthority, assertApiAuthorityCurrent } from "../services/api"
-import { type ProjectOption } from "./mission-card"
+import { MissionDraftButtons, type ProjectOption } from "./mission-card"
 import { createMissionBoardModel, type MissionBoardProps } from "./MissionBoard.model"
 
 export type { MissionBoardProps } from "./MissionBoard.model"
 
 export function MissionBoard(props: MissionBoardProps) {
   const {
+    savedOutside, selectedOutside, draftProjectLabel,
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
@@ -29,6 +30,17 @@ export function MissionBoard(props: MissionBoardProps) {
     recordDraftSave, openDraftEditor, editReturnFocus, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
     deleteMission,
   } = createMissionBoardModel(props)
+  const savedLabelID = createUniqueId()
+  const selectedLabelID = createUniqueId()
+  const outsideActions = (mission: () => MissionRecord, contextID: string) => (
+    <MissionDraftButtons
+      contextID={contextID}
+      actionBusy={Boolean(pendingAction()) || readBusy() || showReadIssue()}
+      dispatching={pendingAction()?.kind === "dispatch" && pendingAction()?.missionID === mission().missionID}
+      onEdit={() => openDraftEditor(mission())}
+      onDispatch={() => void dispatchMission(mission())}
+    />
+  )
 
   return (
     <section class="mission-board" data-ui="mission-board" data-layout={layout()} aria-labelledby="missionBoardTitle">
@@ -164,6 +176,7 @@ export function MissionBoard(props: MissionBoardProps) {
                   >
                     {t("mission_board.draft_saved.open")}
                   </Button>
+                  <Show when={savedOutside()}>{(mission) => outsideActions(mission, savedLabelID)}</Show>
                   <Button
                     type="button"
                     variant="ghost"
@@ -179,12 +192,25 @@ export function MissionBoard(props: MissionBoardProps) {
                 </>
               }
             >
-              <span class="mission-board__saved-title" title={receiptTitle()}>
+              <span id={savedLabelID} class="mission-board__saved-title" title={receiptTitle()}>
                 {t("mission_board.draft_saved.title", { title: receiptTitle() })}
+                <Show when={savedOutside()}>
+                  {(mission) => <> · {t("mission_board.draft_outside", { project: draftProjectLabel(mission()) })}</>}
+                </Show>
               </span>
             </Feedback>
           )
         }}
+      </Show>
+      <Show when={selectedOutside()}>
+        {(mission) => (
+          <Feedback class="mission-board__saved" tone="info" actions={outsideActions(mission, selectedLabelID)}>
+            <span id={selectedLabelID} class="mission-board__saved-title" title={missionDisplayTitle(mission())}>
+              {t("mission_board.draft_selected", { title: missionDisplayTitle(mission()) })}
+              {" · "}{t("mission_board.draft_outside", { project: draftProjectLabel(mission()) })}
+            </span>
+          </Feedback>
+        )}
       </Show>
       <Show when={dispatchOpenIssue()}>
         {(issue) => {

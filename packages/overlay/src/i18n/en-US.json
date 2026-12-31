@@ -4242,6 +4242,8 @@
   "mission_board.create.manual_help": "Saves the title and request without starting work. You can edit the draft and choose Start later from Missions.",
   "mission_board.draft_saved.title": "Saved draft “{{title}}”",
   "mission_board.draft_saved.open": "Open Mission",
+  "mission_board.draft_selected": "Current draft “{{title}}”",
+  "mission_board.draft_outside": "{{project}} · Outside current filters",
   "mission_board.create.manual": "Save a draft",
   "mission_board.create.manual_failed": "There was a problem saving the Mission draft. Your input is preserved.",
   "mission_board.create.ai_failed": "There was a problem starting the Mission. Your input is preserved.",
