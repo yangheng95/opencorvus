@@ -4,6 +4,56 @@
 
 ## 未发布
 
+## 0.3.19 - 2026-12-31
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.3.18 升级时，数据库结构保持在 v44，无需清空数据。桌面端下载完成后，请确认重启以完成安装。
+- 自行调用会话压缩接口的客户端需要使用通用请求标识。请在请求体中提供 `requestID`，或使用 `Idempotency-Key` 等受支持的请求头。取消指定压缩请求时可传入 `expectedCompactionRequestID`。
+
+#### 新增
+
+- 命令行新增 `project list` 和 `squad list`。本地运行和连接已有服务时都可以查看项目与专家团清单，并用 `--json` 导出结果。
+- 在服务商设置中测试连接时，可以核对已配置的模型，并查看当前服务商的测试结果。移除仍被定时任务使用的服务商时，可以直接跳转到相关任务。
+
+#### 调整
+
+- 在 Git 审阅中处理完一个文件后，列表和差异视图都会移到下一个待决定的文件。折叠分组后仍可使用审阅控件。
+- 用量面板把尚无定价的用量单独列出，费用合计只计入已有价格的部分。
+- 任务看板显示更完整的交付摘要。编辑任务后，即使卡片移出了当前筛选范围，也可以查看保存结果。
+
+#### 修复
+
+- 修复恢复项目或重新连接时对话失焦、旧布局覆盖新布局的问题。已结束的对话可以从用户消息分叉并编辑，父对话菜单也会显示更新后的分支名称。
+- 修复子智能体在同一项目的其他工作树中提问时，从父项目回复或跳过问题可能失败的问题。重启后，仍在等待答复或授权的任务可以继续处理。
+- 修复排队消息的附件可能被提前清理的问题。重复导入技能时会指出已安装文件的位置，便于找到原件。
+
+### en-US
+
+#### Before upgrading
+
+- Upgrading from 0.3.18 keeps database schema v44. Keep your existing data and confirm the restart once the desktop update finishes downloading.
+- Clients that call the session summarization endpoint directly should supply the shared request identity. Send `requestID` in the body or use a supported header such as `Idempotency-Key`. To cancel a specific compaction, pass `expectedCompactionRequestID`.
+
+#### Added
+
+- Use `project list` and `squad list` to inspect projects and expert squads locally or on an attached server. Both commands support `--json` output.
+- Connection tests in provider settings can verify configured models and show results for the selected provider. When a scheduled task blocks provider removal, you can open the task directly.
+
+#### Changed
+
+- After a Git review decision, both the file list and the diff view advance to the next undecided file. Review controls remain accessible when groups are collapsed.
+- The usage panel lists unpriced usage separately. Cost totals include only usage with a known price.
+- Mission boards show fuller delivery summaries and keep the save result in view when an edit moves a card outside the current filter.
+
+#### Fixed
+
+- Restoring a project or reconnecting now keeps the active conversation in focus and preserves newer layouts. You can fork and edit a user message after the turn ends, and the parent menu reflects renamed forks.
+- Replies and skips from the parent project now reach questions asked by a subagent in another worktree of that project. Missions awaiting answers or permissions remain actionable after restart.
+- Queued messages retain their attachments until processing. Duplicate skill imports now identify the installed file so you can locate the original.
+
 ## 0.3.18 - 2026-12-30
 
 ### zh-CN
