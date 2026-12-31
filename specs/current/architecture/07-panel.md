@@ -80,7 +80,11 @@ lifecycle. A global Composer launcher records its product pillar and conversatio
 target, so a refresh preserves explicit creation intent over an older saved Task.
 Explicit Project Home navigation uses `surface=project` and `directory`. Refresh and
 browser history reopen that directory through the ordinary Project selector and
-load the Project's current Composer preference. Returning from Missions or Space
+load the Project's current Composer preference. Opening an existing folder
+explicitly navigates to that Project Home after directory admission, including
+from Missions and Space. A Settings folder selection keeps the underlying
+surface. A composer underneath Settings gets the selected Project Home
+address, while Missions and Space keep their own locations. Returning from Missions or Space
 to a Project launcher retains this identity. A Task history entry uses the same
 exact global Task lookup as startup, including for an archived Task.
 Startup captures the location before workspace initialization can clear it.

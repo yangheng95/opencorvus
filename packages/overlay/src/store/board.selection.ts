@@ -109,6 +109,7 @@ export function setSelectedSource(source: BoardSource | null, projectHome?: stri
   batch(() => {
     setBoardStore("taskSelectionError", null)
     setBoardStore("selectedSource", reconcile(source, { merge: false }))
+    if (!source && projectHome) setPrimaryWorkspaceSurface("conversation")
   })
   // Board and Space retain a background selection, but own their history entry.
   if (!source && untrack(primaryWorkspaceSurface) === "conversation") {

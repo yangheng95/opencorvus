@@ -266,6 +266,8 @@ export async function loadDiscoveredProjects(authority = captureApiAuthority(), 
  */
 export async function browseDirectory(options?: {
   returnFocusTarget?: HTMLElement | null
+  /** Settings can choose a project scope without navigating the main workspace. */
+  openProjectHome?: boolean
 }): Promise<void> {
   const authority = captureApiAuthority()
   try {
@@ -280,7 +282,7 @@ export async function browseDirectory(options?: {
     })
     if (!selected) return
     assertApiAuthorityCurrent(authority)
-    await setDirectory(selected, { authority })
+    await setDirectory(selected, { authority, openProjectHome: options?.openProjectHome ?? true })
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return
     AppLog.error("ui", "Failed to set working directory", { error: String(e) })

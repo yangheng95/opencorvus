@@ -2,6 +2,7 @@ import { createSignal, onCleanup } from "solid-js"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { browseDirectory } from "../../services/workspace"
+import { primaryWorkspaceSurface } from "../../store/board.selection"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 
@@ -21,7 +22,7 @@ export function createSettingsProjectFolderPicker(options: {
     if (choosing() || options.directory() || !isActive()) return
     setChoosing(true)
     try {
-      await browseDirectory()
+      await browseDirectory({ openProjectHome: primaryWorkspaceSurface() === "conversation" })
     } catch (error) {
       if (!mounted) return
       reportError({

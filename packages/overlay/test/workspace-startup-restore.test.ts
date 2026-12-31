@@ -26,6 +26,7 @@ import {
 } from "../src/services/workspace-location"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
+import { primaryWorkspaceSurface, setPrimaryWorkspaceSurface } from "../src/store/board.selection"
 import {
   applySettings,
   bootstrapOverlaySettings,
@@ -126,6 +127,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => setImmediate(resolve))
+  setPrimaryWorkspaceSurface("conversation")
   globalThis.requestAnimationFrame = originalFrame
   __setHostTransportForTest(undefined)
   setBoardStore({
@@ -275,6 +277,20 @@ test("cold-start restore surfaces real server read errors while retaining the sa
     workspaceDir: PROJECT_B,
     persistedTaskID: STALE_TASK_ID,
     persistedWorkspaceDir: PROJECT_B,
+  })
+})
+
+test.each(["mission-board", "space"] as const)("explicit project home takes ownership from %s", async (surface) => {
+  await seedPersisted({ directory: PROJECT_A, savedDirectory: PROJECT_A })
+  setPrimaryWorkspaceSurface(surface)
+  const applied = await applyDirectory(PROJECT_A, {
+    openProjectHome: true,
+    save: true,
+    selectionEpoch: beginWorkspaceSelection(),
+    authority: captureApiAuthority(),
+  })
+  expect({ applied, surface: primaryWorkspaceSurface(), directory: activeDirectory() }).toEqual({
+    applied: true, surface: "conversation", directory: PROJECT_A,
   })
 })
 
