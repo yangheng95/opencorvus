@@ -96,6 +96,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
 
   async function closeSecondaryPane(occurrence: number) {
     const current = () => !disposed && split() && occurrence === splitOccurrence
+    const hadPanelFocus = panelContainsFocus()
     while (current()) {
       const snapshot = terminalCommandSnapshot(props.tabID, 1)
       if (snapshot.length) {
@@ -107,7 +108,17 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
         if (outcome === "cancelled" || outcome === "settled") return
         if (outcome === "stale") continue
       }
-      pendingSplitFocusTarget = panelContainsFocus() ? 0 : undefined
+      const doc = panelRoot?.ownerDocument ?? document
+      const active = doc.activeElement
+      const focusOwnedOrClosingModal =
+        !active ||
+        active === doc.body ||
+        active === doc.documentElement ||
+        !active.isConnected ||
+        Boolean(panelRoot?.contains(active)) ||
+        Boolean(active.closest('[role="dialog"], [role="alertdialog"]'))
+      pendingSplitFocusTarget =
+        panelContainsFocus() || (hadPanelFocus && focusOwnedOrClosingModal) ? 0 : undefined
       setFocused(0)
       setSplit(false)
       return

@@ -5,7 +5,7 @@ import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } fr
 import { splitHighlightSegments } from "../utils/quick-open-query"
 import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { Button } from "./ui/Button"
-import { clearPendingModalOpener, Dialog, handoffClosingModalOpener, hasActiveModalDialog } from "./ui/Dialog"
+import { clearPendingModalOpener, Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
@@ -51,24 +51,27 @@ export function QuickOpenDialog() {
         event.preventDefault()
         if (controller.inputRef?.isConnected) controller.inputRef.focus()
       }}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault()
-        if (disclosure.open()) return
+      returnFocusTarget={() => {
         const target = controller.priorFocus
         const skipRestore = controller.openingTarget
         controller.priorFocus = null
         controller.openingTarget = false
         if (skipRestore) {
           clearPendingModalOpener(target)
+          return null
+        }
+        return target
+      }}
+      onCloseAutoFocus={(event) => {
+        if (disclosure.open()) {
+          event.preventDefault()
           return
         }
-        if (hasActiveModalDialog()) {
-          handoffClosingModalOpener(target)
-          return
-        }
-        clearPendingModalOpener(target)
-        if (target?.isConnected && target.getClientRects().length > 0) {
-          target.focus({ preventScroll: true })
+        if (controller.openingTarget) {
+          event.preventDefault()
+          clearPendingModalOpener(controller.priorFocus)
+          controller.priorFocus = null
+          controller.openingTarget = false
         }
       }}
     >

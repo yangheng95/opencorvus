@@ -2,6 +2,7 @@ import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { expertSquadConfigurationFieldCopy } from "../../../utils/expert-squad-description"
 import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { Button } from "../../ui/Button"
 import { Badge } from "../../ui/Badge"
@@ -86,17 +87,18 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                   {(field) => {
                     const value = () => configurationValues()[field.key]
                     const clearing = () => configurationClears()[field.key] === true
+                    const fieldCopy = () => expertSquadConfigurationFieldCopy(squad(), field)
                     if (field.type === "boolean") {
                       return (
                         <div class="expert-squad-configuration-boolean">
                           <div>
-                            <TextField.Label>{field.label}</TextField.Label>
-                            <Show when={field.description}>
-                              <TextField.Description>{field.description}</TextField.Description>
+                            <TextField.Label>{fieldCopy().label}</TextField.Label>
+                            <Show when={fieldCopy().description}>
+                              <TextField.Description>{fieldCopy().description}</TextField.Description>
                             </Show>
                           </div>
                           <SegmentedControl
-                            ariaLabel={field.label}
+                            ariaLabel={fieldCopy().label}
                             size="sm"
                             value={clearing() || value() === undefined ? "none" : value() ? "yes" : "no"}
                             options={[
@@ -114,7 +116,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                       <div class="expert-squad-configuration-field">
                         <TextField.Root as="label">
                           <span class="expert-squad-configuration-label">
-                            <TextField.Label>{field.label}</TextField.Label>
+                            <TextField.Label>{fieldCopy().label}</TextField.Label>
                             <Show when={field.required}>
                               <Badge tone="muted">{t("expert_squad.configuration_required")}</Badge>
                             </Show>
@@ -154,8 +156,8 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                               </Button>
                             </Show>
                           </div>
-                          <Show when={field.description}>
-                            <TextField.Description>{field.description}</TextField.Description>
+                          <Show when={fieldCopy().description}>
+                            <TextField.Description>{fieldCopy().description}</TextField.Description>
                           </Show>
                         </TextField.Root>
                       </div>

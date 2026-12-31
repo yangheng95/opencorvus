@@ -174,7 +174,9 @@ export function ChatViewTitle(props: {
     when: () => props.active && !!props.item() && (searchOpen() || !hasBlockingModalLayer()),
     run: (event) => {
       if (event.defaultPrevented) return
-      if (!shouldHandleConversationFindShortcut(event.target, document.activeElement)) return
+      const conversationEl = document.getElementById("conversationWorkspace")
+      const conversationVisible = Boolean(conversationEl && conversationEl.getClientRects().length > 0)
+      if (!shouldHandleConversationFindShortcut(event.target, document.activeElement, { conversationVisible })) return
       event.preventDefault()
       if (searchOpen()) {
         const input = document.getElementById("conversationSearchInput")

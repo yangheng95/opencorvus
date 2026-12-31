@@ -83,6 +83,14 @@ export function toolFailurePresentation(value: unknown): {
       }
     }
     if (status === "skipped") {
+      if (parsed.data.kind === "tool-wave-preempted") {
+        return {
+          headline: t("tool.steering_skipped"),
+          message: t("tool.steering_skipped_hint"),
+          diagnostic: renderToolFailureCause(parsed.data),
+          cancelled: false,
+        }
+      }
       return {
         headline: t("tool.repeat_call"),
         message: t("tool.repeat_skipped_hint"),

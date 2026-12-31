@@ -28,6 +28,11 @@ export interface ProviderFeedback {
   key: string
   vars?: Record<string, string>
   details?: string
+  action?: {
+    labelKey: string
+    testID?: string
+    onClick: () => void
+  }
 }
 
 export function formatRelative(ms: number, now: number): string {
@@ -41,6 +46,48 @@ export function formatRelative(ms: number, now: number): string {
 
 export function feedback(key: string, details?: string, vars?: Record<string, string>): ProviderFeedback[] {
   return [{ key, vars, details }]
+}
+
+/**
+ * Resolve structured provider-deletion failures (such as active/paused
+ * Scheduled Automation dependencies) into localized actionable feedback while
+ * keeping raw technical diagnostics behind Details.
+ */
+export function providerDeleteErrorFeedback(
+  id: string,
+  error: unknown,
+  openScheduledTasks?: () => void,
+): ProviderFeedback[] {
+  const details = formatErrorDetails(error)
+  if (error instanceof ApiError && error.body && typeof error.body === "object" && !Array.isArray(error.body)) {
+    const body = error.body as Record<string, unknown>
+    if (body.name === "ProviderInUseByAutomationError") {
+      const data = body.data && typeof body.data === "object" && !Array.isArray(body.data)
+        ? (body.data as Record<string, unknown>)
+        : undefined
+      const automationIDs = Array.isArray(data?.automationIDs)
+        ? data.automationIDs.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : []
+      const automations = automationIDs.length > 0 ? automationIDs.join(", ") : "—"
+      return [
+        {
+          key: "provider.form.error.delete_in_use_by_automation",
+          vars: { id, automations },
+          details,
+          ...(openScheduledTasks
+            ? {
+                action: {
+                  labelKey: "provider.form.action.open_scheduled_tasks",
+                  testID: "provider-error-open-scheduled-tasks",
+                  onClick: openScheduledTasks,
+                },
+              }
+            : {}),
+        },
+      ]
+    }
+  }
+  return feedback("provider.form.error.delete_failed", details, { id })
 }
 
 export function describeProviderIssue(issue: ProviderSaveIssue): string {

@@ -10,8 +10,9 @@ import { GOOGLE_AI_PLAN, providerConnected, providerLabel } from "../../../servi
 import { formatErrorDetails } from "../../../utils/error-details"
 import { t } from "../../../utils/i18n"
 import { currentDiscoveryReport, scanLocalProviders, type ProviderDiscoveryItem } from "../../../services/provider-discovery"
+import { openConfigDialog } from "../../../services/config-dialog-control"
 import {
-  feedback, describeProviderIssue, type AuthMutationResult, type ProvidersController, providerConfigs,
+  feedback, providerDeleteErrorFeedback, describeProviderIssue, type AuthMutationResult, type ProvidersController, providerConfigs,
   catalogProviders, customProviderEntries, catalogProviderEntries, customProviderDisplayStatus,
   providerDiscoverySearchTerms, providerModelSearchTerms,
 } from "./model"
@@ -172,7 +173,7 @@ export function createProvidersController(): ProvidersController {
     } catch (e) {
       if (!owns()) return
       console.error("[providers] delete failed", e)
-      setFormError(feedback("provider.form.error.delete_failed", formatErrorDetails(e), { id }))
+      setFormError(providerDeleteErrorFeedback(id, e, () => void openConfigDialog("scheduled")))
     } finally {
       if (!owns()) return
       setDeletingProviders((prev) => {
@@ -206,6 +207,37 @@ export function createProvidersController(): ProvidersController {
           const searchInput = connectionState.refs.providerSearchInput
           if (searchInput?.isConnected && !searchInput.disabled) {
             searchInput.focus({ preventScroll: true })
+          }
+        })
+      } else {
+        window.requestAnimationFrame(() => {
+          if (!owns()) return
+          const active = document.activeElement
+          const lostFocus =
+            !active ||
+            active === document.body ||
+            active === document.documentElement ||
+            !active.isConnected ||
+            active.matches(":disabled")
+          if (!lostFocus) return
+          const errorAction =
+            document.querySelector<HTMLElement>(
+              '[data-testid="provider-form-error"] .oc-feedback__actions button:not(:disabled)',
+            ) ??
+            document.querySelector<HTMLElement>('[data-testid="provider-form-error"] button:not(:disabled)')
+          if (errorAction?.isConnected) {
+            errorAction.focus({ preventScroll: true })
+            errorAction.scrollIntoView({ block: "nearest" })
+            return
+          }
+          const errorNotice = document.querySelector<HTMLElement>('[data-testid="provider-form-error"]')
+          if (errorNotice?.isConnected) {
+            errorNotice.focus({ preventScroll: true })
+            errorNotice.scrollIntoView({ block: "nearest" })
+            return
+          }
+          if (trigger?.isConnected && !trigger.matches(":disabled")) {
+            trigger.focus({ preventScroll: true })
           }
         })
       }

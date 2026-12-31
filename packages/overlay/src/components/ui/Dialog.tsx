@@ -397,11 +397,13 @@ export function Dialog(rawProps: DialogProps) {
       target.matches(':disabled, [aria-disabled="true"]') ||
       !target.getClientRects().length
     ) {
+      event.preventDefault()
       clearPendingModalOpener(target)
       return
     }
     const active = document.activeElement
     if (active !== document.body && !dialogRef?.contains(active)) {
+      event.preventDefault()
       clearPendingModalOpener(target)
       return
     }

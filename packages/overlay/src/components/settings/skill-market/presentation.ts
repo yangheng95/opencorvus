@@ -82,6 +82,17 @@ export function skillSourceErrorNotice(error: unknown): SkillNoticeResolution | 
         return { key: "skill.error.missing_skill_md" }
     }
   }
+  if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillImportError") {
+    const data = isObjectRecord(error.body.data) ? error.body.data : undefined
+    const name = typeof data?.name === "string" ? data.name.trim() : ""
+    const existingSource = typeof data?.existingSource === "string" ? data.existingSource.trim() : ""
+    if (data?.reason === "duplicate_identity" && name && existingSource) {
+      return {
+        key: "skill.error.duplicate_existing",
+        vars: () => ({ name, path: existingSource }),
+      }
+    }
+  }
   if (error instanceof ApiError && isObjectRecord(error.body) && error.body.name === "SkillInvalidError") {
     const data = isObjectRecord(error.body.data) ? error.body.data : undefined
     const path = typeof data?.path === "string" ? data.path.trim() : ""

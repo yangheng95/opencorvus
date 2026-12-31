@@ -282,7 +282,16 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
         cancelled = true
       })
       queueMicrotask(() => {
-        if (!cancelled) restoreTerminalFocus(owns, splitTransfer ? { explicit: true } : undefined)
+        if (cancelled) return
+        restoreTerminalFocus(owns, splitTransfer ? { explicit: true } : undefined)
+        if (!splitTransfer) return
+        requestAnimationFrame(() => {
+          if (cancelled) return
+          const active = document.activeElement
+          if (!active || active === document.body || active === document.documentElement || !active.isConnected) {
+            restoreTerminalFocus(owns, { explicit: true })
+          }
+        })
       })
     }),
   )

@@ -185,7 +185,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
           {(messages) => <ProviderMessages messages={messages()} testID="provider-model-refresh-error" />}
         </Show>
 
-        <Show when={!showAdd() ? formError() : null}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
+        <Show when={!showAdd() ? formError() : null}>
+          {(messages) => <ProviderMessages messages={messages()} testID="provider-form-error" />}
+        </Show>
 
         <Show when={currentDiscoveryError()}>
           {(err) => (

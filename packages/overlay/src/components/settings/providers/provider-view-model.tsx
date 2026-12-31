@@ -68,7 +68,27 @@ export function ProviderMessages(props: { messages: ProviderFeedback[]; testID?:
   return (
     <For each={props.messages}>
       {(message) => (
-        <Feedback tone="error" details={message.details} data-testid={props.testID}>
+        <Feedback
+          tone="error"
+          details={message.details}
+          data-testid={props.testID}
+          data-ui="provider-feedback"
+          tabIndex={-1}
+          actions={
+            message.action ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-testid={message.action.testID}
+                onClick={message.action.onClick}
+              >
+                {t(message.action.labelKey)}
+              </Button>
+            ) : undefined
+          }
+        >
           {t(message.key, message.vars)}
         </Feedback>
       )}

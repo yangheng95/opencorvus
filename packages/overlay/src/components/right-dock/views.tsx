@@ -1,4 +1,7 @@
 import { Show, type JSX } from "solid-js"
+import { useHotkey } from "../../solid/hotkey"
+import { hasBlockingModalLayer } from "../../utils/top-layer"
+import { dispatchVisibleDockFindShortcut } from "../../utils/conversation-find-scope"
 import { localeTag, t } from "../../utils/i18n"
 import { Icon } from "../ui/Icon"
 import { rightDockCompactSingle } from "../../app/layout"
@@ -15,6 +18,27 @@ import { renderDockBody } from "./views.body"
 export function RightDock(props: RightDockProps): JSX.Element {
   const controller = createRightDockController(props)
   const { splitTab, saving, progress, saveAll, tabsValue, handleTabsValueChange } = controller
+  useHotkey({
+    key: "f",
+    cmdOrCtrl: true,
+    alt: false,
+    shift: false,
+    target: "window",
+    when: () => props.tabs().length > 0 && !hasBlockingModalLayer(),
+    run: (event) => {
+      if (event.defaultPrevented) return
+      const dock = document.getElementById("rightDock")
+      if (!dock || dock.getAttribute("data-open") !== "true" || dock.getClientRects().length === 0) return
+      const conversationEl = document.getElementById("conversationWorkspace")
+      if (conversationEl && conversationEl.getClientRects().length > 0) return
+      const active = document.activeElement
+      if (active instanceof Element && active.closest(".right-dock")) return
+      if (event.target instanceof Element && event.target.closest(".right-dock")) return
+      if (dispatchVisibleDockFindShortcut(event, document)) {
+        event.preventDefault()
+      }
+    },
+  })
   const dirtyCount = () => (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag())
   const saveAllLabel = () => t("file_editor.save_all", { count: dirtyCount() })
   return (

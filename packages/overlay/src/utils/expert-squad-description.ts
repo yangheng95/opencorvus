@@ -1,6 +1,6 @@
 import type { ExpertSquadMarketIndexItem, ExpertSquadOption } from "../services/expert-squad"
 import { expertSquadDescriptions, expertSquadMarketDetails } from "../generated/expert-squad-descriptions"
-import { getLocale } from "./i18n"
+import { getLocale, t } from "./i18n"
 
 function squadIdentityKey(
   squad: Pick<ExpertSquadOption, "id" | "source"> | Pick<ExpertSquadMarketIndexItem, "namespace" | "id">,
@@ -49,4 +49,42 @@ export function expertSquadAgentCopy(
       ? reviewed["zh-CN-description"]
       : originalDescription
   return { label, description }
+}
+
+const BUNDLED_CONFIGURATION_FIELD_COPY: Record<
+  string,
+  {
+    sourceLabel: string
+    sourceDescription: string
+    labelKey: string
+    descriptionKey: string
+  }
+> = {
+  "builtin/frontend-innovate:figma_token": {
+    sourceLabel: "Figma access token",
+    sourceDescription: "Benchmark-scoped Figma API token used only inside the trusted materialization tool.",
+    labelKey: "expert_squad.builtin_config.frontend_innovate.figma_token.label",
+    descriptionKey: "expert_squad.builtin_config.frontend_innovate.figma_token.description",
+  },
+}
+
+/**
+ * Localize product-authored configuration field copy for bundled Expert Squads
+ * using stable squad + field identities while leaving user-authored packages
+ * and values verbatim.
+ */
+export function expertSquadConfigurationFieldCopy(
+  squad: Pick<ExpertSquadOption, "id" | "source"> | Pick<ExpertSquadMarketIndexItem, "namespace" | "id"> | undefined,
+  field: { key: string; label: string; description?: string },
+): { label: string; description?: string } {
+  if (!squad) return { label: field.label, description: field.description }
+  const mapped = BUNDLED_CONFIGURATION_FIELD_COPY[`${squadIdentityKey(squad)}:${field.key}`]
+  if (!mapped) return { label: field.label, description: field.description }
+  return {
+    label: field.label === mapped.sourceLabel ? t(mapped.labelKey) : field.label,
+    description:
+      field.description !== undefined && field.description === mapped.sourceDescription
+        ? t(mapped.descriptionKey)
+        : field.description,
+  }
 }
