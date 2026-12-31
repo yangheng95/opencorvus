@@ -439,6 +439,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             return (
               <ArtifactSpaceInspector
                 item={boundItem()}
+                active={props.active}
                 sort={sort()}
                 expanded={inspectorExpanded()}
                 pinBusy={pinBusy()}
@@ -448,7 +449,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                 onTogglePin={(entry) => void handleTogglePin(entry)}
                 onDownload={(entry) => void handleDownload(entry)}
                 onJumpToSource={(entry) => void props.onJumpToSource(entry)}
-                onQuoteInChat={(entry) => void props.onQuoteInChat(entry)}
+                onQuoteInChat={props.onQuoteInChat}
               />
             )
           }}

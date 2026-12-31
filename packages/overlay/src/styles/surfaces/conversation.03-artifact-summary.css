@@ -351,10 +351,25 @@
   overflow: clip;
 }
 
+.dialog-form.artifact-preview-dialog-form:has(.office-preview, .msg-artifact-file__pdf-preview) {
+  height: 100%;
+  max-height: calc(var(--ui-overlay-shell-height) - 80px * var(--ui-scale));
+}
+
 .artifact-preview-dialog-body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
+}
+
+.artifact-preview-dialog-body:has(.office-preview, .msg-artifact-file__pdf-preview) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
+.artifact-preview-dialog-body:has(.msg-artifact-file__pdf-preview) > .conversation-artifact-inspector {
+  min-height: calc(620px * var(--ui-scale));
 }
 
 .artifact-preview-dialog-body :is(
@@ -410,6 +425,25 @@
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--ui-gap-sm);
+}
+
+/* Pass the available space through both direct and snapshot file readers. */
+:is(
+  .conversation-artifact-inspector,
+  .conversation-artifact-inspector__snapshot,
+  .conversation-artifact-inspector__content,
+  .conversation-artifact-inspector .msg-artifact-slot,
+  .conversation-artifact-inspector .msg-artifact,
+  .conversation-artifact-inspector .msg-artifact__body
+):has(.office-preview) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.conversation-artifact-inspector__content > .office-preview {
+  flex-basis: auto;
+  flex-shrink: 0;
 }
 
 .conversation-artifact-inspector__file-information {

@@ -1,9 +1,9 @@
 import { createRenderer, RendererFailure } from "./RendererFailure"
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, onMount, Show, useContext } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { getLocale, t } from "../../utils/i18n"
-import { ArtifactFrame } from "./ArtifactFrame"
+import { ArtifactFrame, ArtifactWorkspaceHostContext } from "./ArtifactFrame"
 import { mountUniverSpreadsheet } from "./univer-spreadsheet-adapter"
 import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
@@ -35,8 +35,31 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let syncedRevision = 0
   let lastSnapshot = ""
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
+  const workspace = useContext(ArtifactWorkspaceHostContext)
   let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
+
+  async function prepareExport() {
+    const mounted = runtime()
+    if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
+    await mounted.prepareExport()
+    if (disposed || runtime() !== mounted) throw new DOMException("Workbook changed", "AbortError")
+    if (draftOwner) publishSnapshot(mounted, draftOwner)
+  }
+
+  function exportFiles() {
+    const mounted = runtime()
+    if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
+    return mounted.exportFiles()
+  }
+
+  createEffect(() => {
+    if (!workspace || !runtime()) return
+    onCleanup(workspace.registerWorkbook(async () => {
+      await prepareExport()
+      return exportFiles()
+    }))
+  })
 
   function publishSnapshot(mounted: ReturnType<typeof mountUniverSpreadsheet>, owner: { id: string; authority: ApiAuthority }) {
     if (!props.payload.editable || disposed) return
@@ -158,7 +181,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       const sheetId = mounted.activeSheetId()
       if (viewOwner && sheetId) setArtifactSpreadsheetActiveSheet(viewOwner.id, sheetId, viewOwner.authority)
       if (saveDraft && draftOwner) {
-        mounted.flushEditing()
+        void mounted.flushEditing().catch(() => {})
         publishSnapshot(mounted, draftOwner)
       }
     } finally {
@@ -286,13 +309,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         frameElement = element
         frameElement.addEventListener("toggle", handleFrameToggle)
       }}
-      exportFiles={() => {
-        const mounted = runtime()
-        if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
-        mounted.flushEditing()
-        if (draftOwner) publishSnapshot(mounted, draftOwner)
-        return mounted.exportFiles()
-      }}
+      prepareExport={prepareExport}
+      exportFiles={exportFiles}
       title={props.payload.title}
       kind="Spreadsheet"
       headerActions={

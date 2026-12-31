@@ -20,7 +20,7 @@ export interface ArtifactSpaceProps {
   active: () => boolean
   projectDirectories: readonly string[]
   onJumpToSource: (item: ArtifactSpaceItem) => void | Promise<void>
-  onQuoteInChat: (item: ArtifactSpaceItem) => void | Promise<void>
+  onQuoteInChat: (item: ArtifactSpaceItem, formatted: string) => void | Promise<void>
 }
 
 export type SpaceGalleryTransition = "suspend" | "resume" | "reset"

@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { attachmentDownloadFilename } from "../services/attachment-reference"
 import { activeFileTabID, fileEditorReserved } from "../services/file-workbench"
 import { downloadBlob } from "../services/file-download"
 import { t } from "../utils/i18n"
@@ -308,7 +309,9 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     const resource = target()
     if (!resource || !downloadable() || isBusy() || fileEditorReserved() || downloading() || !commitCell()) return
     const authority = captureApiAuthority()
-    const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
+    const filename = linked
+      ? linked.path.split("/").at(-1)!
+      : resource.attachment ? attachmentDownloadFilename(resource.attachment) : fileTitle()
     await withDownload(async controller => {
       const current = () => downloadController === controller && ownsFileTarget(resource) && isApiAuthorityCurrent(authority) &&
         (!linked || linked.current())

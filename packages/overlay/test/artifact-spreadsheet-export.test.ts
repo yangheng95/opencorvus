@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { BooleanNumber, CellValueType, LocaleType, Univer, UniverInstanceType, type IWorkbookData, type Workbook } from "@univerjs/core"
 import { artifactSpreadsheetExports } from "../src/services/artifact-spreadsheet-export"
+import { formatArtifactSpaceQuoteForChat } from "../src/services/artifact-quote"
 import { SpreadsheetExportLimitError } from "../src/services/artifact-export"
 
 function savedWorkbook(sheets: IWorkbookData["sheets"], sheetOrder = Object.keys(sheets)) {
@@ -97,6 +98,28 @@ test("saved native worksheets export in their declared order with uniquely alloc
     { filename: "Book - Data_raw.csv", mime: "text/csv;charset=utf-8", text: '"second"' },
     { filename: "Book - Data_raw (2).csv", mime: "text/csv;charset=utf-8", text: '"first"' },
   ])
+})
+
+test("a workbook quote carries the published identity and the current values of every worksheet in order", () => {
+  const snapshot = savedWorkbook({
+    night: { id: "night", name: "夜场", rowCount: 1, columnCount: 1, cellData: { 0: { 0: { v: -4 } } } },
+    day: {
+      id: "day", name: "日场", rowCount: 1, columnCount: 3,
+      cellData: { 0: { 0: { v: 8 }, 1: { v: 6 }, 2: { f: "=A1-B1", v: 2 } } },
+    },
+  }, ["day", "night"])
+  const quote = formatArtifactSpaceQuoteForChat({
+    item: {
+      title: "白鹭", sourceDownload: null,
+      locator: { kind: "interactive", sessionID: "ses_1", messageID: "msg_1", artifactID: "art_1", renderer: "spreadsheet@1" },
+    },
+    workbook: { label: "本地值", sheets: artifactSpreadsheetExports("白鹭", snapshot) },
+  })
+  expect(quote).toBe([
+    "`白鹭` [art_1] (本地值)",
+    '`白鹭 - 日场.csv`\n```plaintext\n"8","6","2"\n```',
+    '`白鹭 - 夜场.csv`\n```plaintext\n"-4"\n```',
+  ].join("\n\n"))
 })
 
 test("a saved empty native worksheet exports an empty CSV with its worksheet identity", () => {

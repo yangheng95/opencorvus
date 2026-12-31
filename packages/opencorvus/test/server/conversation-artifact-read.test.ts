@@ -234,13 +234,13 @@ describe("Conversation Artifact byte route", () => {
         expect(page.headers.get("content-range")).toBe(
           `bytes ${offset}-${offset + bytes.byteLength - 1}/${expected.byteLength}`,
         )
-        expect(Buffer.from(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes))).toEqual(
-          Buffer.from(bytes),
-        )
         chunks.push(bytes)
         offset += bytes.byteLength
       }
-      expect(Buffer.concat(chunks)).toEqual(expected)
+      const assembled = Buffer.concat(chunks)
+      expect(assembled).toEqual(expected)
+      // A physical byte window can end in the middle of a Unicode character.
+      expect(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(assembled)).toBe(JSON.stringify(payload))
     }
   })
 
@@ -365,6 +365,25 @@ describe("Conversation Artifact byte route", () => {
       sha256: resource.sha256,
     })
     expect(decoded.bytes).toEqual(new Uint8Array(expectedBytes))
+  })
+
+  test("the conversation reader assembles a named binary attachment across three byte ranges", async () => {
+    await using project = await memoryDirectory()
+    const task = await createTask(project.path, "Multipart attachment")
+    const expected = Uint8Array.from({ length: 2 * 65_536 + 97 }, (_, i) => (i * 31 + 5) % 251)
+    const publication = await publishResources(task.scope, [
+      { path: "archive/场次 26.bin", mediaType: "application/octet-stream", bytes: expected },
+    ])
+    configureArtifactApi({ serverUrl: artifactListener().url.toString(), username: "dummy", password: "", directory: project.path })
+    const content = await loadConversationArtifactContent({
+      taskID: task.taskID,
+      directory: project.path,
+      locator: { source: "task_artifact_resource", ref: publication.artifacts[0]! },
+    })
+    expect(content.filename).toBe("场次 26.bin")
+    expect(content.mediaType).toBe("application/octet-stream")
+    expect(content.totalBytes).toBe(expected.byteLength)
+    expect(content.bytes).toEqual(expected)
   })
 
   test("returns a binary resource as exact raw bytes with immutable metadata", async () => {

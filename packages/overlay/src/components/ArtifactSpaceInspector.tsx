@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createMemo, createResource, lazy, onCleanup } from "solid-js"
+import { Match, Show, Switch, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
@@ -12,7 +12,7 @@ import {
   artifactSpaceOwnerKindLabelKey,
   artifactSpaceProjectDisplayName,
 } from "../services/artifact-space"
-import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl } from "../services/api"
+import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl, isApiAuthorityCurrent } from "../services/api"
 import { attachmentNameFromUrl, type ArtifactSpaceSort } from "@opencorvus-ai/transport-protocol"
 import { classifyResource } from "../utils/resource-classification"
 import { ZipPreview } from "./ZipPreview"
@@ -21,10 +21,15 @@ import { useNowTick } from "../services/clock"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
-import { interactiveArtifactReaderStateKey, resolveArtifactSpaceDisplayedBytes } from "../services/artifact-quote"
+import {
+  formatArtifactSpaceQuoteForChat,
+  interactiveArtifactReaderStateKey,
+  resolveArtifactSpaceDisplayedBytes,
+  type WorkbookQuoteReader,
+} from "../services/artifact-quote"
 import { artifactCodeLocalDraft } from "../store/conversation-ui"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
-import { ArtifactExternalDownloadContext, ArtifactWorkspaceHostContext } from "./interactive-artifact/ArtifactFrame"
+import { artifactActionFailureMessage, ArtifactExternalDownloadContext, ArtifactWorkspaceHostContext } from "./interactive-artifact/ArtifactFrame"
 import { PreviewableImage } from "./ImagePreview"
 import { OfficePreview } from "./OfficePreview"
 import { createDocumentSelection } from "./DocumentSelectionActions"
@@ -124,11 +129,7 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
         )}
       </Match>
       <Match when={officeSource()}>
-        {(source) => (
-          <div class="artifact-space-inspector__office">
-            <OfficePreview name={filename()} selection={officeSelection} source={source()} />
-          </div>
-        )}
+        {(source) => <OfficePreview name={filename()} selection={officeSelection} source={source()} />}
       </Match>
       <Match when={zipSource()}>
         {(source) => <ZipPreview name={filename()} source={source()} />}
@@ -159,6 +160,7 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
 
 export interface ArtifactSpaceInspectorProps {
   item: ArtifactSpaceItem
+  active: () => boolean
   sort?: ArtifactSpaceSort
   expanded: boolean
   pinBusy: boolean
@@ -168,7 +170,7 @@ export interface ArtifactSpaceInspectorProps {
   onTogglePin: (item: ArtifactSpaceItem) => void
   onDownload: (item: ArtifactSpaceItem) => void
   onJumpToSource: (item: ArtifactSpaceItem) => void
-  onQuoteInChat: (item: ArtifactSpaceItem) => void
+  onQuoteInChat: (item: ArtifactSpaceItem, formatted: string) => void
 }
 
 export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
@@ -230,6 +232,44 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const displayTitle = () =>
     props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title
   const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item))
+  const [workbookReader, setWorkbookReader] = createSignal<WorkbookQuoteReader>()
+  const registerWorkbook = (read: WorkbookQuoteReader) => {
+    setWorkbookReader(() => read)
+    return () => setWorkbookReader((current) => current === read ? undefined : current)
+  }
+  const isWorkbook = () => props.item.locator.kind === "interactive" && props.item.locator.renderer === "spreadsheet@1"
+  const quoteLabel = () => t(isWorkbook() ? "space.action.quote_workbook" : "space.action.quote_in_chat")
+  const [quoteFailure, setQuoteFailure] = createSignal<{ cause: unknown }>()
+
+  const [quoting, setQuoting] = createSignal(false)
+  let disposed = false
+  onCleanup(() => { disposed = true })
+  async function quoteInChat() {
+    const read = isWorkbook() ? workbookReader() : undefined
+    if (quoting() || props.item.archived !== null || (isWorkbook() && !read)) return
+    const owner = captureApiAuthority()
+    const current = () => !disposed && props.active() && isApiAuthorityCurrent(owner) &&
+      props.item.archived === null && (!read || read === workbookReader())
+    const code = localCodeDraft()
+    setQuoteFailure(undefined)
+    setQuoting(true)
+    let formatted: string
+    try {
+      const sheets = read ? await read() : undefined
+      if (!current()) return
+      formatted = formatArtifactSpaceQuoteForChat({
+        item: props.item,
+        workbook: sheets ? { sheets, label: t("space.quote.workbook_values") } : undefined,
+        localCodeDraft: code ? { ...code, modifiedLabel: t("artifact.code.modified") } : undefined,
+      })
+    } catch (cause) {
+      if (current()) setQuoteFailure({ cause })
+      return
+    } finally {
+      setQuoting(false)
+    }
+    props.onQuoteInChat(props.item, formatted)
+  }
 
   return (
     <aside
@@ -384,12 +424,15 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                 size="sm"
                 tone="neutral"
                 data-ui="space-inspector-quote"
-                title={t("space.action.quote_in_chat")}
-                aria-label={`${t("space.action.quote_in_chat")}: ${actionSubject()}`}
-                onClick={() => props.onQuoteInChat(props.item)}
+                disabled={isWorkbook() && !workbookReader()}
+                aria-busy={quoting() || undefined}
+                aria-disabled={quoting() || undefined}
+                title={quoteLabel()}
+                aria-label={`${quoteLabel()}: ${actionSubject()}`}
+                onClick={() => void quoteInChat()}
               >
                 <Icon name="quotation" size="compact" />
-                <span>{t("space.action.quote_in_chat")}</span>
+                <span>{quoteLabel()}</span>
               </Button>
             </Show>
             <Show when={canDownload()}>
@@ -431,6 +474,13 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <span>{t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}</span>
             </Button>
           </div>
+          <Show when={quoteFailure()}>
+            {(failure) => (
+              <Feedback tone="error" title={t("artifact.actions.failed")} details={formatErrorDetails(failure().cause)}>
+                {artifactActionFailureMessage(failure().cause)}
+              </Feedback>
+            )}
+          </Show>
         </header>
         <Show when={props.item.id} keyed>
           {(_id) => (
@@ -438,7 +488,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <Match when={interactivePart()}>
                 {(part) => (
                   <div class="artifact-space-inspector__renderer">
-                    <ArtifactWorkspaceHostContext.Provider value={true}>
+                    <ArtifactWorkspaceHostContext.Provider value={{ registerWorkbook }}>
                       <ArtifactExternalDownloadContext.Provider
                         value={() =>
                           canDownload() && props.item.sourceDownload?.kind === "attachment"

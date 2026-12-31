@@ -34,8 +34,12 @@ function isActiveDocxHighlightColor(value: string): boolean {
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
-function syncXlsxNavButtons(container: HTMLElement | undefined) {
+function syncXlsxControls(container: HTMLElement | undefined) {
   if (!container) return
+  for (const region of container.querySelectorAll<HTMLElement>("[data-xlsx-viewport-input], [data-xlsx-sheet-list]")) {
+    const label = t(region.hasAttribute("data-xlsx-sheet-list") ? "artifact.office.sheet_list" : "artifact.office.sheet_viewport")
+    if (region.getAttribute("aria-label") !== label) region.setAttribute("aria-label", label)
+  }
   const tabStrip = container.querySelector<HTMLElement>(".xlsx-tab-strip")
   const hasScrollBounds = Boolean(tabStrip && tabStrip.clientWidth > 0)
   const atStart = hasScrollBounds && tabStrip ? tabStrip.scrollLeft <= 0.5 : undefined
@@ -114,13 +118,13 @@ export function createOfficePreview(props: {
     const mount = sheetMount()
     if (!mount) return
     localeTag()
-    syncXlsxNavButtons(mount)
+    syncXlsxControls(mount)
   })
   createEffect(() => {
     const mount = sheetMount()
     if (!mount) return
     const sync = () => {
-      if (sheetMount() === mount) syncXlsxNavButtons(mount)
+      if (sheetMount() === mount) syncXlsxControls(mount)
     }
     const observer = new MutationObserver(sync)
     observer.observe(mount, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] })

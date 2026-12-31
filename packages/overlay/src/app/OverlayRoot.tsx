@@ -125,8 +125,8 @@ export function OverlayRoot() {
           onJumpToSource={(item) =>
             runUserNavigation("artifact-space.jump-to-source", () => jumpToArtifactSpaceSource(item))
           }
-          onQuoteInChat={(item) =>
-            runUserNavigation("artifact-space.quote-in-chat", () => quoteArtifactSpaceItemInChat(item))
+          onQuoteInChat={(item, formatted) =>
+            runUserNavigation("artifact-space.quote-in-chat", () => quoteArtifactSpaceItemInChat(item, formatted))
           }
         />
       }

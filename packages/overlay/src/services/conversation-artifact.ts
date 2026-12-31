@@ -13,7 +13,6 @@ type ArtifactByteChunk = {
   byteEnd: number
   totalBytes: number
   sha256: string
-  attachment: boolean
   filename?: string
   bytes: Uint8Array
 }
@@ -72,11 +71,11 @@ function parseETag(value: string): string {
   return match[1]!
 }
 
-function parseDisposition(value: string): { attachment: boolean; filename?: string } {
-  if (value === "inline") return { attachment: false }
+function parseAttachmentFilename(value: string): string | undefined {
+  if (value === "inline") return undefined
   const match = ATTACHMENT_FILENAME.exec(value)
   if (!match) throw new Error("Artifact byte response has an invalid Content-Disposition")
-  return { attachment: true, filename: decodeURIComponent(match[1]!) }
+  return decodeURIComponent(match[1]!)
 }
 
 async function readChunk(input: {
@@ -103,14 +102,14 @@ async function readChunk(input: {
   })
   if (!response.ok) throw new ApiError(response.status, path, response.body, response.headers, method)
   const range = parseContentRange(responseHeader(response.headers, "Content-Range"))
-  const disposition = parseDisposition(responseHeader(response.headers, "Content-Disposition"))
+  const filename = parseAttachmentFilename(responseHeader(response.headers, "Content-Disposition"))
   const bytes = response.body
   if (!(bytes instanceof Uint8Array) || bytes.byteLength !== range.byteEnd - range.byteStart) {
     throw new Error("Artifact byte response body does not match Content-Range")
   }
   return {
     ...range,
-    ...disposition,
+    filename,
     mediaType: responseHeader(response.headers, "Content-Type"),
     sha256: parseETag(responseHeader(response.headers, "ETag")),
     bytes,
@@ -128,44 +127,34 @@ export async function loadConversationArtifactContent(input: {
   assertApiAuthorityCurrent(authority)
   const directory = input.directory ?? activeProjectDirectory()
   let offset = 0
-  let mediaType = ""
-  let sha256 = ""
-  let totalBytes = -1
+  let first: ArtifactByteChunk | undefined
   const chunks: Uint8Array[] = []
   for (;;) {
     input.signal?.throwIfAborted()
     const chunk = await readChunk({ ...input, authority, directory, byteOffset: offset })
     if (chunk.byteStart !== offset) throw new Error("Artifact read returned a discontinuous byte range")
-    if (!mediaType) mediaType = chunk.mediaType
-    if (!sha256) sha256 = chunk.sha256
-    if (totalBytes < 0) totalBytes = chunk.totalBytes
-    if (chunk.mediaType !== mediaType || chunk.sha256 !== sha256 || chunk.totalBytes !== totalBytes) {
+    first ??= chunk
+    const { mediaType, sha256, totalBytes, filename } = first
+    if (
+      chunk.mediaType !== mediaType || chunk.sha256 !== sha256 ||
+      chunk.totalBytes !== totalBytes || chunk.filename !== filename
+    ) {
       throw new Error("Artifact read metadata changed between chunks")
-    }
-    if (chunk.attachment) {
-      if (chunk.byteStart !== 0 || chunk.byteEnd !== totalBytes || !chunk.filename) {
-        throw new Error("Binary Artifact read is incomplete")
-      }
-      assertApiAuthorityCurrent(authority)
-      return {
-        locator: input.locator,
-        mediaType,
-        sha256,
-        totalBytes,
-        bytes: chunk.bytes,
-        filename: chunk.filename,
-      }
     }
     chunks.push(chunk.bytes)
     if (chunk.byteEnd === totalBytes) {
-      const bytes = new Uint8Array(totalBytes)
-      let cursor = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, cursor)
-        cursor += chunk.byteLength
+      let bytes = chunk.bytes
+      if (chunks.length > 1) {
+        bytes = new Uint8Array(totalBytes)
+        let cursor = 0
+        for (const part of chunks) {
+          bytes.set(part, cursor)
+          cursor += part.byteLength
+        }
       }
       assertApiAuthorityCurrent(authority)
       const content = { locator: input.locator, mediaType, sha256, totalBytes, bytes }
+      if (filename !== undefined) return { ...content, filename }
       try {
         return { ...content, text: decodeText(bytes, mediaType) }
       } catch (error) {

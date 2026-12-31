@@ -796,13 +796,10 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       dismissTransientMenus,
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
-      flushEditing: () => {
-        try {
-          if (typeof workbook.endEditing === "function") workbook.endEditing(true)
-          else if (typeof workbook.endEditingAsync === "function") void workbook.endEditingAsync(true)
-        } catch {
-          // Best-effort flush before reading snapshot/export.
-        }
+      flushEditing: () => workbook.endEditingAsync(true),
+      prepareExport: async () => {
+        await workbook.endEditingAsync(true)
+        if (!retired) await univerAPI.getFormula().onCalculationResultApplied()
       },
       observeHistory: (onChange) => {
         const subscription = undoRedoService.undoRedoStatus$.subscribe(onChange)
@@ -849,14 +846,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         const range = sheet.getDataRange()
         sheet.autoResizeColumns(range.getColumn(), range.getWidth())
       },
-      exportFiles: () => {
-        try {
-          if (typeof workbook.endEditing === "function") workbook.endEditing(true)
-        } catch {
-          // Best-effort commit before exporting CSV bytes.
-        }
-        return artifactSpreadsheetExports(payload.title, workbook.save())
-      },
+      exportFiles: () => artifactSpreadsheetExports(payload.title, workbook.save()),
     }
   } catch (error) {
     dispose()

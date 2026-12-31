@@ -274,11 +274,11 @@
   overflow-wrap: anywhere;
 }
 
-:is(.attachment-preview-dialog__frame, .artifact-preview-dialog-form):has(.msg-artifact-file__pdf-preview) {
+.attachment-preview-dialog__frame:has(.msg-artifact-file__pdf-preview) {
   height: 100%;
 }
 
-:is(.attachment-preview-dialog__body, .artifact-preview-dialog-body):has(.msg-artifact-file__pdf-preview) {
+.attachment-preview-dialog__body:has(.msg-artifact-file__pdf-preview) {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;

@@ -16,6 +16,7 @@ import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { Feedback } from "../ui/Feedback"
 import { isArtifactFrameExpandable } from "../../services/artifact-space"
+import type { WorkbookQuoteReader } from "../../services/artifact-quote"
 import { ArtifactActions } from "./ArtifactActions"
 
 export interface InteractiveArtifactDockControl {
@@ -26,7 +27,19 @@ export interface InteractiveArtifactDockControl {
 
 export const InteractiveArtifactDockContext = createContext<InteractiveArtifactDockControl>()
 export const ArtifactExternalDownloadContext = createContext<() => string | undefined>()
-export const ArtifactWorkspaceHostContext = createContext<boolean>(false)
+export const ArtifactWorkspaceHostContext = createContext<{
+  registerWorkbook: (read: WorkbookQuoteReader) => () => void
+}>()
+
+export function artifactActionFailureMessage(cause: unknown): string {
+  if (!(cause instanceof SpreadsheetExportLimitError)) return t("artifact.actions.failure_details")
+  const number = new Intl.NumberFormat(getLocale())
+  return t("artifact.spreadsheet.export_too_large", {
+    name: cause.sheetName,
+    cells: number.format(cause.cellCount),
+    limit: number.format(cause.maxCells),
+  })
+}
 
 export function ArtifactFrame(props: {
   title: string
@@ -35,6 +48,7 @@ export function ArtifactFrame(props: {
   payload?: InteractiveArtifactPayload
   downloads?: InteractiveArtifact["downloads"]
   exportFiles?: () => ArtifactExport[]
+  prepareExport?: () => Promise<void>
   documentOutput?: DocumentOutputSource
   copyText?: () => string | Promise<string>
   copyLabel?: string
@@ -52,7 +66,7 @@ export function ArtifactFrame(props: {
   let focusRestoreFrame: number | undefined
   const dock = useContext(InteractiveArtifactDockContext)
   const externalDownloadUrl = useContext(ArtifactExternalDownloadContext)
-  const hostedInSpaceInspector = useContext(ArtifactWorkspaceHostContext)
+  const hostedInSpaceInspector = Boolean(useContext(ArtifactWorkspaceHostContext))
   const [immersive, setImmersive] = createSignal(false)
   const [actionError, setActionError] = createSignal<{ cause: unknown }>()
   // Read ownership metadata only; an export supplier may be expensive or fail.
@@ -199,6 +213,7 @@ export function ArtifactFrame(props: {
             <Show when={props.payload || props.exportFiles}>
               <ArtifactActions
                 files={files}
+                prepareExport={props.prepareExport}
                 hideDownload={hideDownload()}
                 singleDirectDownload={singleDirectDownload()}
                 documentOutput={props.documentOutput}
@@ -257,13 +272,7 @@ export function ArtifactFrame(props: {
             {(failure) => (
               <Feedback class="msg-artifact__action-feedback" tone="error" title={t("artifact.actions.failed")}
                 details={formatErrorDetails(failure().cause)}>
-                {failure().cause instanceof SpreadsheetExportLimitError
-                  ? t("artifact.spreadsheet.export_too_large", {
-                      name: (failure().cause as SpreadsheetExportLimitError).sheetName,
-                      cells: new Intl.NumberFormat(getLocale()).format((failure().cause as SpreadsheetExportLimitError).cellCount),
-                      limit: new Intl.NumberFormat(getLocale()).format((failure().cause as SpreadsheetExportLimitError).maxCells),
-                    })
-                  : t("artifact.actions.failure_details")}
+                {artifactActionFailureMessage(failure().cause)}
               </Feedback>
             )}
           </Show>

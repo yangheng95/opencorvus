@@ -5,7 +5,7 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { decodeText } from "@opencorvus-ai/util/text-decoding"
 import type { ArtifactExport } from "../../services/artifact-export"
 import { artifactExportBlob, downloadBlob } from "../../services/file-download"
-import { captureResourceAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { captureApiAuthority, captureResourceAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { boardStore } from "../../store/board"
 import { copyText } from "../../services/clipboard"
 import { reportError } from "../../services/diagnostics"
@@ -20,6 +20,7 @@ import { topLayerPortalMount } from "../../utils/top-layer"
 
 export function ArtifactActions(props: {
   files: () => ArtifactExport[]
+  prepareExport?: () => Promise<void>
   hideDownload?: boolean
   singleDirectDownload?: ArtifactExport
   documentOutput?: DocumentOutputSource
@@ -38,6 +39,8 @@ export function ArtifactActions(props: {
   }
   type ActionFeedback = { entry: Action; kind: "copied" | "download-started" }
   const [operation, setOperation] = createSignal<Action>()
+  const [preparing, setPreparing] = createSignal(false)
+  const busy = () => preparing() || Boolean(operation())
   const [feedback, setFeedback] = createSignal<ActionFeedback>()
   const [files, setFiles] = createSignal<ArtifactExport[]>([])
   const downloads = useDisclosure()
@@ -164,20 +167,41 @@ export function ArtifactActions(props: {
       if (!owns(entry)) return
       showFeedback(entry, "copied")
     })
+  // Finish live edits once at the point of intent. Feedback and stale-entry
+  // checks must remain synchronous reads of the resulting files.
+  const withPreparedFiles = async (action: () => void) => {
+    if (busy() || props.disabled || disposed) return
+    if (!props.prepareExport) return action()
+    const owner = captureApiAuthority()
+    const selection = boardStore.selectEpoch
+    const current = () => !disposed && isApiAuthorityCurrent(owner) && boardStore.selectEpoch === selection
+    setPreparing(true)
+    props.onActionStart()
+    try {
+      await props.prepareExport()
+    } catch (error) {
+      if (current() && !(error instanceof DOMException && error.name === "AbortError")) reportActionError(error)
+      return
+    } finally {
+      setPreparing(false)
+    }
+    if (current() && !props.disabled) action()
+  }
   const prepareDownloads = (open: boolean) => {
     if (!open) {
       downloads.close()
       return
     }
-    if (operation() || props.disabled) return
-    props.onActionStart()
-    try {
-      setFiles(props.files())
-      downloads.openIt()
-    } catch (error) {
-      setFiles([])
-      reportActionError(error, "artifact-export")
-    }
+    void withPreparedFiles(() => {
+      props.onActionStart()
+      try {
+        setFiles(props.files())
+        downloads.openIt()
+      } catch (error) {
+        setFiles([])
+        reportActionError(error, "artifact-export")
+      }
+    })
   }
   const copyButtonLabel = () => props.copyLabel || t("artifact.actions.copy")
   return (
@@ -188,11 +212,11 @@ export function ArtifactActions(props: {
         size="icon"
         tone="neutral"
         disabled={props.disabled}
-        aria-disabled={Boolean(operation()) || props.disabled || undefined}
-        aria-busy={Boolean(operation()) || undefined}
+        aria-disabled={busy() || props.disabled || undefined}
+        aria-busy={busy() || undefined}
         title={copyButtonLabel()}
         aria-label={copyButtonLabel()}
-        onClick={() => void copy()}
+        onClick={() => void withPreparedFiles(copy)}
       >
         <Icon name={showsCopied() ? "check" : "copy"} size="compact" />
       </Button>
@@ -215,12 +239,12 @@ export function ArtifactActions(props: {
                 size="sm"
                 tone="neutral"
                 disabled={props.disabled}
-                aria-disabled={Boolean(operation()) || props.disabled || undefined}
-                aria-busy={Boolean(operation()) || undefined}
+                aria-disabled={busy() || props.disabled || undefined}
+                aria-busy={busy() || undefined}
                 title={t("artifact.actions.download")}
                 aria-label={t("artifact.actions.download")}
               >
-                <Icon name={operation() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
+                <Icon name={busy() ? "loading" : currentFeedback()?.kind === "download-started" ? "check" : "download"} size="compact" />
                 <span>{t("artifact.actions.download")}</span>
                 <Icon name="chevron-down" size="compact" />
               </DropdownMenu.Trigger>

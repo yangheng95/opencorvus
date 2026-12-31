@@ -1,5 +1,6 @@
 import type { ArtifactSpaceItem } from "./artifact-space"
 import { formatFileContextForChat } from "./right-dock-chat-bridge"
+import { markdownBacktickFence } from "../utils/markdown-fence"
 
 /**
  * Single authoritative reader state key shared between InteractiveArtifactPart
@@ -21,16 +22,8 @@ export function interactiveArtifactReaderStateKey(input: {
   ])
 }
 
-function markdownCodeFence(source: string): string {
-  let longest = 0
-  const matches = source.match(/`+/g)
-  if (matches) {
-    for (const run of matches) {
-      if (run.length > longest) longest = run.length
-    }
-  }
-  return "`".repeat(Math.max(3, longest + 1))
-}
+type WorkbookSheets = readonly { filename: string; text: string }[]
+export type WorkbookQuoteReader = () => Promise<WorkbookSheets>
 
 export function resolveArtifactSpaceDisplayedBytes(input: {
   publishedBytes: number | null
@@ -44,17 +37,24 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
 
 export function formatArtifactSpaceQuoteForChat(input: {
   item: Pick<ArtifactSpaceItem, "title" | "locator" | "sourceDownload">
+  workbook?: { label: string; sheets: WorkbookSheets }
   localCodeDraft?: {
     source: string
     language?: string
     modifiedLabel: string
   }
 }): string {
-  const { item, localCodeDraft } = input
+  const { item, localCodeDraft, workbook } = input
   if (item.locator.kind === "interactive") {
     const base = `${formatFileContextForChat({ path: item.title })} [${item.locator.artifactID}]`
+    if (workbook) {
+      const sheets = workbook.sheets.map(({ filename, text }) =>
+        formatFileContextForChat({ path: filename, selectedText: text }),
+      )
+      return [`${base} (${workbook.label})`, ...sheets].join("\n\n")
+    }
     if (!localCodeDraft) return base
-    const fence = markdownCodeFence(localCodeDraft.source)
+    const fence = markdownBacktickFence(localCodeDraft.source, 3)
     const lang = localCodeDraft.language?.trim() ?? ""
     const label = localCodeDraft.modifiedLabel.trim()
     const heading = label ? `${base} (${label})` : base

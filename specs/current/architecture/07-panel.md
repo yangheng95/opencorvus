@@ -989,6 +989,8 @@ before the filename. Explicit displayName values remain authored presentation
 labels without further path splitting. Ordinary filenames use the existing
 server-path syntax and retain every character. The heading's full-path title
 keeps the resource location available without changing its identity.
+Saving a stored attachment from the file workbench uses its attachment
+filename, even when a Markdown link supplies a different display label.
 For ordinary project files whose target path differs from that title, the workbench
 also shows the target location on its own full-width secondary row. Same-named files in different directories
 remain visibly distinguishable after leaving the Explorer. The filename and dirty
@@ -10510,3 +10512,19 @@ When identical artifact titles have owners whose names coincide in a supported
 locale, the server assigns searchable short identifiers before filtering or
 pagination. Cards, inspector headings and action names retain these identifiers
 across locale changes, including when only one match remains.
+Space prepares the visible quote before leaving the selected entry. For an
+interactive workbook the mounted reader supplies the same current worksheet
+values as Download. The draft identifies the published artifact separately
+from these local values and includes each sheet in workbook order using the
+file quote's snippet limit and truncation notice. A workbook read error stays
+in the inspector. Quoting changes neither the published workbook nor the
+conversation history until the user sends the draft.
+Workbook quote, copy and download preparation commit the active cell and
+await application of the latest formula results before reading current values.
+Native Office readers in Space and the task resource inspector use the
+remaining vertical space below file information and controls. The Office
+stage retains its own minimum height when the available area is short.
+Task resource readers assemble the complete series of byte ranges for both
+attachments and inline content. Each chunk must retain the same media type,
+length, entity tag and disposition filename. Named attachments retain their
+original bytes. Only inline content enters text decoding after assembly.

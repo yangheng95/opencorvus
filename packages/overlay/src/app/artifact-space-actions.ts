@@ -18,9 +18,6 @@ import {
 import { openSubagentConversation, requestSideChat } from "./dock"
 import { artifactSourceAnchor, requestConversationCardScroll, type ConversationCardScrollRequest } from "../services/conversation-scroll"
 import { documentChatTarget, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { formatArtifactSpaceQuoteForChat, interactiveArtifactReaderStateKey } from "../services/artifact-quote"
-import { artifactCodeLocalDraft } from "../store/conversation-ui"
-import { t } from "../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services/api"
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
@@ -210,35 +207,10 @@ export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promis
   await navigateToArtifact(item)
 }
 
-export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Promise<void> {
+export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem, formatted: string): Promise<void> {
   if (item.archived !== null) return
-  const authority = captureApiAuthority()
-  const localDraft =
-    item.locator.kind === "interactive"
-      ? artifactCodeLocalDraft(
-          interactiveArtifactReaderStateKey({
-            authorityRevision: authority.revision,
-            directory: item.directory,
-            sessionID: item.locator.sessionID,
-            artifactID: item.locator.artifactID,
-          }),
-          authority,
-        )
-      : undefined
   const receipt = await navigateToArtifact(item)
   if (!receipt?.target || !receipt.owns()) return
-  const formatted = formatArtifactSpaceQuoteForChat({
-    item,
-    ...(localDraft
-      ? {
-          localCodeDraft: {
-            source: localDraft.source,
-            language: localDraft.language,
-            modifiedLabel: t("artifact.code.modified"),
-          },
-        }
-      : {}),
-  })
   let attempts = 0
   const retry = () => {
     if (!receipt.owns() || sendContextToChat(formatted, receipt.target)) return
