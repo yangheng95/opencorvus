@@ -28,6 +28,7 @@
   gap: var(--ui-gap-sm);
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .file-comparison-bar {
@@ -169,6 +170,9 @@
 .comparison-versions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 6em;
   height: clamp(16em, 46vh, 40em);
   border-top: var(--oc-border-width) solid var(--border);
 }
@@ -176,7 +180,6 @@
 .comparison-version {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   overflow: auto;
-  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
@@ -228,4 +231,16 @@
 .file-comparison-diff > .diff-text-comparison {
   min-width: 0;
   width: 100%;
+}
+
+/* Fit rendered columns below their controls. Source rows use the dialog scrollport. */
+.file-comparison-diff:has(.comparison-versions) {
+  display: flex;
+  flex-shrink: 1;
+}
+
+.file-comparison-diff > .diff-text-comparison:has(.comparison-versions) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }

@@ -2913,6 +2913,12 @@ diff renderer. The comparison body scrolls as one region from the file path
 through the last diff row, with the dialog header and actions kept in place.
 Changed text rows use the shared before/after line headers. The focusable
 result area identifies the actual selected source and target versions.
+After a block decision in the comparison, the current review determines the next
+undecided block, starting at the resolved position and wrapping to the beginning.
+The position, highlighted change and keyboard focus move together in both source
+and rendered views. Only a finished review automatically moves focus to the
+completion actions. Rendered columns share the space below their controls and
+allow scrolling to continue into the comparison body at their boundaries.
 For identical logical lines with changed line endings, the
 shared renderer shows each changed line range with its before and after
 separator, including a missing final line ending. Recorded change counts

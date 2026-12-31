@@ -17,10 +17,12 @@ export interface DocumentDiff {
   setIgnoreWhitespace: (value: boolean) => void
   review?: DocumentReview
   disabled: boolean
-  decide?: (review: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => void
+  decide?: (
+    review: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace", selectHunk: (index: number) => void,
+  ) => void
 }
 
-export function HunkActions(props: { document: DocumentDiff; index: number }) {
+export function HunkActions(props: { document: DocumentDiff; index: number; selectHunk: (index: number) => void }) {
   const hunk = () => props.document.data.hunks[props.index]
   const review = () => props.document.review
   const disk = () => review()?.snapshot.mode === "disk-draft"
@@ -29,7 +31,7 @@ export function HunkActions(props: { document: DocumentDiff; index: number }) {
     const snapshot = review()!.snapshot
     const decide = (choice: "keep" | "replace") => {
       const current = review()
-      if (current && current.snapshot === snapshot) props.document.decide?.(current, block, choice)
+      if (current && current.snapshot === snapshot) props.document.decide?.(current, block, choice, props.selectHunk)
     }
     return <div class="diff-review-actions" data-ui="review-hunk" data-review-index={props.index}>
       <span>{t("diff.hunk_position", { current: (props.index + 1).toLocaleString(localeTag()),

@@ -305,7 +305,7 @@ export function TextDiffView(props: {
     if (index === undefined || !line || !file()) return
     const hunk = file()!.data.hunks[index]
     if (!hunk || (hunk.left.count ? line.left !== hunk.left.line : line.right !== hunk.right.line)) return
-    return <HunkActions document={file()!} index={index} />
+    return <HunkActions document={file()!} index={index} selectHunk={setActiveHunkIndex} />
   }
 
   const lineActions = {
@@ -593,7 +593,7 @@ export function TextDiffView(props: {
         )}
       </Show>
       }>{data => <>
-        <HunkActions document={file()!} index={selected()} />
+        <HunkActions document={file()!} index={selected()} selectHunk={setActiveHunkIndex} />
         <MarkdownComparison data={data} index={selected()} left={beforeLabel()} right={afterLabel()} />
       </>}</Show>
       <Dialog open={readerOpen()} title={t("diff.find_version_text")} wide class="diff-version-dialog"

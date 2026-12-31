@@ -169,33 +169,30 @@ export function createDiskReview(
   }))
   const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !props.active() ||
     !ownsWritableProject() || !editorNavigation() || !snapshot() || snapshot()!.loadGeneration !== preview.refs.loadGeneration
-  const restoreReviewDecisionFocus = (focusedInsideDialog: boolean, decidedIndex: number) => {
-    if (!focusedInsideDialog) return
+  const restoreReviewDecisionFocus = (
+    dialog: HTMLElement, opener: Element, decidedIndex: number, selectHunk: (index: number) => void,
+  ) => {
+    const updated = review()
+    if (!updated) return
+    // Let a draft replacement finish resetting the diff before selecting its new index.
     queueMicrotask(() => {
       const liveDialog = document.getElementById(comparisonDialogID)
-      if (!liveDialog?.isConnected) return
+      if (liveDialog !== dialog || updated !== review() || reviewUnavailable()) return
       const active = liveDialog.ownerDocument.activeElement
-      const activeDisabled =
-        active instanceof HTMLButtonElement && (active.disabled || active.getAttribute("aria-disabled") === "true")
-      if (active && active !== liveDialog.ownerDocument.body && !activeDisabled && liveDialog.contains(active)) return
-      const hunkNodes = Array.from(liveDialog.querySelectorAll<HTMLElement>('[data-ui="review-hunk"]'))
-      const pendingTargets = hunkNodes
-        .map((node) => {
-          const index = Number(node.dataset.reviewIndex)
-          const primary =
-            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-adopt-disk"]:not(:disabled)') ??
-            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-accept"]:not(:disabled)')
-          const secondary =
-            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-keep-mine"]:not(:disabled)') ??
-            node.querySelector<HTMLButtonElement>('[data-ui="review-hunk-reject"]:not(:disabled)')
-          if (!Number.isFinite(index) || !primary || !secondary || primary.getClientRects().length === 0) return null
-          return { index, button: primary }
-        })
-        .filter((entry): entry is { index: number; button: HTMLButtonElement } => entry !== null)
-      const nextPending = selectNextPendingReviewTarget(pendingTargets, decidedIndex)
+      if (active && active !== liveDialog.ownerDocument.body && active !== opener) return
+      // Rendered comparisons mount only one action row. The review owns the pending set.
+      const pending = updated.snapshot.data.hunks.flatMap((hunk, index) => updated.kept.has(hunk) ? [] : [{ index }])
+      const nextPending = selectNextPendingReviewTarget(pending, decidedIndex)
       if (nextPending) {
-        nextPending.button.scrollIntoView({ block: "nearest" })
-        nextPending.button.focus({ preventScroll: true })
+        selectHunk(nextPending.index)
+        const row = liveDialog.querySelector<HTMLElement>(`[data-ui="review-hunk"][data-review-index="${nextPending.index}"]`)
+        const button = row?.querySelector<HTMLButtonElement>(
+          '[data-ui="review-hunk-adopt-disk"]:enabled, [data-ui="review-hunk-accept"]:enabled',
+        )
+        if (button?.getClientRects().length) {
+          button.scrollIntoView({ block: "nearest" })
+          button.focus({ preventScroll: true })
+        }
         return
       }
       const completionSelectors = [
@@ -215,7 +212,9 @@ export function createDiskReview(
     })
   }
 
-  const decide = (prior: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => {
+  const decide = (
+    prior: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace", selectHunk: (index: number) => void,
+  ) => {
     const current = snapshot()
     if (reviewUnavailable() || !current || prior !== review() || current.draftRevision !== draftRevision() ||
         current.data.after !== draft() || current.data.before !==
@@ -226,7 +225,8 @@ export function createDiskReview(
     try {
       const decidedIndex = Math.max(0, current.data.hunks.indexOf(hunk))
       const dialog = document.getElementById(comparisonDialogID)
-      const focusedInsideDialog = Boolean(dialog && document.activeElement && dialog.contains(document.activeElement))
+      const opener = document.activeElement
+      const focusedInsideDialog = dialog && opener && dialog.contains(opener)
       const decision = decideHunk(prior, current, hunk, choice)
       setReviewError("")
       if (decision.kind === "keep") {
@@ -234,15 +234,14 @@ export function createDiskReview(
           ...existing,
           [current.mode]: { snapshot: current, kept: decision.kept },
         }))
-        restoreReviewDecisionFocus(focusedInsideDialog, decidedIndex)
-        return
+      } else {
+        batch(() => {
+          updateDraft(decision.draft)
+          const next = snapshot()
+          setProgressByMode(next ? { [next.mode]: { snapshot: next, kept: migrateDecisions(prior, hunk, next) } } : {})
+        })
       }
-      batch(() => {
-        updateDraft(decision.draft)
-        const next = snapshot()
-        setProgressByMode(next ? { [next.mode]: { snapshot: next, kept: migrateDecisions(prior, hunk, next) } } : {})
-      })
-      restoreReviewDecisionFocus(focusedInsideDialog, decidedIndex)
+      if (focusedInsideDialog) restoreReviewDecisionFocus(dialog, opener, decidedIndex, selectHunk)
     } catch (error) {
       if (!(error instanceof ReviewConflict)) throw error
       setReviewError("review.stale")
