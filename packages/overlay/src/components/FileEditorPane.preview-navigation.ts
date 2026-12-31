@@ -40,7 +40,8 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   let loadRetryButton: HTMLButtonElement | undefined
   let binaryDownloadButton: HTMLButtonElement | undefined
   let binaryDownloadFeedback: HTMLDivElement | undefined
-  let previewRevealedRevision: number | undefined
+  // Zero is a passive mount. Only an explicit reveal requests preview focus.
+  let previewRevealedRevision = 0
   let previewReadingPosition: { scrollTop: number; revealRevision: number; draftRevision: number } | undefined
 
   const resourceReady = () => !loading() && identityOf(target()) === activeTargetIdentity

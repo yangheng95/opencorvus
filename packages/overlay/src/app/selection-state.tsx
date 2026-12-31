@@ -86,7 +86,8 @@ export function createSelectionState() {
 
   const dockProject = createMemo(() => {
     const directory = activeDirectory().trim()
-    if (appStore.connected && directory)
+    // An accepted global launcher is distinct from the uninitialized startup directory.
+    if (appStore.connected && (directory || settingsStore.directoryEpoch > 0))
       return { directory, serverUrl: settingsStore.serverUrl, authority: captureApiAuthority() }
   })
   const currentDockSessionID = (): string => {
@@ -202,7 +203,7 @@ export function createSelectionState() {
   })
   createEffect(() => {
     const project = dockProject()
-    if (!project) return
+    if (!project?.directory) return
     dockPersistence.schedule(
       project,
       serializeRightDockSnapshot({

@@ -161,7 +161,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
             resourceID={page().resourceID}
             authority={page().authority}
             claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, tabRevealRevision())}
-            revealRevision={tabRevealRevision()}
+            revealRevision={tabRevealRevision() || undefined}
             refresh={previewRevision()}
             dependencies={htmlDependencies}
             read={readFileContent}
@@ -275,7 +275,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                 value={draft()}
                 path={path()}
                 lineRange={target()?.range}
-                revealRevision={tabRevealRevision()}
+                revealRevision={tabRevealRevision() || undefined}
                 revealFocusOrigin={revealFocusOrigin()}
                 ariaLabel={fileIdentityLabel()}
                 onValueChange={updateDraft}

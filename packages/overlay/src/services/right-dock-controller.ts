@@ -58,16 +58,19 @@ export function createRightDockController(
   }
 
   async function select(project?: Project) {
-    const key = project && rightDockPersistenceProjectKey(project.serverUrl, project.directory)
-    if (project && key && owner?.key === key && owner.authority.revision === project.authority.revision) return
+    const key = project ? rightDockPersistenceProjectKey(project.serverUrl, project.directory) : ""
+    if (project && owner?.key === key && owner.authority.revision === project.authority.revision) return
+    const switchingProjects = owner !== undefined && owner.key !== key
     // schedule rejects teardown snapshots at admission. Anything pending was
     // accepted for the departing project before suspension, under its authority.
     const flushed = flush()
     owner = undefined
     clearRightDockPersistenceSuspension()
-    if (!project || !key || !isApiAuthorityCurrent(project.authority)) return flushed
+    if (!project || !isApiAuthorityCurrent(project.authority)) return flushed
     const scope = { ...project, key, ready: false, restoring: false }
     owner = scope
+    // The directory-free launcher is an active workspace without a storage key.
+    if (!key) return flushed
     const current = () => owner === scope && isApiAuthorityCurrent(scope.authority)
     let loaded = false
     try {
@@ -97,7 +100,10 @@ export function createRightDockController(
       if (!current()) return
       const active = ids.get(saved.activeTabIndex) ?? ids.values().next().value
       const split = saved.splitTabIndex === undefined ? undefined : ids.get(saved.splitTabIndex)
-      dock.restoreLayout(saved, active, split !== active ? split : undefined)
+      // A project switch targets the main workspace. Keep its tools alongside it
+      // without overwriting the project's full-width preference on restoration.
+      const layout = switchingProjects && saved.expanded ? { ...saved, expanded: false } : saved
+      dock.restoreLayout(layout, active, split !== active ? split : undefined)
     } finally {
       scope.restoring = false
       scope.ready = loaded && current()
@@ -106,7 +112,7 @@ export function createRightDockController(
 
   function schedule(project: Project | undefined, snapshot: PersistedRightDockProjectState) {
     const scope = owner
-    if (!scope || !project || scope.authority.revision !== project.authority.revision ||
+    if (!scope?.key || !project || scope.authority.revision !== project.authority.revision ||
       scope.key !== rightDockPersistenceProjectKey(project.serverUrl, project.directory)) return
     if (isRightDockPersistenceSuspendedFor(project.directory, project.authority.revision)) return
     // A connection change replays the current page's layout with a fresh timestamp.

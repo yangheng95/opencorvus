@@ -118,6 +118,31 @@ test("restoration maps actual file admissions to saved active and split indices"
   expect(layout).toEqual(["file:readable", "goals", 0.45])
 })
 
+test("project navigation reveals the main panel and keeps the saved split layout intact", async () => {
+  const displays: unknown[] = []
+  const dock = createRightDockController({
+    canRestore: () => true,
+    openTab: tab => tab.kind === "panel" ? tab.panel : tab.kind,
+    openFile: async tab => tab.path === "readable",
+    registerFile: tab => tab.path,
+    restoreLayout(state, active, split) {
+      displays.push([state.open, state.expanded, active, split, state.splitRatio])
+    },
+  }, async () => saved)
+  await dock.select(project("north"))
+  await dock.select(project("south"))
+  await dock.select(project("north"))
+  await dock.select(project(""))
+  await dock.select(project("north"))
+  expect(displays).toEqual([
+    [true, true, "readable", "goals", 0.45],
+    [true, false, "readable", "goals", 0.45],
+    [true, false, "readable", "goals", 0.45],
+    [true, false, "readable", "goals", 0.45],
+  ])
+  expect(saved.expanded).toBe(true)
+})
+
 test("switching flushes the scheduled project snapshot before the next read, retiring late opens", async () => {
   const log: unknown[] = []
   const file = Promise.withResolvers<boolean>()

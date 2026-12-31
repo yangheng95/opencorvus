@@ -7606,6 +7606,12 @@ before reconciling editors. Returning to the same project retains its writable
 files and keeps layout saving active. Explicit same-project work navigation
 reveals the primary panel by exiting full-width tool mode. Cross-project
 departure still protects the outgoing layout while its editors close.
+When switching projects or entering one from the directory-free launcher,
+the incoming tools restore alongside the primary
+panel, including the active tab, split and divider ratio. A cold open can
+restore full width. Restoring a project file is passive and leaves keyboard
+focus with the current interaction. Only explicit file reveals request focus
+in an editor or preview.
 
 The Right Dock split ratio records the user's last divider adjustment.
 Dragging, keyboard adjustments and explicit resets use the current physical
