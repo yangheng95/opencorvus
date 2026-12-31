@@ -21,7 +21,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test("the public ledger projects current Mission acceptance and the next operator input", async () => {
+test("the public ledger and board follow the new Mission decision after an operator follow-up", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -42,73 +42,78 @@ test("the public ledger projects current Mission acceptance and the next operato
         agent: "mission",
         model: { providerID: "test", modelID: "test" },
       })
-      const assistant = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        sessionID: mission.id,
-        role: "assistant",
-        author: "mission",
-        parentID: user.id,
-        time: { created: now + 1 },
-        agent: "mission",
-        providerID: "test",
-        modelID: "test",
-        path: { cwd: project.path, root: project.path },
-        cost: 0,
-        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-      })
       const id = panelLeafToolID("complete_mission")
       expect(panelLeafCapability("complete_mission").description).toContain("task_acceptances: []")
       const definition = PanelLeafTools.find((tool) => tool.id === id)
       if (!definition) throw new Error(`Missing completion leaf ${id}`)
       const tool = await definition.init({ agentID: "mission" })
-      const callID = "ledger-bounded-completion",
-        partID = Identifier.ascending("part")
-      const input = { summary: "The bounded coordination outcome is accepted", task_acceptances: [] }
-      await Session.updatePart({
-        id: Identifier.ascending("part"),
-        sessionID: mission.id,
-        messageID: assistant.id,
-        type: "step-start",
-      })
-      await Session.updatePart({
-        id: partID,
-        sessionID: mission.id,
-        messageID: assistant.id,
-        type: "tool",
-        tool: id,
-        callID,
-        state: { status: "running", input, time: { start: now + 1 } },
-      })
-      const output = await tool.execute(input, {
-        sessionID: mission.id,
-        messageID: assistant.id,
-        callID,
-        agent: "mission",
-        abort: new AbortController().signal,
-        messages: [],
-        executionSurface: Tool.executionSurface([id], []),
-        extra: { surface: "panel" },
-        metadata() {},
-      })
-      await Session.updatePart({
-        id: partID,
-        sessionID: mission.id,
-        messageID: assistant.id,
-        type: "tool",
-        tool: id,
-        callID,
-        state: {
-          status: "completed",
-          input,
-          output: output.output,
-          title: output.title,
-          metadata: output.metadata,
-          time: { start: now + 1, end: now + 2 },
-        },
-      })
+      async function recordDecision(parentID: string, summary: string) {
+        const assistant = await Session.updateMessage({
+          id: Identifier.ascending("message"),
+          sessionID: mission.id,
+          role: "assistant",
+          author: "mission",
+          parentID,
+          time: { created: Date.now() },
+          agent: "mission",
+          providerID: "test",
+          modelID: "test",
+          path: { cwd: project.path, root: project.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        })
+        const callID = `complete-${parentID}`
+        const input = { summary, task_acceptances: [] }
+        await Session.updatePart({
+          id: Identifier.ascending("part"),
+          sessionID: mission.id,
+          messageID: assistant.id,
+          type: "step-start",
+        })
+        const partID = Identifier.ascending("part")
+        const start = Date.now()
+        await Session.updatePart({
+          id: partID,
+          sessionID: mission.id,
+          messageID: assistant.id,
+          type: "tool",
+          tool: id,
+          callID,
+          state: { status: "running", input, time: { start } },
+        })
+        const output = await tool.execute(input, {
+          sessionID: mission.id,
+          messageID: assistant.id,
+          callID,
+          agent: "mission",
+          abort: new AbortController().signal,
+          messages: [],
+          executionSurface: Tool.executionSurface([id], []),
+          extra: { surface: "panel" },
+          metadata() {},
+        })
+        await Session.updatePart({
+          id: partID,
+          sessionID: mission.id,
+          messageID: assistant.id,
+          type: "tool",
+          tool: id,
+          callID,
+          state: {
+            status: "completed",
+            input,
+            output: output.output,
+            title: output.title,
+            metadata: output.metadata,
+            time: { start, end: Date.now() },
+          },
+        })
+        return { messageID: assistant.id, toolPartID: partID, summary }
+      }
+      const initial = await recordDecision(user.id, "The initial order needs 14 boxes")
       expect(missionRecord(mission)).toMatchObject({
         boardLane: "completed",
-        outcome: { kind: "accepted", toolPartID: partID },
+        outcome: { kind: "accepted", ...initial },
       })
       const current = async () => {
         const response = await Server.App().request("/work-ledger?" + new URLSearchParams({ directory: project.path }))
@@ -123,7 +128,8 @@ test("the public ledger projects current Mission acceptance and the next operato
         outcome: "accepted",
         interruptible: false,
       })
-      await Session.setArchived({ sessionID: mission.id, time: now + 3 })
+      const saved = await Session.setArchived({ sessionID: mission.id, time: Date.now() })
+      expect(saved.time.archived).toBeGreaterThanOrEqual(now)
       const archivedResponse = await Server.App().request(
         "/work-ledger/archive?" + new URLSearchParams({ directory: project.path }),
       )
@@ -133,17 +139,29 @@ test("the public ledger projects current Mission acceptance and the next operato
         kind: "mission",
         id: mission.missionID,
         outcome: "accepted",
-        archived: now + 3,
+        archived: saved.time.archived,
       })
       await Session.setArchived({ sessionID: mission.id, time: null })
-      await Session.updateMessage({
+      const followUp = await Session.updateMessage({
         ...user,
         orderKey: undefined,
         id: Identifier.ascending("message"),
-        time: { created: now + 4 },
+        time: { created: Date.now() },
       })
       expect(missionRecord(mission).boardLane).toBe("backlog")
       expect(await current()).toMatchObject({ kind: "mission", id: mission.missionID, outcome: null, tasks: [] })
+      const latest = await recordDecision(followUp.id, "The revised order needs 15 boxes")
+      expect(missionRecord(mission)).toMatchObject({
+        boardLane: "completed",
+        outcome: { kind: "accepted", ...latest },
+      })
+      expect(await current()).toMatchObject({
+        kind: "mission",
+        id: mission.missionID,
+        outcome: "accepted",
+        interruptible: false,
+        tasks: [],
+      })
     },
   })
 })

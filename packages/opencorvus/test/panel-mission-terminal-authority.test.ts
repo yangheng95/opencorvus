@@ -498,7 +498,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: unboundCatalogCallID,
           tool: queryArtifactsLeaf.id,
-          state: { status: "running", input: { queries: [{ taskID, page_number: 1 }] }, time: { start: now + 37 } },
+          state: { status: "running", input: { queries: [{ taskID, page_number: 1 }] }, time: { start: Date.now() } },
         })
         await expect(
           queryArtifactsLeaf.tool.execute(
@@ -571,6 +571,7 @@ describe("Mission terminal Task authority", () => {
             messageID: catalogMessage.id,
             type: "step-start",
           })
+          const pageStart = Date.now()
           const queryPart = await Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: mission.id,
@@ -578,7 +579,7 @@ describe("Mission terminal Task authority", () => {
             type: "tool",
             callID: queryCallID,
             tool: queryArtifactsLeaf.id,
-            state: { status: "running", input: queryInput, time: { start: now + 38 + pageNumber } },
+            state: { status: "running", input: queryInput, time: { start: pageStart } },
           })
           if (queryPart.type !== "tool") throw new Error("Expected saved tool")
           const result = await queryArtifactsLeaf.tool.execute(
@@ -613,7 +614,7 @@ describe("Mission terminal Task authority", () => {
               output: result.output,
               title: result.title,
               metadata: result.metadata,
-              time: { start: now + 38 + page.page_number, end: now + 39 + page.page_number },
+              time: { start: pageStart, end: Date.now() },
             },
           })
           visitedPageNumbers.push(page.page_number)
@@ -682,7 +683,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: readCallID,
           tool: readArtifactLeaf.id,
-          state: { status: "running", input: readInput, time: { start: now + 37 } },
+          state: { status: "running", input: readInput, time: { start: Date.now() } },
         })
         const read = await readArtifactLeaf.tool.execute(readInput, {
           ...context(readArtifactLeaf.id),
@@ -717,16 +718,14 @@ describe("Mission terminal Task authority", () => {
           }),
         )
         // Local protocol driver: execute the real Panel leaves and persist their actual outputs.
-        let activeCallTime = now + 100
         const activeCall = async (leaf: Awaited<ReturnType<typeof panelLeaf>>, input: Parameters<typeof leaf.tool.execute>[0], callID: string) => {
-          const started = activeCallTime
-          activeCallTime += 2
           await Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: mission.id,
             messageID: readMessage.id,
             type: "step-start",
           })
+          const started = Date.now()
           const part = await Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: mission.id,
@@ -746,7 +745,7 @@ describe("Mission terminal Task authority", () => {
               output: result.output,
               title: result.title,
               metadata: result.metadata,
-              time: { start: started, end: started + 1 },
+              time: { start: started, end: Date.now() },
             },
           })
           return JSON.parse(result.output)
@@ -886,7 +885,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: staleReadCallID,
           tool: readArtifactLeaf.id,
-          state: { status: "running", input: readInput, time: { start: now + 40 } },
+          state: { status: "running", input: readInput, time: { start: Date.now() } },
         })
         let staleReadError: unknown
         try {
@@ -955,6 +954,7 @@ describe("Mission terminal Task authority", () => {
             type: "step-start",
           })
           const partID = Identifier.ascending("part")
+          const started = Date.now()
           await Session.updatePart({
             id: partID,
             sessionID: mission.id,
@@ -962,7 +962,7 @@ describe("Mission terminal Task authority", () => {
             type: "tool",
             tool: leaf.id,
             callID,
-            state: { status: "running", input: args, time: { start: now + 1 } },
+            state: { status: "running", input: args, time: { start: started } },
           })
           const output = await leaf.tool.execute(args, {
             sessionID: mission.id,
@@ -988,7 +988,7 @@ describe("Mission terminal Task authority", () => {
               output: output.output,
               title: output.title,
               metadata: output.metadata,
-              time: { start: now + 1, end: now + 2 },
+              time: { start: started, end: Date.now() },
             },
           })
           const facts = { hasFailedTurn: false, interruptible: false, pendingInteractions: 0, taskActivityStates: [] }
@@ -1319,6 +1319,7 @@ describe("Mission terminal Task authority", () => {
           type: "step-start",
         })
         const completionPartID = Identifier.ascending("part")
+        const completionStart = Date.now()
         await Session.updatePart({
           id: completionPartID,
           sessionID: mission.id,
@@ -1329,7 +1330,7 @@ describe("Mission terminal Task authority", () => {
           state: {
             status: "running",
             input: completionArgs,
-            time: { start: now + 6 },
+            time: { start: completionStart },
           },
         })
         const completion = await completeMissionLeaf.tool.execute(completionArgs, {
@@ -1375,7 +1376,7 @@ describe("Mission terminal Task authority", () => {
             output: completion.output,
             title: completion.title,
             metadata: completion.metadata,
-            time: { start: now + 6, end: now + 7 },
+            time: { start: completionStart, end: Date.now() },
           },
         })
         await Session.updateMessage({
@@ -1673,7 +1674,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: staleCompletionCallID,
           tool: completeMissionLeaf.id,
-          state: { status: "running", input: completionArgs, time: { start: now + 11 } },
+          state: { status: "running", input: completionArgs, time: { start: Date.now() } },
         })
         let staleCompletionError: unknown
         try {
@@ -1713,7 +1714,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: partialCompletionCallID,
           tool: completeMissionLeaf.id,
-          state: { status: "running", input: partialCompletionArgs, time: { start: now + 12 } },
+          state: { status: "running", input: partialCompletionArgs, time: { start: Date.now() } },
         })
         let partialCompletionError: unknown
         try {
@@ -1753,7 +1754,7 @@ describe("Mission terminal Task authority", () => {
           type: "tool",
           callID: currentCompletionCallID,
           tool: completeMissionLeaf.id,
-          state: { status: "running", input: currentCompletionArgs, time: { start: now + 13 } },
+          state: { status: "running", input: currentCompletionArgs, time: { start: Date.now() } },
         })
         const currentCompletion = await completeMissionLeaf.tool.execute(currentCompletionArgs, {
           sessionID: mission.id,
