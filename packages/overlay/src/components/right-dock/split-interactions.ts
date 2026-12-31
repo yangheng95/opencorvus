@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { createMemo, createSignal, onCleanup } from "solid-js"
 import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, SPLIT_RATIO_PRECISION, quantizeSplitRatio } from "../../store/right-dock"
 import { currentUIScale } from "../../utils/layout-tokens"
 import type { RightDockProps } from "./model"
@@ -17,28 +17,11 @@ function quantizeSplitMaxBound(min: number, raw: number): number {
   return Math.max(min, Math.min(MAX_SPLIT_RATIO, Math.floor(raw * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION))
 }
 
-export function clampStackedSplitRatio(
-  rawRatio: number,
-  containerHeight: number,
-  primaryMinPx: number,
-  secondaryMinPx: number,
-): number {
-  if (!Number.isFinite(rawRatio)) return 0.5
-  if (!Number.isFinite(containerHeight) || containerHeight <= 0) {
-    return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, rawRatio))
-  }
-  const minPrimary = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, primaryMinPx / containerHeight))
-  const minSecondary = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, secondaryMinPx / containerHeight))
-  const lower = minPrimary
-  const upper = Math.max(lower, 1 - minSecondary)
-  return Math.min(upper, Math.max(lower, rawRatio))
-}
-
 /**
  * Derive the exact physically reachable split fraction bounds from the CSS
  * grid's available flexible track space and track minima (matching
- * workspace.08-split-controls.css), so pointer drag, keyboard arrows, stored
- * ratio, and ARIA value attributes all share one source of truth.
+ * workspace.08-split-controls.css), so user adjustments, grid tracks and
+ * ARIA values share the same bounds.
  */
 export function computePhysicalSplitBounds(
   bodyEl: HTMLDivElement | undefined,
@@ -117,6 +100,8 @@ export function createSplitInteractions(
     )
     return next
   }
+  // A resize can temporarily leave room for only a 50/50 split. Constrain
+  // the displayed panes here and persist only explicit user adjustments.
   const effectiveSplitRatio = createMemo(() =>
     clampSplitRatioToBounds(props.splitRatio?.() ?? 0.5, splitBounds()),
   )
@@ -141,16 +126,6 @@ export function createSplitInteractions(
     measure()
     onCleanup(() => observer.disconnect())
   }
-  createEffect(() => {
-    if (!splitTab()) return
-    const bounds = splitBounds()
-    const stored = props.splitRatio?.()
-    if (stored === undefined || bounds.availablePx <= 0) return
-    const clamped = clampSplitRatioToBounds(stored, bounds)
-    if (Math.abs(clamped - stored) > 0.001) {
-      props.onSplitRatioChange?.(clamped)
-    }
-  })
 
   let finishSplitDrag: (() => void) | undefined
   onCleanup(() => finishSplitDrag?.())

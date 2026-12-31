@@ -7581,6 +7581,12 @@ connected-provider catalog and renders each model's canonical label once on
 one line. Its fully-qualified `<provider>/<model>` ID remains the selection
 value and tooltip; the visible label also supplies keyboard prefix navigation.
 
+The Right Dock split ratio records the user's last divider adjustment.
+Dragging, keyboard adjustments and explicit resets use the current physical
+bounds. The grid and separator accessibility values use the same bounds for
+display. A temporary resize or axis change preserves the saved ratio so the
+panes return to the preferred proportions as soon as space permits.
+
 Right Dock width has one persisted source, `rightDockWidth`. Its runtime
 renderer, pointer and keyboard resizers, and Cascading Style Sheets (CSS)
 maximum all apply the same bounds: the Dock keeps the shared workbench-panel
