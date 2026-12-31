@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { createMemo, createRoot, createSignal } from "solid-js"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { createQuickOpenFileSearch } from "../src/services/quick-open-search"
+import { fileReferenceRange } from "../src/utils/file-reference"
+import { formatFileLineReference } from "../src/services/right-dock-chat-bridge"
 import {
   mergeQuickOpenWorkspacePaths,
   parseQuickOpenQuery,
@@ -10,6 +12,16 @@ import {
 } from "../src/utils/quick-open-query"
 
 describe("quick open query parser and ranker", () => {
+  test("copied editor locations round trip to the cited file and inclusive range", () => {
+    const path = "资料/剧场复盘 #58.ipynb"
+    const point = parseQuickOpenQuery(formatFileLineReference({ path, line: 104 }))
+    expect(point).toEqual({ mode: "file", pathQuery: path, line: 104 })
+    const selection = parseQuickOpenQuery(formatFileLineReference({ path, startLine: 41, endLine: 44 }))
+    expect(selection).toEqual({ mode: "file", pathQuery: path, line: 41, endLine: 44 })
+    expect(fileReferenceRange(selection)).toEqual({ startLine: 41, endLine: 44 })
+    expect(fileReferenceRange(parseQuickOpenQuery("notes.md:41–44"))).toEqual({ startLine: 41, endLine: 44 })
+  })
+
   test("parses plain queries, :line, :line:col, #LlineCcol, active-file :line, and @symbol syntax", () => {
     expect(parseQuickOpenQuery("  RightDock.tsx  ")).toEqual({ mode: "file", pathQuery: "RightDock.tsx" })
     expect(parseQuickOpenQuery("src/main.tsx:420")).toEqual({ mode: "file", pathQuery: "src/main.tsx", line: 420 })

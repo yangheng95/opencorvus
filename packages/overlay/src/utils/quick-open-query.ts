@@ -1,12 +1,11 @@
 import fuzzysort from "fuzzysort"
+import { parseFileReference, type FileReferenceLocation } from "./file-reference"
 import { normalizeProjectFilePath, pathWithForwardSeparators } from "./server-path"
 
-export interface ParsedQuickOpenQuery {
+export interface ParsedQuickOpenQuery extends Partial<FileReferenceLocation> {
   mode: "file" | "line" | "symbol"
   pathQuery: string
   symbolQuery?: string
-  line?: number
-  column?: number
 }
 
 export interface QuickOpenHighlightSegment {
@@ -72,6 +71,7 @@ export function splitHighlightSegments(
  * - `src/main.tsx:420`
  * - `src/main.tsx:420:12`
  * - `src/main.tsx#L420`
+ * - `src/main.tsx:L420-L425` (copied editor selection)
  * - `:42` (jump to line in active file)
  * - `@render` (jump to symbol in active file)
  */
@@ -104,15 +104,8 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
     return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
   }
 
-  const colonMatch = trimmed.match(/^(.*?):(\d+)(?::(\d+))?$/)
-  if (colonMatch) {
-    const pathQuery = colonMatch[1]!.trim()
-    const line = parsePositiveInt(colonMatch[2])
-    const column = line ? parsePositiveInt(colonMatch[3]) : undefined
-    return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
-  }
-
-  return { mode: "file", pathQuery: trimmed }
+  const { path, ...location } = parseFileReference(trimmed, "quick-open")
+  return { mode: "file", pathQuery: path.trim(), ...location }
 }
 
 export function mergeQuickOpenWorkspacePaths(

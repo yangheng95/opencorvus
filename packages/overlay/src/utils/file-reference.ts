@@ -86,14 +86,17 @@ function positiveLineNumber(raw: string | undefined): number | undefined {
  * without a well-formed trailing location is returned unchanged as the path —
  * a reference is never rejected just because it has no line number.
  */
-export function parseFileReference(raw: string): FileReference {
+export function parseFileReference(raw: string, mode: "citation" | "quick-open" = "citation"): FileReference {
   const text = String(raw ?? "").trim()
   const match = text.match(LOCATION_SUFFIX_RE)
   if (!match) return { path: text }
+  // Keep a file searchable while entering numeric coordinates such as :0:5.
+  // Literal citations must instead retain the entire malformed suffix.
+  const editingPoint = mode === "quick-open" && match[2] !== undefined && match[4] === undefined
   const line = positiveLineNumber(match[2] ?? match[5])
-  if (line === undefined) return { path: text }
+  if (line === undefined) return { path: editingPoint ? match[1]! : text }
   const column = positiveLineNumber(match[3])
-  if (match[3] !== undefined && column === undefined) return { path: text }
+  if (match[3] !== undefined && column === undefined && !editingPoint) return { path: text }
   const rawEndLine = match[4] ?? match[6]
   const endLine = positiveLineNumber(rawEndLine)
   if (rawEndLine !== undefined && (endLine === undefined || endLine < line)) return { path: text }

@@ -145,7 +145,11 @@ export function QuickOpenDialog() {
                     line: line().toLocaleString(localeTag()),
                     column: parsedQuery().column!.toLocaleString(localeTag()),
                   })
-                : t("quick_open.jump_line", { line: line().toLocaleString(localeTag()) })}
+                : t("quick_open.jump_line", {
+                    line: parsedQuery().endLine
+                      ? new Intl.NumberFormat(localeTag()).formatRange(line(), parsedQuery().endLine!)
+                      : line().toLocaleString(localeTag()),
+                  })}
             </div>
           )}
         </Show>

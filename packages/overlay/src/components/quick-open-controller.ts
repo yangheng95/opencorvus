@@ -4,6 +4,7 @@ import {
   activeFileTab, fileTabDraftText, isFileTabDirty, openFileEditor, openFileTabs, recentFileTabIDs,
 } from "../services/file-workbench"
 import { normalizeProjectFilePath } from "../utils/server-path"
+import { fileReferenceRange } from "../utils/file-reference"
 import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
 import { closeConfigDialog } from "../services/config-dialog-control"
 import { captureModalOpener, handoffClosingModalOpener } from "./ui/Dialog"
@@ -410,7 +411,7 @@ export function createQuickOpenController() {
   function selectCandidate(candidate: (QuickOpenCandidate & { scope: QuickOpenProjectScope }) | undefined, openInSplit = false) {
     if (!candidate || candidate.scope !== projectScope() || !candidate.scope.directory) return
     const dir = candidate.scope.directory
-    const { line, column } = parsedQuery()
+    const range = fileReferenceRange(parsedQuery())
     const savedPrior = priorFocus
     const runOpen = () => {
       openingTarget = true
@@ -420,12 +421,12 @@ export function createQuickOpenController() {
         openFileEditor(
           candidate.path,
           { directory: dir },
-          line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
+          range,
           openInSplit ? { split: true } : undefined,
         ),
         {
           resolveTabID: () => findFileTabID(dir, candidate.path),
-          requireTextEditor: Boolean(line),
+          requireTextEditor: Boolean(range),
         },
       )
     }
