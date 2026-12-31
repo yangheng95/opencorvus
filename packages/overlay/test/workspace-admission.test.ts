@@ -19,6 +19,7 @@ const sourceA: BoardSource = { kind: "session", id: "session-a", directory: "/re
 const sourceSameProject: BoardSource = { kind: "session", id: "session-a2", directory: "/repo", sessionKind: "mission" }
 const sourceB: BoardSource = { kind: "session", id: "session-b", directory: "/repo-other", sessionKind: "mission" }
 const file = { directory: "/repo", path: "draft.md" }
+const expectedFile = { ...file, historyID: expect.any(String) }
 let unregister: (() => void) | undefined
 
 afterEach(async () => {
@@ -53,7 +54,7 @@ test("cancelled admission retains the exact source, file and public epoch", asyn
   await expect(requestWorkspaceSelection(sourceB)).rejects.toMatchObject({ name: "AbortError" })
   expect({ source: boardStore.selectedSource, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
     source: sourceA,
-    file,
+    file: expectedFile,
     epoch,
   })
 })
@@ -66,7 +67,7 @@ test("a failed save decision retains the authored target with its typed failure"
   await expect(requestWorkspaceSelection(sourceB)).rejects.toBe(error)
   expect({ source: boardStore.selectedSource, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
     source: sourceA,
-    file,
+    file: expectedFile,
     epoch,
   })
 })
@@ -91,7 +92,7 @@ test("a committed background fact supersedes a waiting decision while retaining 
   await expect(pending).rejects.toMatchObject({ name: "AbortError" })
   expect({ source: boardStore.selectedSource, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
     source: sourceB,
-    file,
+    file: expectedFile,
     epoch: epoch + 1,
   })
 })
@@ -116,7 +117,7 @@ test("selecting the current ready source invalidates an older navigation and pre
   await expect(pending).rejects.toMatchObject({ name: "AbortError" })
   expect({ source: boardStore.selectedSource, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
     source: sourceA,
-    file,
+    file: expectedFile,
     epoch,
   })
 })
@@ -128,7 +129,7 @@ test("explicitly revealing the same file supersedes an outstanding close", async
   expect(await openFileEditor(file.path, file)).toBe(true)
   decision.resolve(true)
   await expect(pending).rejects.toMatchObject({ name: "AbortError" })
-  expect({ file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({ file, epoch })
+  expect({ file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({ file: expectedFile, epoch })
 })
 
 test("the null-target fast path respects the external commit predicate", async () => {
@@ -198,6 +199,15 @@ test("ready Task, Chat and Mission identities include their directory and matchi
   expect(isWorkspaceSelectionReady(task)).toBe(false)
 })
 
+test("returning to the current project home retains the writable file and its draft owner", async () => {
+  const epoch = await prepare(async () => false)
+  const historyID = selectedFileTarget()?.historyID
+  expect(historyID).toEqual(expect.any(String))
+  const admission = await requestWorkspaceSelection({ kind: "project", directory: file.directory })
+  expect(admission).toEqual({ kind: "admitted", epoch: epoch + 1, retainedProjectFiles: true })
+  expect({ file: selectedFileTarget(), dirty: hasUnsavedFileChanges() }).toEqual({ file: { ...file, historyID }, dirty: true })
+})
+
 test("switching conversations within the same project retains open dirty project files without prompting", async () => {
   let prompted = 0
   const epoch = await prepare(async () => {
@@ -211,7 +221,7 @@ test("switching conversations within the same project retains open dirty project
   })
   expect({ prompted, file: selectedFileTarget(), epoch: boardStore.selectEpoch }).toEqual({
     prompted: 0,
-    file,
+    file: expectedFile,
     epoch: epoch + 1,
   })
 })

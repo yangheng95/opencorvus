@@ -11,6 +11,7 @@ import { clearRightDockArtifacts, rightDockArtifactByTabID, removeRightDockArtif
 import { activeDirectory } from "../services/workspace"
 import {
   reconcileRightDockForContextChange, shouldCloseRemainingDockTabs, rightDockTabs, recordClosedRightDockTab, closedTabScope, removeRightDockTabs,
+  setRightDockExpanded,
 } from "../store/right-dock"
 import { type RightDockTab } from "../components/RightDock"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
@@ -61,6 +62,7 @@ export function resetCenterWorkbenchToPrimaryPanel(
     !nextDir || (currentDir && projectDirectoryKey(nextDir) !== projectDirectoryKey(currentDir))
       ? "project-changed"
       : "same-project"
+  if (scope === "same-project") setRightDockExpanded(false)
   const removed = reconcileRightDockForContextChange({
     scope,
     retainProjectFiles,

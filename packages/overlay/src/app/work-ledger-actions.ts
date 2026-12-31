@@ -114,7 +114,7 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
   })
   if (!confirmation.confirmed) return
   assertApiAuthorityCurrent(authority)
-  const admission = await requestWorkspaceSelection()
+  const admission = await requestWorkspaceSelection({ kind: "project", directory: projectDirectory })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
@@ -364,7 +364,7 @@ function assertDebugSelectionCurrent(source: BoardSource): void {
 export async function openExpertSquadMarketForProject(projectDirectory?: string): Promise<void> {
   const requestedDirectory = projectDirectory?.trim() ?? ""
   if (requestedDirectory && requestedDirectory !== activeDirectory().trim()) {
-    const admission = await requestWorkspaceSelection()
+    const admission = await requestWorkspaceSelection({ kind: "project", directory: requestedDirectory })
     if (admission.kind === "unchanged") return
     const applied = await applyDirectory(requestedDirectory, {
       selectionEpoch: admission.epoch,

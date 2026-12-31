@@ -7601,6 +7601,12 @@ A fresh timestamp or a reconnect with unchanged layout under the same authority
 does not represent a layout edit. A later local layout change still updates the
 shared record through the existing debounced save.
 
+Navigation to a known project passes its directory to workspace admission
+before reconciling editors. Returning to the same project retains its writable
+files and keeps layout saving active. Explicit same-project work navigation
+reveals the primary panel by exiting full-width tool mode. Cross-project
+departure still protects the outgoing layout while its editors close.
+
 The Right Dock split ratio records the user's last divider adjustment.
 Dragging, keyboard adjustments and explicit resets use the current physical
 bounds. The grid and separator accessibility values use the same bounds for

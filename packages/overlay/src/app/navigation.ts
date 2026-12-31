@@ -54,7 +54,7 @@ import { loadConversationUiStateForSource } from "../store/conversation-ui"
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
 import { setPendingArtifactSpaceIntent } from "../services/artifact-space"
-import { setRightDockVisible } from "../store/right-dock"
+import { setRightDockExpanded, setRightDockVisible } from "../store/right-dock"
 
 export function assertUserNavigationCurrent(selectionEpoch: number): void {
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Workspace navigation superseded", "AbortError")
@@ -73,6 +73,7 @@ async function revealCurrentConversationFromBoard(
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
   if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
+  setRightDockExpanded(false)
   pushWorkspaceLocation(location)
 }
 
@@ -85,7 +86,7 @@ export async function selectWorkLedgerProject(
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
   // Reserve the same intent as Task/Session navigation before reading the path.
-  const admission = await requestWorkspaceSelection(undefined, async () => {
+  const admission = await requestWorkspaceSelection({ kind: "project", directory: projectDirectory }, async () => {
     if (!appStore.connected) return
     try {
       await apiJson(`path?${new URLSearchParams({ directory: projectDirectory })}`, { authority })
@@ -117,7 +118,7 @@ export async function selectWorkLedgerProject(
   if (!applied || !isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
   bumpWorkspaceEpoch()
-  focusComposerInput(focusOrigin)
+  focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
 }
 
 export async function selectTaskWithUILifecycle(

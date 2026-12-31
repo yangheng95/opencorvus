@@ -130,9 +130,9 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
   return created
 }
 
-async function admitMissionModel(resolve: () => Promise<{ model: string; variant?: string }>) {
+async function admitMissionModel(directory: string, resolve: () => Promise<{ model: string; variant?: string }>) {
   let selection: Awaited<ReturnType<typeof resolve>>
-  const admission = await requestWorkspaceSelection(undefined, async () => {
+  const admission = await requestWorkspaceSelection({ kind: "project", directory }, async () => {
     selection = await resolve()
   })
   if (admission.kind === "unchanged") return
@@ -142,7 +142,7 @@ async function admitMissionModel(resolve: () => Promise<{ model: string; variant
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
-  const admitted = await admitMissionModel(() => resolveMissionModel(input.directory, authority))
+  const admitted = await admitMissionModel(input.directory, () => resolveMissionModel(input.directory, authority))
   assertApiAuthorityCurrent(authority)
   if (!admitted) return
   const { model, variant, selectionEpoch } = admitted
@@ -184,7 +184,7 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   const { missionID, sessionID, directory, productPillar } = mission
   const prompt = mission.pendingPrompt?.text
   const key = dispatchTargetKey(mission)
-  const admitted = await admitMissionModel(() => resolveMissionDraftDispatchModel({ sessionID, directory, authority }))
+  const admitted = await admitMissionModel(directory, () => resolveMissionDraftDispatchModel({ sessionID, directory, authority }))
   assertApiAuthorityCurrent(authority)
   if (!admitted) return
   const { model, variant, selectionEpoch } = admitted

@@ -517,7 +517,7 @@ export async function setDirectory(
   // Admit and register the target project directory with the backend before
   // switching active directory state so project-scoped observers (such as RSI
   // overview) never race ahead of SQLite project identity registration.
-  const admission = await requestWorkspaceSelection(undefined, async () => {
+  const admission = await requestWorkspaceSelection({ kind: "project", directory: next }, async () => {
     if (!appStore.connected) return
     try {
       await apiJson(`project/current?${new URLSearchParams({ directory: next })}`, {

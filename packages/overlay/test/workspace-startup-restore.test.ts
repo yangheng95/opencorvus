@@ -10,6 +10,7 @@ import {
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { restoreInitialWorkspace, restoreInitialWorkspaceLocation } from "../src/services/init"
 import { resolveTaskLocationDirectory } from "../src/services/init.restore"
+import { createRightDockController } from "../src/services/right-dock-controller"
 import type { PersistedOverlaySettings } from "../src/services/persisted-overlay-settings"
 import { deleteTask } from "../src/services/task"
 import {
@@ -17,6 +18,7 @@ import {
   applyDirectory,
   beginWorkspaceSelection,
   leaveUnavailableProject,
+  setDirectory,
 } from "../src/services/workspace"
 import {
   composerWorkspaceLocation,
@@ -292,6 +294,28 @@ test.each(["mission-board", "space"] as const)("explicit project home takes owne
   expect({ applied, surface: primaryWorkspaceSurface(), directory: activeDirectory() }).toEqual({
     applied: true, surface: "conversation", directory: PROJECT_A,
   })
+})
+
+test("reselecting the current directory keeps subsequent changes to existing tools writable", async () => {
+  await seedPersisted({ directory: PROJECT_A, savedDirectory: PROJECT_A })
+  const writes: unknown[] = []
+  const dock = createRightDockController({
+    canRestore: () => true,
+    openTab: item => item.kind,
+    openFile: async () => true,
+    registerFile: item => item.path,
+    restoreLayout() {},
+  }, async () => null, async (_, directory, state) => { writes.push([directory, state]) })
+  const project = { serverUrl: SERVER, directory: PROJECT_A, authority: captureApiAuthority() }
+  await dock.select(project)
+  await setDirectory(PROJECT_A, { openProjectHome: true })
+  const layout = {
+    open: true, expanded: false, activeTabIndex: 0, updatedAt: 2,
+    tabs: [{ kind: "panel" as const, panel: "explorer" as const }, { kind: "panel" as const, panel: "problems" as const }],
+  }
+  dock.schedule(project, layout)
+  await dock.select()
+  expect(writes).toEqual([[PROJECT_A, layout]])
 })
 
 test("same-project applyDirectory clears persisted workspaceTaskID for project home and session views", async () => {

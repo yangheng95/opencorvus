@@ -122,10 +122,12 @@ export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseH
 
 export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
 
-let lastAdmittedWorkspaceSelection: { epoch: number; target?: BoardSource | "project-launch" } | null = null
+type WorkspaceSelectionTarget = BoardSource | "project-launch" | { kind: "project"; directory: string }
 
-function sameWorkspaceBoardSource(left: BoardSource | "project-launch" | undefined, right: BoardSource): boolean {
-  if (!left || left === "project-launch") return false
+let lastAdmittedWorkspaceSelection: { epoch: number; target?: WorkspaceSelectionTarget } | null = null
+
+function sameWorkspaceBoardSource(left: WorkspaceSelectionTarget | undefined, right: BoardSource): boolean {
+  if (!left || left === "project-launch" || left.kind === "project") return false
   if (left.kind !== right.kind || left.id !== right.id) return false
   if (
     projectDirectoryKey(left.directory || activeDirectory()) !==
@@ -177,20 +179,22 @@ export function isWorkspaceSelectionReady(target: BoardSource): boolean {
 
 /** Admit a user navigation before either its file owner or workspace changes. */
 export function requestWorkspaceSelection(
-  target?: BoardSource | "project-launch",
+  target?: WorkspaceSelectionTarget,
   preflight?: () => Promise<void>,
 ): Promise<WorkspaceAdmission> {
   return admitWorkspaceSelection(target, { preflight })
 }
 
 export async function admitWorkspaceSelection(
-  target?: BoardSource | "project-launch",
+  target?: WorkspaceSelectionTarget,
   observer?: { preflight?: () => Promise<void>; requested?: (sequence: number) => void; committed?: (epoch: number) => void },
 ): Promise<WorkspaceAdmission> {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
   const sequence = ++workspaceAdmissionSequence
   observer?.requested?.(sequence)
-  if (target && target !== "project-launch" && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
+  if (target && target !== "project-launch" && target.kind !== "project" && isWorkspaceSelectionReady(target)) {
+    return { kind: "unchanged" }
+  }
   const launcher = target === "project-launch" && !boardStore.selectedSource && !boardStore.taskSwitching
   const targetDirectory = launcher
     ? activeDirectory().trim()
