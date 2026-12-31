@@ -2,6 +2,7 @@ import { imageRegion } from "./read-image-region"
 import { mapBounded } from "@/util/queue"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { isZipArchive, readZipDirectory, readZipMember, ZIP_PREVIEW_LIMITS, zipMemberPreviewMime } from "@opencorvus-ai/util/zip-archive"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -245,6 +246,8 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 export const READ_TOOL_DESCRIPTION = DESCRIPTION
 export const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
+  htmlImage: numericInput(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional()
+    .describe("Return an embedded image from an HTML attachment by 1-based img element position"),
   zipMember: numericInput(z.number().int().positive().max(ZIP_PREVIEW_LIMITS.entries)).optional()
     .describe("ZIP attachment text member number from its listing (1-based)"),
   imageRegion,
@@ -260,7 +263,7 @@ export const ReadToolParameters = z.union([
   z.strictObject({
     files: z.array(z.union([z.string().min(1), ReadFileEntry])).min(1).max(16).describe("Workspace paths in order"),
   }, {
-    error: "Set offset, column, limit, zipMember or imageRegion per entry in files. Only a single filePath accepts asAttachment.",
+    error: "Set offset, column, limit, zipMember, htmlImage or imageRegion per entry in files. Only a single filePath accepts asAttachment.",
   }),
 ], {
   error: "Use filePath for one target or files for a batch of 1–16 targets.",
@@ -270,10 +273,16 @@ type ReadBatch = {
   references?: AsyncLruCache<string, AttachmentStore.Reference>
 }
 
-export function checkZipMember(
+export function checkAttachmentSelection(
   input: z.infer<typeof ReadFileEntry> & { asAttachment?: boolean },
   original?: AttachmentStore.Reference,
 ) {
+  if (input.htmlImage !== undefined) {
+    if (!original || baseMediaType(original.mime) !== "text/html")
+      throw new Error("htmlImage requires a stored HTML attachment")
+    if (input.zipMember || input.imageRegion || input.asAttachment || input.offset || input.column || input.limit)
+      throw new Error("htmlImage requires an image read without other selectors, asAttachment or pagination")
+  }
   if (input.zipMember === undefined) return
   if (!original || !isZipArchive(original.mime, original.filename ?? input.filePath)) {
     throw new Error("zipMember requires a stored ZIP attachment")

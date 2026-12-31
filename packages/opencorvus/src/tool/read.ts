@@ -24,7 +24,7 @@ import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-
 import {
   renderReadTextBlock, type ReadCursor, nextTextPage, pagination, readDirectoryPage, type DirectoryPage,
   renderDirectoryPage, assertBatchBudget, batchReadWindows, readObservedTextPage, citedReadRange, isMissingPathError,
-  READ_TOOL_DESCRIPTION, ReadFileEntry, ReadToolParameters, resolveReadTarget, readBatchTargets, checkZipMember,
+  READ_TOOL_DESCRIPTION, ReadFileEntry, ReadToolParameters, resolveReadTarget, readBatchTargets, checkAttachmentSelection,
 } from "./read-targets"
 export { readDirectoryPage, citedReadRange, taskFileStatOrMissing } from "./read-targets"
 
@@ -84,6 +84,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   regions?: RegionBatch<PublishedRegion>
   laterRegions?: ImageRegion[]
   imageRegion?: ImageRegion
+  htmlImage?: number
   column?: number
   asAttachment?: boolean
 }) {
@@ -96,7 +97,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const raster = rasterSourceKind(mediaType)
   const isImage = raster === "image"
   if (input.imageRegion && !raster) throw new Error("imageRegion requires a raster image file.")
-  if (!input.imageRegion && !office && !asAttachment && !isImage && mediaType !== "application/pdf") return
+  if (!input.imageRegion && !input.htmlImage && !office && !asAttachment && !isImage && mediaType !== "application/pdf") return
   if (input.column !== undefined) throw new Error("Column is only available for text files")
   const inputLimit = office?.limits.inputBytes
   const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
@@ -113,6 +114,20 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const snapshot = async () => original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }
     : AttachmentStore.write(projectID, content, mime, filename, ctx.abort)
+  if (input.htmlImage) {
+    const { embeddedHtmlImage } = await import("./read-html-image")
+    const image = await embeddedHtmlImage(bytes, mime, input.htmlImage, ctx.abort)
+    const name = `${path.parse(filename).name}.image-${input.htmlImage}.${image.ext}`
+    const detail = await AttachmentStore.write(projectID, image.bytes, image.mime, name, ctx.abort)
+    // Keep the original locator bound to the document. The extracted image
+    // has its own result attachment and can be read independently.
+    const source = await snapshot()
+    const preview = `HTML image ${input.htmlImage} read successfully`
+    return {
+      preview, output: preview, source, facts: { source },
+      attachment: { type: "file" as const, mime: image.mime, filename: name, url: detail.url },
+    }
+  }
   if (input.imageRegion) {
     const batch = input.regions
       ? { regions: input.regions, later: input.laterRegions ?? [], sha: content.sha }
@@ -172,7 +187,7 @@ export const ReadTool = Tool.define("read", {
         }
 
         const limit = Math.min(entry.limit ?? DEFAULT_TEXT_FILE_LIMIT, DEFAULT_TEXT_FILE_LIMIT)
-        checkZipMember(entry, original)
+        checkAttachmentSelection(entry, original)
         if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
@@ -184,7 +199,8 @@ export const ReadTool = Tool.define("read", {
         }
 
         const snapshot = await readSnapshot(context, {
-          files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column, imageRegion: entry.imageRegion,
+          files: entryFiles, filepath, size: stat.size, original, regions, column: entry.column,
+          imageRegion: entry.imageRegion, htmlImage: entry.htmlImage,
           // A path is a reuse hint only. The next entry reads and verifies its own bytes.
           laterRegions: regions && entry.imageRegion && entries.slice(idx + 1).flatMap(next =>
             next.imageRegion && next.filePath === entry.filePath ? [next.imageRegion] : []),
@@ -403,7 +419,7 @@ export const ReadTool = Tool.define("read", {
       })
     }
 
-    checkZipMember(params, original)
+    checkAttachmentSelection(params, original)
     if (params.asAttachment && !stat.isFile()) {
       throw new Error(`Attachment snapshots require a regular file: ${filepath}`)
     }
@@ -435,7 +451,8 @@ export const ReadTool = Tool.define("read", {
       ...(original ? { origin: "attachment" as const } : {}),
     }
     const snapshot = await readSnapshot(ctx, {
-      files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment, imageRegion: params.imageRegion,
+      files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment,
+      imageRegion: params.imageRegion, htmlImage: params.htmlImage,
     })
     if (snapshot) {
       return {

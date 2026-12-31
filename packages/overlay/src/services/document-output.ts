@@ -1,7 +1,7 @@
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { bytesToArrayBuffer } from "../utils/binary"
 import { documentOutputTree, standaloneDocument } from "../utils/document-output-tree"
-import { imageExtension, validateImageDimensions } from "../utils/markdown-image-target"
+import { documentImageData, imageExtension, validateImageDimensions } from "@opencorvus-ai/util/document-image"
 import { renderDocumentOutput } from "./markdown-render"
 import { documentHtmlFilename } from "./artifact-export"
 import { copyRichText } from "./clipboard"
@@ -28,14 +28,13 @@ async function raster(reference: string, source: DocumentOutputSource, signal: A
     data = await source.readImage(reference, signal)
   }
   signal.throwIfAborted()
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})(?:#.*)?$/.exec(data)
-  if (!match || match[2].length > Math.ceil(16 * 1024 * 1024 / 3) * 4) throw new Error("invalid-image")
-  const bytes = base64ToUint8(match[2])
-  imageExtension(match[1], bytes.byteLength, bytes)
-  const bitmap = await createImageBitmap(new Blob([bytesToArrayBuffer(bytes)], { type: match[1] }))
+  const { mime, base64 } = documentImageData(data)
+  const bytes = base64ToUint8(base64)
+  imageExtension(mime, bytes.byteLength, bytes)
+  const bitmap = await createImageBitmap(new Blob([bytesToArrayBuffer(bytes)], { type: mime }))
   try {
     validateImageDimensions(bitmap.width, bitmap.height)
-    return "data:" + match[1] + ";base64," + match[2]
+    return "data:" + mime + ";base64," + base64
   } finally {
     bitmap.close()
   }

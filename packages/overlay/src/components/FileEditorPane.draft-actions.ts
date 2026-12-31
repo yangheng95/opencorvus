@@ -14,9 +14,8 @@ import { createStreamingTextPartModel } from "./text-part-model"
 import { syncMarkdownScroll } from "./markdown-scroll-sync"
 import type { MarkdownCommand } from "../utils/markdown-edits"
 import type { TaskMarker } from "../utils/markdown-source-map"
-import {
-  imageExtension, imageReferences, markdownImageTarget, validateImageDimensions,
-} from "../utils/markdown-image-target"
+import { imageExtension, validateImageDimensions } from "@opencorvus-ai/util/document-image"
+import { imageReferences, markdownImageTarget } from "../utils/markdown-image-target"
 import { canApplyMarkdownWritingCommand } from "../utils/markdown-writing-guard"
 import { resolveMarkdownPreviewActiveFragment, resolveMarkdownSectionHeading } from "../utils/markdown-preview-anchor"
 export { canApplyMarkdownWritingCommand }

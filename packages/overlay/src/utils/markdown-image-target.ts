@@ -1,21 +1,8 @@
+import type { imageExtension } from "@opencorvus-ai/util/document-image"
 import { markdownResourceReference } from "../services/artifact-export"
 import type { FileUploadResult } from "../services/file-workbench"
 import { parentProjectPath, pathWithForwardSeparators } from "./server-path"
 import { validateProjectReference } from "./markdown-edits"
-
-export function imageExtension(type: string, bytes: number, header: Uint8Array) {
-  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > 16 * 1024 * 1024) throw new RangeError("image-size")
-  const starts = (signature: number[], offset = 0) => signature.every((n, i) => n === header[i + offset])
-  if (type === "image/png" && starts([137, 80, 78, 71, 13, 10, 26, 10])) return "png"
-  if (type === "image/jpeg" && starts([255, 216, 255])) return "jpg"
-  if (type === "image/webp" && starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8)) return "webp"
-  throw new TypeError("image-type")
-}
-
-export function validateImageDimensions(width: number, height: number) {
-  if (![width, height].every(n => Number.isSafeInteger(n) && n > 0) || width * height > 32_000_000)
-    throw new RangeError("image-dimensions")
-}
 
 export function markdownImageTarget(path: string, directory: string, id: string, ext: ReturnType<typeof imageExtension>) {
   validateProjectReference(path)

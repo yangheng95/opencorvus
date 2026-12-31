@@ -168,6 +168,37 @@ async function context(): Promise<Tool.Context> {
   }
 }
 
+test("stored HTML returns embedded images in requested order while retaining the original document", async () => {
+  await using project = await memoryProject("attachment-html-read")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const photo = (background: string) => sharp({ create: { width: 4, height: 3, channels: 3, background } })
+    const a = await photo("red").png().toBuffer()
+    const b = await photo("blue").webp().toBuffer()
+    const html = `<h1>两仓单据</h1><!-- <img> --><script>const x = "<img>"</script><template><img></template>
+      <section><img src="data:image/png;base64,${a.toString("base64")}"></section>
+      <img src="outside.jpg"><p><img src="data:image/webp;base64,${b.toString("base64")}"></p>`
+    const projectID = Instance.project.id
+    const doc = await AttachmentStore.write(projectID, Buffer.from(html), "text/html", "清点 #52.html")
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    const filePath = doc.url
+    const first = await reader.execute({ filePath, htmlImage: 1 }, ctx)
+    expect(first.metadata).toMatchObject({ readType: "binary", source: { url: filePath, mime: "text/html" } })
+    expect(first.attachments?.[0]).toMatchObject({ mime: "image/png", filename: "清点 #52.image-1.png" })
+    const batch = await reader.execute({ files: [{ filePath, limit: 1 }, { filePath, htmlImage: 3 }, { filePath, htmlImage: 1 }] }, ctx)
+    expect(batch.output).toContain("两仓单据")
+    expect(batch.output).toContain("Read item 2 -> Tool attachment 1\nHTML image 3 read successfully")
+    expect(batch.output).toContain("Read item 3 -> Tool attachment 2\nHTML image 1 read successfully")
+    const actual = await Promise.all(batch.attachments!.map(async ({ url }) =>
+      (await AttachmentStore.readVerifiedReference({ projectID, url })).bytes))
+    expect(actual).toEqual([b, a])
+    await expect(reader.execute({ filePath, htmlImage: 2 }, ctx)).rejects.toThrow("HTML image 2 requires an embedded PNG")
+    await expect(reader.execute({ filePath, htmlImage: 4 }, ctx)).rejects.toThrow("outside the document's 3 img elements")
+    await expect(reader.execute({ filePath, htmlImage: 1, offset: 2 }, ctx)).rejects.toThrow("without other selectors")
+  } })
+})
+
 test("stored ZIP reads list ordered entries and read bounded text by the displayed member number", async () => {
   await using project = await memoryProject("attachment-zip-read")
   await Instance.provide({ directory: project.path, fn: async () => {

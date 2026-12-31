@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { imageExtension, imageReferences, markdownImageTarget, validateImageDimensions } from "../src/utils/markdown-image-target"
+import { imageExtension, validateImageDimensions } from "@opencorvus-ai/util/document-image"
+import { imageReferences, markdownImageTarget } from "../src/utils/markdown-image-target"
 
 test("publishes one verified sibling path and inserts only its relative reference", () => {
   const ext = imageExtension("image/png", 16 * 1024 * 1024, Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10))
