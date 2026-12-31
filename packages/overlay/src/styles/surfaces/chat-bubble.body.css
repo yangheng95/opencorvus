@@ -224,6 +224,12 @@
   line-height: var(--ui-line-height-reading);
 }
 
+/* Keep line boundaries in assistant prose, including multiline records that
+   Markdown parses as a single paragraph. Native tables own their cell layout. */
+.chat-bubble-row[data-kind="agent"] .card-message-run > [data-quotation-message] > .msg-text > .md-frozen-block > p {
+  white-space: pre-line;
+}
+
 /* DSH ChatView vertical flow cadence: 4px between adjacent process rows,
    12px separating assistant prose from process rows. */
 .chat-bubble .card-message-run + .card-message-run {

@@ -5266,6 +5266,10 @@ respective navigation contracts.
 Future assistant Markdown prose uses the existing shared observable-work-narrative
 guidance for valid emphasis boundaries: punctuation can follow a bold label, or
 whitespace can separate a punctuation-ending bold span from subsequent prose.
+For Markdown tables the same guidance calls for matching header, delimiter
+and body column counts and escaping literal pipes. Assistant message paragraphs
+retain their source line boundaries and wrap within the reading area. A paragraph
+that fails table grammar stays a paragraph, including its original delimiters.
 Requested literal text, code and other formats retain their own contract. This is
 authoring guidance; the same renderer parses the actual text without rewriting
 persisted Messages, stripping delimiters or introducing another Markdown dialect.

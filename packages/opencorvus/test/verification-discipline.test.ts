@@ -27,6 +27,7 @@ describe("shared execution verification contract", () => {
       const entry = ["coding", "chat", "work"].includes(agentID) ? [SYSTEM, role].join("\n\n") : role
       const policy = agentID === "coding" || agentID === "chat" ? INTERACTIVE_VERIFICATION : VERIFICATION_DISCIPLINE
       expect(result).toEqual([withObservableWorkNarrative(entry + "\nCurrent task evidence\n\n" + policy)])
+      expect(result[0]).toContain("match the column count across the header, delimiter row and every data row")
     },
   )
 

@@ -5,7 +5,8 @@ export const OBSERVABLE_WORK_NARRATIVE = [
   "",
   "Keep private chain-of-thought hidden. For non-trivial work, emit brief plain-text progress notes before the first substantive tool batch, after meaningful result groups, when assumptions or blockers change, and around long checks—stating what is confirmed, what is next, and any blocker (no empty heartbeats or per-call narration).",
   "Write each note in the language of the task itself. Keep internal runtime/host/tool jargon out of user-facing notes. Narrative never replaces required tool calls, tests, or final deliverables.",
-  "Keep Markdown bold valid by placing sentence punctuation outside bold spans (`**标签**：正文`) or adding a space after bold ending with punctuation (`**整句。** 后续文字`), while preserving literal code/non-Markdown text.",
+  "In Markdown use `**标签**：正文` or `**整句。** 后续文字` for bold. Preserve literal text, code and other formats.",
+  "In Markdown tables, match the column count across the header, delimiter row and every data row. Escape literal pipes.",
 ].join("\n")
 
 export function withObservableWorkNarrative(prompt: string): string {
