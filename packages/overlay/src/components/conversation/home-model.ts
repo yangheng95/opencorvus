@@ -6,6 +6,7 @@ import { conversationSessionStore } from "../../store/conversation-session"
 import { localeTag, t } from "../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { showAppDialog } from "../../services/app-dialog"
+import { composerDraftAttachments, composerQuotation } from "../../services/composer-draft"
 import {
   projectDirectoryHints,
   projectDirectoryKey,
@@ -152,12 +153,15 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
   const [suggestionsPointerInside, setSuggestionsPointerInside] = createSignal(false)
   let suggestionsBarEl: HTMLDivElement | undefined
 
+  // Mission requires text to submit, but staged files and quotes already belong to a draft.
+  const hasHomeDraft = (text: string) =>
+    Boolean(text.trim() || composerDraftAttachments(props.composerDraftKey).length || composerQuotation(props.composerDraftKey))
+
   const canHotSwapSuggestions = () => {
     if (suggestionsPointerInside()) return false
     if (suggestionsBarEl && document.activeElement && suggestionsBarEl.contains(document.activeElement)) return false
     const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (textarea && textarea.value.trim().length > 0) return false
-    return true
+    return !hasHomeDraft(textarea?.value ?? "")
   }
 
   const suggestionController = createWelcomeSuggestionsController(suggestionOwner, canHotSwapSuggestions)
@@ -214,7 +218,7 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
     }
     if (!current()) return
     let expectedSelectionEpoch = scope.selectionEpoch
-    if (!draft.trim() && item.launchMode && item.launchMode !== currentLaunchMode() && props.onComposerIntentChange) {
+    if (!hasHomeDraft(draft) && item.launchMode && item.launchMode !== currentLaunchMode() && props.onComposerIntentChange) {
       const nextIntent: ComposerIntent =
         item.launchMode === "mission"
           ? { productPillar: props.launcherIntent.productPillar, conversationTarget: "mission" }

@@ -342,6 +342,7 @@ export function OverlayRoot() {
             selectionReadFailed={!!selectionReadError()}
             homeActive={homeActive()}
             launcherIntent={composerIntent()}
+            composerDraftKey={panelComposerDraftKey()}
             onComposerIntentChange={async (intent) => {
               let epoch: number | undefined
               await runUserNavigation("composer.mode-change", async () => {
