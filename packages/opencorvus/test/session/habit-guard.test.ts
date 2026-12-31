@@ -30,6 +30,7 @@ import {
 import { Message, type HabitGuardReview } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
+import { reasonExtra } from "@/session/wake-reason"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { Database, sql } from "@/storage/db"
 import { defer } from "@/util/defer"
@@ -324,6 +325,45 @@ function recoveries(sessionID: string) {
       AND kind IN ('verifier_rejection_recovery','unresolved_quality') ORDER BY rowid`))
     .map(row => ({ kind: row.kind, ...JSON.parse(row.evidence) }))
 }
+
+test("reviewer receives the scheduled instruction on delivery and repair, separate from operator steering", async () => {
+  await withSession(async session => {
+    for (const reason of [
+      { source: "scheduler.automation", scope: "project", jobID: "trip", jobName: "Trip", fireID: "first", recurrence: null },
+      { source: "scheduler.event", eventType: "ready", jobID: "arrival", jobName: "Trip", fireID: "second", oneShot: true },
+    ] as const) {
+      const wake: Message.User = {
+        sessionID: session.id, role: "user", author: "orchestrator", id: Identifier.ascending("message"),
+        agent: "chat", model: { providerID: model.providerID, modelID: model.id },
+        time: { created: Date.now() }, extra: reasonExtra(reason),
+      }
+      const text = `For ${reason.jobID}, add 8 guests to the file total. token=example`
+      await Session.persistMessage({
+        info: wake,
+        parts: [{ type: "text", id: Identifier.ascending("part"), sessionID: session.id, messageID: wake.id, text }],
+      })
+      const first = await draft(wake)
+      const scheduledInstructions = { text: `For ${reason.jobID}, add 8 guests to the file total. token=<redacted>`, coverage: { complete: true } }
+      let sent: unknown
+      const result = await evaluateHabitDeliveryGuard({
+        ...delivery(session, wake, first),
+        reviewStream: async request => {
+          sent = JSON.parse(request.user)
+          return flagged()
+        },
+      })
+      expect(sent).toMatchObject({ scheduledInstructions, turnIdentity: { inputMessageIDs: [wake.id] } })
+      if (result.action !== "intercept") throw new Error("Expected a repair request")
+      const continuation = await block(first, 1, result.review)
+      const steering = await user(session.id, "Use 9 extra guests instead.")
+      const repair = await draft(steering, [wake.id, continuation.id, steering.id])
+      expect(collectHabitGuardEvidence(delivery(session, steering, repair))).toMatchObject({
+        scheduledInstructions, userRequest: "Use 9 extra guests instead.", priorHabitBlocks: 1,
+      })
+      await Session.updateMessage({ ...repair, finish: "stop", time: { ...repair.time, completed: Date.now() } })
+    }
+  })
+}, 30_000)
 
 test("interleaved Stop receipts survive reload, enforce per-turn repair limits and settle one recovery per habit", async () => {
   await withSession(async session => {
