@@ -24,7 +24,7 @@ import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-
 import {
   renderReadTextBlock, type ReadCursor, nextTextPage, pagination, readDirectoryPage, type DirectoryPage,
   renderDirectoryPage, assertBatchBudget, batchReadWindows, readObservedTextPage, citedReadRange, isMissingPathError,
-  READ_TOOL_DESCRIPTION, ReadFileEntry, ReadToolParameters, resolveReadTarget, readBatchTargets,
+  READ_TOOL_DESCRIPTION, ReadFileEntry, ReadToolParameters, resolveReadTarget, readBatchTargets, checkZipMember,
 } from "./read-targets"
 export { readDirectoryPage, citedReadRange, taskFileStatOrMissing } from "./read-targets"
 
@@ -153,7 +153,7 @@ export const ReadTool = Tool.define("read", {
       const items: (
         | { kind: "fixed"; block: string; preview: string; source?: ReturnType<typeof fileSource> }
         | { kind: "directory"; title: string; page: DirectoryPage }
-        | { kind: "text"; title: string; filepath: string; attachment: boolean; page: TextFilePage }
+        | { kind: "text"; title: string; filepath: string; attachment: boolean; page: TextFilePage; archive?: { symbol?: string } }
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
@@ -172,6 +172,7 @@ export const ReadTool = Tool.define("read", {
         }
 
         const limit = Math.min(entry.limit ?? DEFAULT_TEXT_FILE_LIMIT, DEFAULT_TEXT_FILE_LIMIT)
+        checkZipMember(entry, original)
         if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
@@ -208,16 +209,17 @@ export const ReadTool = Tool.define("read", {
           })
           return
         }
-        const { page, key, revision } = await readObservedTextPage({
+        const { page, key, revision, archive } = await readObservedTextPage({
           ctx: context,
           files: entryFiles,
           filepath,
+          zipMember: entry.zipMember,
           offset: entry.offset,
           column: entry.column,
           limit,
           original,
         })
-        items.push({ kind: "text", title: entryTitle, filepath, attachment: !!original, page })
+        items.push({ kind: "text", title: entryTitle, filepath, attachment: !!original, page, archive })
         observations.push({ key, revision })
       })
 
@@ -275,7 +277,6 @@ export const ReadTool = Tool.define("read", {
         if (item.kind === "fixed") {
           sections.push(item.block)
           previewParts.push(item.preview)
-          if (item.source) sources.push(item.source)
           continue
         }
         const window = windows[idx]!
@@ -328,9 +329,11 @@ export const ReadTool = Tool.define("read", {
       }
       const output = redactInlinePayloads(sections.join("\n\n"))
       assertBatchBudget(Buffer.byteLength(output, "utf8"))
-      for (const [idx, page] of fittedTextPages) {
-        const item = items[idx]!
+      // Publish citations in input order after all text windows are final.
+      for (const [idx, item] of items.entries()) {
+        if (item.kind === "fixed" && item.source) sources.push(item.source)
         if (item.kind !== "text") continue
+        const page = fittedTextPages.get(idx)!
         nextPages[idx] = nextTextPage(page)
         totalReadLines += page.lines
         totalSourceLines += page.totalLines
@@ -341,7 +344,7 @@ export const ReadTool = Tool.define("read", {
         sources.push(fileSource({
           path: item.filepath, title: item.title, provider: "opencorvus-read",
           ...(item.attachment ? { origin: "attachment" as const } : {}),
-          ...(citedReadRange(page) ?? {}),
+          ...(item.archive ?? citedReadRange(page)),
           snippet: redactInlinePayloads(page.raw.slice(0, 5).join("\n")),
         }))
       }
@@ -400,6 +403,7 @@ export const ReadTool = Tool.define("read", {
       })
     }
 
+    checkZipMember(params, original)
     if (params.asAttachment && !stat.isFile()) {
       throw new Error(`Attachment snapshots require a regular file: ${filepath}`)
     }
@@ -448,10 +452,11 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const { page: observedPage, key, revision } = await readObservedTextPage({
+    const { page: observedPage, key, revision, archive } = await readObservedTextPage({
       ctx,
       files,
       filepath,
+      zipMember: params.zipMember,
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_TEXT_FILE_LIMIT,
@@ -466,7 +471,7 @@ export const ReadTool = Tool.define("read", {
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
     return {
-      title,
+      title: archive?.symbol ? `${archive.symbol} · ${title}` : title,
       output: redactInlinePayloads(renderReadTextBlock(filepath, page)),
       observedFiles: [filepath],
       observedRevisions: [{ key, revision }],
@@ -481,7 +486,7 @@ export const ReadTool = Tool.define("read", {
       sources: [
         fileSource({
           ...source,
-          ...(citedReadRange(page) ?? {}),
+          ...(archive ?? citedReadRange(page)),
           snippet: preview,
         }),
       ],

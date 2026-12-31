@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "../src/services/zip-archive"
+import { filterZipMembers } from "../src/services/zip-archive"
+import { assertZipPreviewSize, isZipArchive, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError } from "@opencorvus-ai/util/zip-archive"
 
 const signal = () => new AbortController().signal
 

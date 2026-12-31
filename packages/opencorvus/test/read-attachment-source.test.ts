@@ -2,12 +2,15 @@ import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
+import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { Instance } from "../src/project/instance"
 import { requireRuntimePackage } from "../src/runtime/package-require"
 import { Session } from "../src/session"
 import { Message } from "../src/session/message"
 import { AttachmentStore } from "../src/storage/attachment-store"
+import { NotFoundError } from "../src/storage/db"
+import { MAX_TEXT_FILE_PAGE_BYTES } from "../src/tool/text-file"
 import { acquireProcessLock } from "../src/util/process-lock"
 import { ReadTool } from "../src/tool/read"
 import { Tool } from "../src/tool/tool"
@@ -164,6 +167,35 @@ async function context(): Promise<Tool.Context> {
     metadata() {},
   }
 }
+
+test("stored ZIP reads list ordered entries and read bounded text by the displayed member number", async () => {
+  await using project = await memoryProject("attachment-zip-read")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const zip = new ZipWriter(new BlobWriter("application/zip"), { useWebWorkers: false })
+    await zip.add("报表/签收 #34.csv", new TextReader("stall,units\r\n东,78\r\n"))
+    await zip.add("报表/签收 #34 (2).csv", new TextReader("stall,units\r\n西,96\r\n"))
+    await zip.add("binary.bin", new TextReader("opaque"))
+    const bytes = Buffer.from(await (await zip.close()).arrayBuffer())
+    const ref = await AttachmentStore.write(Instance.project.id, bytes, "application/zip", "盘点.zip")
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    const filePath = ref.url
+    const listing = await reader.execute({ filePath, limit: 2 }, ctx)
+    expect(listing.metadata).toMatchObject({ readType: "text", totalLines: 3, nextPages: [{ offset: 3 }] })
+    expect(listing.output).toContain('"zipMember":2,"path":"报表/签收 #34 (2).csv"')
+    const west = await reader.execute({ filePath, zipMember: 2, offset: 2 }, ctx)
+    expect(west.title).toBe("2 · 报表/签收 #34 (2).csv · 盘点.zip")
+    expect(west.output).toContain("2: 西,96")
+    expect(west.sources?.[0]).toMatchObject({ origin: "attachment", title: "盘点.zip", symbol: "2 · 报表/签收 #34 (2).csv" })
+    const batch = await reader.execute({ files: [{ filePath, zipMember: 2 }, { filePath, zipMember: 1 }] }, ctx)
+    expect(decodeReadOutput(batch.output, batch.metadata)?.sections.map(s => s.body?.trim())).toEqual([
+      "1: stall,units\n2: 西,96", "1: stall,units\n2: 东,78",
+    ])
+    expect(batch.sources?.map(s => "symbol" in s && s.symbol)).toEqual(["2 · 报表/签收 #34 (2).csv", "1 · 报表/签收 #34.csv"])
+    await expect(reader.execute({ filePath, zipMember: 3 }, ctx)).rejects.toThrow("ZIP member 3 is not readable text")
+    await expect(reader.execute({ filePath, zipMember: 4 }, ctx)).rejects.toThrow("ZIP member 4 is outside the 3-entry archive")
+  } })
+}, 30_000)
 
 test("attachment URL, shorthand and physical-path reads retain original names, exact paths and cited ranges", async () => {
   await using project = await memoryProject("attachment-source-name")
@@ -966,7 +998,6 @@ test("read results describe actual text and directory windows, including empty a
       ["empty.md", 1, 2000, { readType: "text", offset: 1, lines: 0, totalLines: 0 }],
       ["blank.md", 1, 2000, { readType: "text", offset: 1, lines: 1, totalLines: 1 }],
       ["long.md", 98, 2000, { readType: "text", offset: 98, lines: 3, totalLines: 100 }],
-      ["long.md", 1, 2000, { readType: "text", offset: 1, lines: 51, totalLines: 100 }],
       ["entries", 2, 2000, { readType: "directory", offset: 2, lines: 2, totalLines: 3 }],
       ["empty-dir", 1, 2000, { readType: "directory", offset: 1, lines: 0, totalLines: 0 }],
     ] as const) {
@@ -974,8 +1005,15 @@ test("read results describe actual text and directory windows, including empty a
       expect(result.metadata).toMatchObject(expected)
     }
     const capped = await reader.execute({ filePath: "long.md", limit: 2000 }, ctx)
-    expect(capped.sources![0]).toMatchObject({ range: { startLine: 1, endLine: 51 } })
-    expect(capped.output).toContain("Use offset=52 to continue.")
+    const nextRow = capped.metadata.nextPages[0]!.offset
+    expect(Buffer.byteLength(capped.output)).toBeLessThanOrEqual(MAX_TEXT_FILE_PAGE_BYTES)
+    expect(nextRow).toBeGreaterThan(48)
+    expect(capped.metadata).toMatchObject({ readType: "text", offset: 1, lines: nextRow - 1, totalLines: 100, truncated: true })
+    expect(capped.sources![0]).toMatchObject({ range: { startLine: 1, endLine: nextRow - 1 } })
+    expect(capped.output).toContain(`Use offset=${nextRow} to continue.`)
+    const remainder = await reader.execute({ filePath: "long.md", offset: nextRow }, ctx)
+    const full = [capped, remainder].map(part => decodeReadOutput(part.output, part.metadata)!.sections[0]!.body).join("\n")
+    expect(full).toBe(long.split("\n").map((line, index) => `${index + 1}: ${line}`).join("\n"))
     const empty = await reader.execute({ filePath: "empty.md" }, ctx)
     expect(empty.output).toContain("End of file - total 0 lines")
     const entries = await reader.execute({ filePath: "entries", offset: 2 }, ctx)
@@ -1056,19 +1094,29 @@ test("batch reads redistribute spare bytes to complete lines and keep an offset 
     await fs.writeFile(path.join(project.path, "rows.txt"), rows.join("\n"))
     await fs.writeFile(path.join(project.path, "key.txt"), "a".repeat(100) + "\n" + "b".repeat(100))
     const result = await reader.execute({ files: ["rows.txt", { filePath: "rows.txt", offset: 60 }, "key.txt"] }, ctx)
-    // 25,999 + 24,999 + 201 = 51,199 bytes including the within-page separators.
+    const [first, second] = result.metadata.nextPages
+    const firstNext = first!.offset
+    const secondNext = second!.offset
+    expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(MAX_TEXT_FILE_PAGE_BYTES)
+    expect(firstNext - 1).toBeGreaterThanOrEqual(23)
+    expect(secondNext - 60).toBeGreaterThanOrEqual(23)
+    expect(Math.abs((firstNext - 1) - (secondNext - 60))).toBeLessThanOrEqual(1)
     expect(result.metadata).toMatchObject({
-      lines: 53, totalLines: 200, truncated: true, nextPages: [{ offset: 27 }, { offset: 85 }, null],
+      lines: firstNext - 1 + secondNext - 60 + 2, totalLines: 200, truncated: true, nextPages: [first, second, null],
     })
     expect(result.sources).toMatchObject([
-      { range: { startLine: 1, endLine: 26 } },
-      { range: { startLine: 60, endLine: 84 } },
+      { range: { startLine: 1, endLine: firstNext - 1 } },
+      { range: { startLine: 60, endLine: secondNext - 1 } },
       { type: "source-file" },
     ])
-    expect(result.output).toContain("Showing lines 60-84. Use offset=85 to continue.")
-    const tail = await reader.execute({ filePath: "rows.txt", offset: 85 }, ctx)
-    expect(tail.output).toContain(`85: ${rows[84]}`)
-    expect(tail.metadata).toMatchObject({ offset: 85, lines: 15, totalLines: 99, truncated: false })
+    const sections = decodeReadOutput(result.output, result.metadata)!.sections
+    const numbered = rows.map((line, i) => `${i + 1}: ${line}`)
+    expect(sections[0]?.body).toBe(numbered.slice(0, firstNext - 1).join("\n"))
+    expect(sections[1]?.note).toContain(`Use offset=${secondNext} to continue.`)
+    const tail = await reader.execute({ filePath: "rows.txt", offset: secondNext }, ctx)
+    const rest = decodeReadOutput(tail.output, tail.metadata)!.sections[0]!.body
+    expect([sections[1]!.body, rest].join("\n")).toBe(numbered.slice(59).join("\n"))
+    expect(tail.metadata).toMatchObject({ offset: secondNext, lines: 100 - secondNext, totalLines: 99, truncated: false })
   } })
 }, 30_000)
 
@@ -1082,16 +1130,25 @@ test("batch reads preserve complete Unicode characters when the first rows toget
     const result = await reader.execute({ files: Array.from({ length: 16 }, () => ({ filePath, column: 2 })) }, ctx)
     const sections = decodeReadOutput(result.output, result.metadata)!.sections
     expect(result.metadata).toMatchObject({ lines: 16, totalLines: 32, truncated: true })
-    expect(result.metadata.nextPages).toEqual(Array.from({ length: 16 }, () => ({ offset: 1, column: 1068 })))
+    expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(MAX_TEXT_FILE_PAGE_BYTES)
     expect(sections).toHaveLength(16)
-    for (const section of sections) {
-      expect(section).toMatchObject({
-        body: "1: " + "蓝".repeat(1066),
-        note: "(Showing text through line 1, column 1067 of 2 lines. Use offset=1, column=1068 to continue.)",
-      })
+    const tails = new Map<number, string>()
+    for (const [index, section] of sections.entries()) {
+      const cursor = result.metadata.nextPages[index]!
+      const column = cursor.column!
+      expect(cursor.offset).toBe(1)
+      expect(column).toBeGreaterThan(900)
+      expect(section.body).toBe("1: " + "蓝".repeat(column - 2))
+      expect(section.note).toContain(`Use offset=1, column=${column} to continue.`)
+      if (!tails.has(column)) {
+        const tail = await reader.execute({ filePath, ...cursor }, ctx)
+        expect(tail.metadata.nextPages).toEqual([{ offset: 2 }])
+        const last = await reader.execute({ filePath, ...tail.metadata.nextPages[0] }, ctx)
+        expect(decodeReadOutput(last.output, last.metadata)!.sections[0]!.body).toBe("2: 结束")
+        tails.set(column, decodeReadOutput(tail.output, tail.metadata)!.sections[0]!.body.slice(3))
+      }
+      expect(section.body.slice(3) + tails.get(column)).toBe(row)
     }
-    const tail = await reader.execute({ filePath, column: 1068 }, ctx)
-    expect(tail.output).toContain("1: 🙂" + "红".repeat(900))
   } })
 }, 30_000)
 
@@ -1157,7 +1214,7 @@ test("same-name attachment bytes keep distinct source identities and ordinary fi
   } })
 }, 30_000)
 
-test("an attachment with missing canonical metadata returns the filesystem error contract", async () => {
+test("an attachment with missing canonical metadata reports the missing stored resource", async () => {
   await using project = await memoryProject("attachment-source-metadata")
   await Instance.provide({ directory: project.path, fn: async () => {
     const reference = await AttachmentStore.write(Instance.project.id, Buffer.from("original"), "text/plain", "metadata.txt")
@@ -1167,7 +1224,9 @@ test("an attachment with missing canonical metadata returns the filesystem error
     const reader = await ReadTool.init(), ctx = await context()
     await fs.rename(metadata, preserved)
     try {
-      await expect(reader.execute({ filePath: reference.url }, ctx)).rejects.toMatchObject({ code: "ENOENT" })
+      const read = reader.execute({ filePath: reference.url }, ctx)
+      await expect(read).rejects.toBeInstanceOf(NotFoundError)
+      await expect(read).rejects.toThrow(`Attachment not found: ${reference.url}`)
     } finally {
       await fs.rename(preserved, metadata)
     }

@@ -7,6 +7,7 @@ import {
 } from "../utils/tool"
 import { extToLang, renderCodeBlock } from "../utils/markdown"
 import { selectedConversationDirectory } from "../store/board"
+import { fileSourceLabel } from "../utils/conversation-source"
 import { extractTodos } from "./TodoListPart"
 import { isImageFilePart } from "./FilePart"
 import { record as isRecord, toolMetadata, toolFileChangesFromState } from "../utils/tool-file-changes"
@@ -107,11 +108,15 @@ export function createInlineToolModel(props: InlineToolProps) {
     const requestedFiles = inputFields().files
     const remaining = [...attachments()]
     const toolPartID = part().id
-    const titles = new Map<string, string>()
+    // Identical uploaded bytes share a path. Keep the ordered source occurrences
+    // within this tool result, including repeat reads of distinct ZIP members.
+    const titles = new Map<string, string[]>()
     for (const source of props.sources ?? []) {
       if (toolPartID && source.toolPartID === toolPartID && source.type === "source-file" &&
         source.origin === "attachment" && source.path && source.title) {
-        titles.set(source.path, source.title)
+        const names = titles.get(source.path) ?? []
+        names.push(fileSourceLabel(source.title, source.symbol))
+        titles.set(source.path, names)
       }
     }
     const sections = receipt.sections.map((section, index) => {
@@ -123,7 +128,7 @@ export function createInlineToolModel(props: InlineToolProps) {
       const url = returned?.url
       const at = section.kind === "binary" ? remaining.findIndex((file) => file.url === url) : -1
       const attachment = at >= 0 ? remaining.splice(at, 1)[0] : undefined
-      const name = firstString(attachment?.filename, returned?.filename, titles.get(section.path)) ||
+      const name = firstString(attachment?.filename, returned?.filename, titles.get(section.path)?.shift()) ||
         shortRelativePath(section.path, selectedConversationDirectory())
       const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
       const cleanedBody = section.body ? stripAnsi(section.body) : ""

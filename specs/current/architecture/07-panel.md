@@ -5053,6 +5053,10 @@ When every item in a binary read has a matching image attachment, Output
 shows the images first and the original read receipt expands on demand.
 Multiple images use ordered thumbnails with filenames and positions. Single
 images keep the existing reading size. Mixed reads retain their text and files.
+Within one read, file labels follow the ordered source occurrences for each
+attachment path. This preserves distinct upload names when bytes are shared.
+For a ZIP member the source symbol adds its directory number and path while
+the original archive remains the open target.
 The changing Raw/Readable action is an ordinary button; choosing a format reveals
 an initially collapsed payload through its existing expansion state. Output's
 bounded preview keeps its independent full-height expansion. Controls reference

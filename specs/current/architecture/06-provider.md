@@ -845,6 +845,14 @@ the actual dimensions after resizing, as it does for tool results.
 For a stored binary user file, the adjacent note or decode diagnostic identifies
 the original file occurrence with its `attachment:<partID>/file/0` read/write
 locator. The locator comes from the current Part, outside the pixel cache.
+Reading a stored ZIP attachment lists its central directory as numbered data.
+The same locator with a one-based `zipMember` selects a readable text member
+for a single or batch read. Text cursors apply to the selected entry. The
+original attachment remains the verified source and revision owner. Its
+source symbol identifies the entry number and path, without assigning a
+member's line numbers to the archive itself. The tool and desktop preview
+share the bounded, cancellable reader and preserve member order. Reading
+does not extract files to the workspace.
 The agent runner preserves the original inputs. Each request selects the
 transport using the current model. Images and PDF documents can carry bytes.
 When bytes cannot be sent, an in-place reference explains the limitation and

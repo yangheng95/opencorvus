@@ -8,7 +8,7 @@ import { Icon, type IconName } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { formatErrorDetails } from "../utils/error-details"
-import { type ConversationSourcePart, conversationSourceIdentity, fileSourceLocation } from "../utils/conversation-source"
+import { type ConversationSourcePart, conversationSourceIdentity, fileSourceLabel, fileSourceLocation } from "../utils/conversation-source"
 
 export function sourceDirectory(): string {
   const source = boardStore.selectedSource
@@ -41,7 +41,7 @@ export function sourceFileTitle(source: ConversationSourcePart): string | undefi
 export function sourceLabel(source: ConversationSourcePart): string {
   if (source.type === "source-file") {
     const title = sourceFileTitle(source)
-    if (title) return fileSourceLocation(title, source.range)
+    if (title) return fileSourceLabel(fileSourceLocation(title, source.range), source.symbol)
   }
   if (source.type === "source-url" && source.url) {
     const title = source.title?.trim() || ""

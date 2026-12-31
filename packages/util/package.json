@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@types/node": "catalog:",
+    "@zip.js/zip.js": "2.7.62",
     "content-type": "3.1.1",
     "marked": "^17.0.1",
     "marked-cjk-friendly": "0.1.3",

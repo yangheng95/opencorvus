@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, lazy, on, onCleanup, Show, Suspense, untrack } from "solid-js"
-import { assertZipPreviewSize, filterZipMembers, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory, type ZipMember } from "../services/zip-archive"
+import { filterZipMembers } from "../services/zip-archive"
+import { assertZipPreviewSize, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory, type ZipMember } from "@opencorvus-ai/util/zip-archive"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"

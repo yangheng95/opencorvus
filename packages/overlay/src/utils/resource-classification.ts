@@ -1,6 +1,6 @@
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
-import { isZipArchive } from "../services/zip-archive"
+import { isZipArchive } from "@opencorvus-ai/util/zip-archive"
 import { officeFormat } from "./office-file"
 
 /** Viewing capabilities describe the original bytes. Only an editor receipt can grant writes. */

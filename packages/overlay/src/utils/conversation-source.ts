@@ -19,6 +19,7 @@ export type ConversationSourcePart = {
   mediaType?: string
   filename?: string
   origin?: SourceFilePart["origin"]
+  symbol?: SourceFilePart["symbol"]
   range?: SourceFilePart["range"]
 }
 
@@ -64,8 +65,12 @@ export function fileSourceLocation(label: string, range: ConversationSourcePart[
   return `${label}:${lines}${range.startColumn === undefined ? "" : `:${range.startColumn}`}`
 }
 
+export function fileSourceLabel(label: string, symbol?: string): string {
+  return symbol ? `${symbol} · ${label}` : label
+}
+
 export function conversationSourceLocation(source: ConversationSourcePart): string {
   if (source.type === "source-url") return source.url || ""
-  if (source.type === "source-file" && source.path) return fileSourceLocation(source.path, source.range)
+  if (source.type === "source-file" && source.path) return fileSourceLabel(fileSourceLocation(source.path, source.range), source.symbol)
   return ""
 }

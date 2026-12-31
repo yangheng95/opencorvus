@@ -2,6 +2,7 @@ import { imageRegion } from "./read-image-region"
 import { mapBounded } from "@/util/queue"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
+import { isZipArchive, readZipDirectory, readZipMember, ZIP_PREVIEW_LIMITS, zipMemberPreviewMime } from "@opencorvus-ai/util/zip-archive"
 import * as path from "path"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
@@ -15,7 +16,7 @@ import {
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { AsyncLruCache } from "../util/lru-cache"
-import { DEFAULT_TEXT_FILE_LIMIT, MAX_TEXT_FILE_PAGE_BYTES, renderTextFilePage, type TextFilePage } from "./text-file"
+import { DEFAULT_TEXT_FILE_LIMIT, MAX_TEXT_FILE_PAGE_BYTES, readTextFilePageContent, renderTextFilePage, type TextFilePage } from "./text-file"
 import { executionFileBatch, executionFiles, nativeToolFiles } from "./execution-files"
 
 export function renderReadTextBlock(filepath: string, page: TextFilePage): string {
@@ -166,17 +167,40 @@ export async function readObservedTextPage(input: {
   files: ReturnType<typeof executionFiles>
   filepath: string
   original?: AttachmentStore.Reference
+  zipMember?: number
   offset?: number
   column?: number
   limit: number
-}): Promise<{ page: TextFilePage; key: string; revision: string }> {
-  const { ctx, files, filepath, original, ...window } = input
+}): Promise<{ page: TextFilePage; key: string; revision: string; archive?: { symbol?: string } }> {
+  const { ctx, files, filepath, original, zipMember, ...window } = input
   const verifier = original && AttachmentStore.createContentVerifier(original)
   const key = FileTime.revisionKey(filepath)
   const hasher = createContentRevisionHasher(key)
   function observe(chunk: Uint8Array) {
     hasher.update(chunk)
     verifier?.update(chunk)
+  }
+  if (original && isZipArchive(original.mime, original.filename ?? filepath)) {
+    const bytes = await files.readBounded(filepath, ZIP_PREVIEW_LIMITS.bytes, "ZIP attachment", ctx.abort)
+    observe(bytes)
+    verifier!.finish()
+    const blob = new Blob([bytes])
+    const { entries } = await readZipDirectory(blob, ctx.abort)
+    const revision = hasher.digest()
+    if (zipMember === undefined) {
+      const listing = entries.map(entry => JSON.stringify({
+        zipMember: entry.index + 1, path: entry.path, bytes: entry.bytes,
+        readableText: zipMemberPreviewMime(entry)?.startsWith("text/") === true && entry.bytes <= ZIP_PREVIEW_LIMITS.memberBytes,
+      })).join("\n")
+      return { page: readTextFilePageContent(listing, window), key, revision, archive: {} }
+    }
+    const member = entries[zipMember - 1]
+    if (!member) throw new Error(`ZIP member ${zipMember} is outside the ${entries.length}-entry archive`)
+    const mime = zipMemberPreviewMime(member)
+    if (!mime?.startsWith("text/")) throw new Error(`ZIP member ${zipMember} is not readable text`)
+    const content = await readZipMember(blob, member, ctx.abort)
+    const page = readTextFilePageContent(new Uint8Array(await content.arrayBuffer()), window, member.path, mime)
+    return { page, key, revision, archive: { symbol: `${zipMember} · ${member.path}` } }
   }
   const page = await files.readTextPage(filepath, { ...window, mime: original?.mime, signal: ctx.abort, onBytes: observe })
   verifier?.finish()
@@ -221,6 +245,8 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 export const READ_TOOL_DESCRIPTION = DESCRIPTION
 export const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
+  zipMember: numericInput(z.number().int().positive().max(ZIP_PREVIEW_LIMITS.entries)).optional()
+    .describe("ZIP attachment text member number from its listing (1-based)"),
   imageRegion,
   offset: numericInput(z.number().int().min(1).describe("1-based start line/entry")).optional(),
   column: numericInput(z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("1-based UTF-16 column")).optional(),
@@ -234,7 +260,7 @@ export const ReadToolParameters = z.union([
   z.strictObject({
     files: z.array(z.union([z.string().min(1), ReadFileEntry])).min(1).max(16).describe("Workspace paths in order"),
   }, {
-    error: "Set offset, column, limit or imageRegion per entry in files. Only a single filePath accepts asAttachment.",
+    error: "Set offset, column, limit, zipMember or imageRegion per entry in files. Only a single filePath accepts asAttachment.",
   }),
 ], {
   error: "Use filePath for one target or files for a batch of 1–16 targets.",
@@ -242,6 +268,17 @@ export const ReadToolParameters = z.union([
 
 type ReadBatch = {
   references?: AsyncLruCache<string, AttachmentStore.Reference>
+}
+
+export function checkZipMember(
+  input: z.infer<typeof ReadFileEntry> & { asAttachment?: boolean },
+  original?: AttachmentStore.Reference,
+) {
+  if (input.zipMember === undefined) return
+  if (!original || !isZipArchive(original.mime, original.filename ?? input.filePath)) {
+    throw new Error("zipMember requires a stored ZIP attachment")
+  }
+  if (input.imageRegion || input.asAttachment) throw new Error("zipMember requires a text read without imageRegion or asAttachment")
 }
 
 export async function resolveReadTarget(

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js"
 import { resolveTablePostCommitTarget } from "../src/utils/table-navigation"
-import { readZipDirectory } from "../src/services/zip-archive"
+import { readZipDirectory } from "@opencorvus-ai/util/zip-archive"
 
 describe("Slices W-X overlay pure-logic contracts (X-05, X-06)", () => {
   test("X-05: resolveTablePostCommitTarget advances on Tab, reverses on Shift+Tab, and retains record on Enter/Escape", () => {
