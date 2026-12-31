@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { createOpenCorvusClient } from "../src/client"
 import { mergeHeaders } from "../src/gen/client/utils.gen"
-import { patchGeneratedSdkHeaders, patchTransportTemplate } from "../script/build"
+import { patchTransportTemplate } from "../script/build"
 
 describe("Round 29 DN-01 & DN-04: JS SDK Headers/Tuple Merging and 304 Not Modified", () => {
   test("DN-01: mergeHeaders preserves Headers instances, [string, string][] tuple arrays, and plain records", () => {
@@ -114,21 +114,7 @@ describe("Round 29 DN-01 & DN-04: JS SDK Headers/Tuple Merging and 304 Not Modif
     expect(dataOnly).toBeUndefined()
   })
 
-  test("Generator helpers patchTransportTemplate and patchGeneratedSdkHeaders preserve invariants", () => {
-    const sampleSdk = [
-      'import { buildClientParams, type Client } from "./client/index.js"',
-      'const call = (options?: any, params?: any) => ({',
-      '  headers: {',
-      '    "Content-Type": "application/json",',
-      '    ...options?.headers,',
-      '    ...params.headers,',
-      '  },',
-      '})',
-    ].join("\n")
-    const patched = patchGeneratedSdkHeaders(sampleSdk)
-    expect(patched).toContain("buildClientParams, mergeHeaders,")
-    expect(patched).toContain('mergeHeaders({ "Content-Type": "application/json" }, options?.headers, params.headers)')
-
+  test("generated request options expose the 304 Not Modified opt-in", () => {
     const sampleRequestTypes = `Pick<ServerSentEventsOptions<TData>, "onRequest" | "sseMaxRetryAttempts"> { security?: ReadonlyArray<Auth>; url: Url }`
     const patchedTypes = patchTransportTemplate("requestTypes", sampleRequestTypes)
     expect(patchedTypes).toContain("allowNotModified?: boolean;")

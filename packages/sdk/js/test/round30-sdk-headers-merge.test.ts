@@ -143,6 +143,7 @@ describe("Round 30 DR-03: JS SDK Header Merging Across All HTTP Verbs", () => {
     ].join("\n")
 
     const patched = patchGeneratedSdkHeaders(sampleSdk)
+    expect(patched).toContain("buildClientParams, mergeHeaders,")
     expect(patched).toContain('headers: mergeHeaders({ "Content-Type": "application/json" }, options?.headers, params.headers)')
     expect(patched).toContain("headers: mergeHeaders(options?.headers, params.headers),")
   })
