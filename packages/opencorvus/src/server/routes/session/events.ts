@@ -58,6 +58,8 @@ const SnapshotOverflow = z.object({
   maxBytes: z.literal(STREAM_EVENT_MAX_BYTES),
 })
 
+export const SessionEventFrame = z.union([SessionStreamEvent, SessionMetadataEvent, SnapshotOverflow])
+
 export function boundedSessionSnapshot(data: string) {
   const bytes = sseDataFrameBytes(data)
   if (bytes <= STREAM_EVENT_MAX_BYTES) return { data, overflow: false }
@@ -257,7 +259,7 @@ export function SessionEventRoutes() {
             description: "Session event stream",
             content: {
               "text/event-stream": {
-                schema: resolver(z.union([SessionStreamEvent, SessionMetadataEvent, SnapshotOverflow])),
+                schema: resolver(SessionEventFrame),
               },
             },
           },

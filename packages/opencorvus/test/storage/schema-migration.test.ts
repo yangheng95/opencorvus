@@ -287,6 +287,34 @@ test("upgrading a version 5 project preserves original permission replies and th
   }
 })
 
+test("version 45 keeps existing Question answer bytes in the upgraded database and version 44 backup", () => {
+  const through44 = DATABASE_MIGRATIONS.slice(0, 44)
+  const before = through44.slice(through44.findLastIndex(step => step.ddl !== undefined))
+    .map(step => step.ddl ?? step.sql).join("\n;\n")
+  using value = fixture(before, 44)
+  const { sqlite, databasePath } = value
+  sqlite.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}`)
+  const properties = JSON.stringify({ sessionID: "s", requestID: "q", answers: [["2 "], ["6"], [" 03  "]], timeResolved: 145 })
+  sqlite.run(`INSERT INTO bus_publication_outbox (occurrence_id, project_id, directory, event_type, properties, time_created)
+    VALUES ('question-reply', 'p', 'project', 'question.replied', ?, 145)`, [properties])
+  const select = "SELECT properties FROM bus_publication_outbox WHERE occurrence_id = 'question-reply'"
+  const result = migrateSchema({
+    sqlite, databasePath, currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
+    applicationId: DATABASE_APPLICATION_ID,
+    validate() {
+      expect(read(sqlite, select)).toEqual([{ properties }])
+    },
+  })
+  expect(result).toMatchObject({ action: "migrated", from: 44, to: DATABASE_MIGRATIONS.at(-1)!.version })
+  const backup = new SQLite(result.backupPath!, { readonly: true })
+  try {
+    expect(schemaVersion(backup)).toBe(44)
+    expect(read(backup, select)).toEqual([{ properties }])
+  } finally {
+    backup.close(true)
+  }
+})
+
 test("incremental sql-only revisions advance schema cleanly without duplicating full baseline DDL", () => {
   using value = fixture(first, 1)
   value.sqlite.run('INSERT INTO "note" (rowid, id, body, bytes) VALUES (17, ?, ?, ?)', [

@@ -255,6 +255,15 @@ export function validateAnswers(questions: Info[], answers: Answer[], automatic:
     let customAnswers = 0
     const seenOptions = new Set<string>()
     for (const value of selected) {
+      if (typeof value !== "string") {
+        if (!allowCustom) invalid(index + 1, "must select an enabled option")
+        if (!value.literal.trim()) invalid(index + 1, "must provide a non-empty custom answer")
+        if (!question.options.some((candidate) => candidate.value === value.literal)) {
+          invalid(index + 1, "must use a string for custom text distinct from option values")
+        }
+        customAnswers += 1
+        continue
+      }
       const option = question.options.find((candidate) => candidate.value === value)
       if (option) {
         if (option.disabled) {
@@ -394,7 +403,10 @@ function sameAnswers(left: readonly Answer[], right: readonly Answer[]): boolean
   if (left.length !== right.length) return false
   return left.every(
     (answer, index) =>
-      answer.length === right[index]!.length && answer.every((value, valueIndex) => value === right[index]![valueIndex]),
+      answer.length === right[index]!.length && answer.every((value, valueIndex) => {
+        const other = right[index]![valueIndex]!
+        return typeof value === "string" ? value === other : typeof other !== "string" && value.literal === other.literal
+      }),
   )
 }
 

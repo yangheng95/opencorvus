@@ -769,8 +769,9 @@ Pending field positions and filled counts derive directly from the same scoped
 draft owner used for reply submission, across inline and Dialog surfaces.
 Deadline expiry and infrastructure closure have separate localized outcomes;
 authored question text and custom answers retain their original contents. A
-selected answer displays its exact original option label when its stored value
-matches that option; canonical answer values and Tool results remain intact.
+selected answer displays its exact original option label when its stored
+string matches that option. An explicit literal displays the operator's text
+even when the same row also selects that value.
 
 Question options share one compact grid across inline, Side Chat and Dialog renderers;
 the Dialog retains its existing larger spacing and interaction area. The authored

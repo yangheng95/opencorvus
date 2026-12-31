@@ -1,4 +1,5 @@
 import type { QuestionRequest } from "@opencorvus-ai/sdk"
+import { QuestionAnswerSchema } from "@opencorvus-ai/transport-protocol"
 import type { InteractionData } from "../services/interaction-reply"
 import { requireTimelineOrderKeyDomain, timelineOrderKeyTime } from "./timeline-order"
 
@@ -36,7 +37,7 @@ function optionalBoolean(value: unknown, label: string): boolean | undefined {
   return value as boolean | undefined
 }
 
-function answers(value: unknown, label: string): string[][] {
+function automaticAnswers(value: unknown, label: string): string[][] {
   if (
     !Array.isArray(value) ||
     !value.every((answer) => Array.isArray(answer) && answer.every((item) => typeof item === "string"))
@@ -92,7 +93,7 @@ export function questionInteraction(request: unknown, directory: string): Questi
   if (value.automatic !== undefined) {
     const input = object(value.automatic, `${label} automatic`)
     automatic = {
-      answers: answers(input.answers, `${label} automatic answers`),
+      answers: automaticAnswers(input.answers, `${label} automatic answers`),
       timeoutMs: positive(input.timeoutMs, `${label} automatic timeoutMs`),
       timeExpires: positive(input.timeExpires, `${label} automatic timeExpires`),
     }
@@ -221,7 +222,7 @@ export function resolveQuestionInteraction(
     const automatic = optionalBoolean(value.automatic, `${type} automatic`)
     status = "answered"
     response = {
-      answers: answers(value.answers, `${type} answers`),
+      answers: QuestionAnswerSchema.array().parse(value.answers),
       ...(automatic === true ? { auto_reply: true } : {}),
     }
   } else if (type === "question.rejected") {

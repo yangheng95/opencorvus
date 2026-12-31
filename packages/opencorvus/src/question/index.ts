@@ -79,7 +79,7 @@ export namespace Question {
     .object({
       answers: z
         .array(Answer)
-        .describe("User answers in order of questions (each answer is an array of selected option values)"),
+        .describe("User answers in question order, preserving selections and custom text"),
     })
     .strict()
   export type Reply = z.infer<typeof Reply>
@@ -134,7 +134,7 @@ export namespace Question {
     /** Resolve with these real answers at the explicit deadline instead of rejecting. */
     automatic?: {
       timeoutMs: number
-      answers: Answer[]
+      answers: string[][]
     }
     /** Exact durable unanswered-question deadline reused by recovery callers. */
     expiry?: Expiry | null
@@ -450,6 +450,7 @@ export namespace Question {
     const lines = questions
       .map((question, index) => {
         const renderedAnswers = (answers[index] ?? []).map((answer) => {
+          if (typeof answer !== "string") return JSON.stringify(answer.literal)
           const option = question.options.find((candidate) => candidate.value === answer)
           return option ? `${option.label} [${option.value}]` : JSON.stringify(answer)
         })

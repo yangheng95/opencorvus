@@ -220,6 +220,7 @@ describe("R33 harness positive contract tests", () => {
   test("R33-02: question reply --answers and auth import report direct CliInputError diagnostics for invalid inputs", async () => {
     // Direct unit contracts for parseQuestionAnswers
     expect(parseQuestionAnswers('[["yes"],["opt-a","opt-b"]]')).toEqual([["yes"], ["opt-a", "opt-b"]])
+    expect(parseQuestionAnswers('[["6",{"literal":"6"}]]')).toEqual([["6", { literal: "6" }]])
     expect(() => parseQuestionAnswers("")).toThrow(CliValidationTypeError)
     expect(() => parseQuestionAnswers("{bad")).toThrow(CliInputError)
     expect(() => parseQuestionAnswers('["not-nested"]')).toThrow(CliInputError)
@@ -253,7 +254,7 @@ describe("R33 harness positive contract tests", () => {
       { home: home.path },
     )
     expect(qBadSchema.exitCode).toBe(1)
-    expect(qBadSchema.stderr.trim()).toMatch(/^Error: Invalid --answers payload \(expected JSON array of string arrays\): 0:/)
+    expect(qBadSchema.stderr.trim()).toMatch(/^Error: Invalid --answers payload \(expected one array of strings or \{literal: text\} per question\): 0:/)
 
     const aMissing = runCliSubprocess(["auth", "import", missingFile], { home: home.path })
     expect(aMissing.exitCode).toBe(1)

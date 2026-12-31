@@ -173,13 +173,30 @@ test("ordinary Question process recovery projects the complete current replyable
     expect(await run("recover")).toBe(0)
     const observed = JSON.parse(await fs.readFile(path.join(evidence, "recover-observation.json"), "utf8"))
     const request = checkpoint.request
-    expect(structuredClone(observed.reply)).toMatchObject({
-      status: 404,
-      body: { name: "NotFoundError", data: { message: `Question request not found: ${request.id}` } },
-    })
-    expect(observed.publication.ownerObservation).toBe("dead_or_reused")
+    expect(observed.beforePublication.ownerObservation).toBe("dead_or_reused")
+    expect(observed.cold.body.pendingQuestions).toMatchObject([request])
+    expect(observed.listed.body).toEqual([request])
+    expect(observed.reply).toMatchObject({ status: 200, body: true })
+    expect(observed.retry).toEqual(observed.reply)
     expect(observed.publication.original).toEqual(checkpoint.publication.original)
-    expect(observed.originalTool).toEqual(checkpoint.tool)
+    const answers = [["cedar", { literal: "cedar" }]]
+    expect(observed.publication.facts.terminal).toMatchObject({
+      type: "question.replied",
+      properties: { requestID: request.id, sessionID: request.sessionID, answers },
+    })
+    expect(observed.originalTool).toMatchObject({
+      id: checkpoint.tool.id,
+      callID: checkpoint.tool.callID,
+      state: {
+        status: "completed",
+        output: 'User answered:\n"Which public Cedar answer should be retained?" -> Cedar [cedar], "cedar"',
+        metadata: { answers },
+      },
+    })
+    expect(observed.completed.map((entry: { info: { finish: string } }) => entry.info.finish)).toEqual(["stop"])
+    expect(observed.reconnected.payload.conversationSnapshot.resolvedQuestions
+      .filter((event: { payload: { requestID: string } }) => event.payload.requestID === request.id))
+      .toMatchObject([{ type: "question.replied", payload: { answers } }])
     expect(structuredClone(observed.control.pending.tool)).toMatchObject({ callID: "call_controlled_recovery_next" })
     expect(structuredClone(observed.control.reply)).toMatchObject({ status: 200, body: true })
     expect(structuredClone(observed.control.completed)).toMatchObject({

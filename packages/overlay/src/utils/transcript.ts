@@ -1,3 +1,4 @@
+import { QuestionAnswerSchema } from "@opencorvus-ai/transport-protocol"
 import type { InteractionData, InteractionQuestion } from "../services/interaction-reply"
 // ── Transcript & context utilities ──
 // Exported surface:
@@ -33,12 +34,14 @@ function interactionReplyLabel(decision: unknown, scope?: Record<string, unknown
 function questionAnswerText(question: InteractionQuestion, answers: unknown): string {
   if (!Array.isArray(answers)) return ""
   const options: InteractionQuestion["options"] = Array.isArray(question?.options) ? question.options : []
-  return answers
-    .filter((value): value is string => typeof value === "string" && !!value.trim())
+  return QuestionAnswerSchema.parse(answers)
     .map((value) => {
+      if (typeof value !== "string") return value.literal
+      if (!value.trim()) return ""
       const option = options.find((candidate) => candidate?.value === value)
       return typeof option?.label === "string" && option.label.trim() ? option.label : value
     })
+    .filter(Boolean)
     .join(t("interaction.answer_separator"))
 }
 

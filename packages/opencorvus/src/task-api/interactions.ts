@@ -77,7 +77,7 @@ export async function rejectInteraction(interactionID: string, raw: z.input<type
  * ingress to `reconcile_required` with no pending Interaction at all, which
  * is a stall with no surface. The gate has exactly one exit.
  */
-function assertReconciliationAnswer(row: InteractionRow, answers?: string[][]) {
+function assertReconciliationAnswer(row: InteractionRow, answers?: Question.Answer[]) {
   if (!row.payload.activity_reconciliation) return
   if (answers?.length === 1 && answers[0]?.length === 1 && answers[0][0] === ACTIVITY_RECONCILIATION_ANSWER) return
   throw new Question.AnswerValidationError({

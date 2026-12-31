@@ -3,7 +3,7 @@ import type { IntentClarification } from "./types"
 
 export interface ClarificationAnswer {
   clarification: IntentClarification
-  answers: string[]
+  answers: Question.Answer
 }
 
 export function clarificationToQuestionInfo(clarification: IntentClarification): Question.Info {
@@ -41,6 +41,7 @@ function renderClarificationAnswers(rows: ClarificationAnswer[]): string {
         row.answers.length > 0
           ? row.answers
               .map((answer) => {
+                if (typeof answer !== "string") return JSON.stringify(answer.literal)
                 const option = row.clarification.options.find((candidate) => candidate.value === answer)
                 return option ? `${option.label} [${option.value}]` : answer
               })

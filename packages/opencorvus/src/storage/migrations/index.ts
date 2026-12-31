@@ -286,4 +286,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Persist physical provider activity attempt ordinals across retries and recovery",
     sql: PROVIDER_ACTIVITY_ATTEMPT_V44_SQL,
   },
+  {
+    // Data-only version boundary. Existing string answers are already canonical.
+    // Never rewrite immutable answers or guess which whitespace was intended.
+    version: 45,
+    name: "Admit literal question text equal to an option value in durable replies",
+  },
 ]

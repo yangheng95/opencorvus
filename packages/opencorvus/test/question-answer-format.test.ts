@@ -135,6 +135,46 @@ test("automatic answers use the same cardinality contract and resolve ordered se
   } })
 })
 
+test("literal answers stay distinct from selected option IDs across validation, replay and model output", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Supply counts" })
+      const questions = [
+        { header: "Desk", question: "Desk or count?", options: [{ label: "North", value: "2", description: "" }] },
+        { header: "Item", question: "Items?", options: [{ label: "Cup", value: "6", description: "" }], multiple: true },
+        { header: "Shelf", question: "Shelf?", options: [{ label: "Third", value: "03", description: "" }] },
+        { header: "Shift", question: "Shift?", options: [{ label: "Early", value: "am", description: "" }], custom: false },
+      ]
+      const request = Promise.withResolvers<Question.Request>()
+      const stop = Bus.subscribe(Question.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === session.id) request.resolve(properties)
+      })
+      try {
+        const result = Question.askAndFormat({ sessionID: session.id, questions })
+        const { id: requestID } = await request.promise
+        const answers = [[{ literal: "2" }], ["6", { literal: "6" }], [" 03 "], ["am"]]
+        await expect(Question.reply({ requestID, answers: [...answers.slice(0, 3), [{ literal: "am" }]] }))
+          .rejects.toThrow("User answer 4 must select an enabled option")
+        await expect(Question.reply({ requestID, answers: [[{ literal: "other" }], ...answers.slice(1)] }))
+          .rejects.toThrow("User answer 1 must use a string for custom text distinct from option values")
+        await Question.reply({ requestID, answers: Question.Reply.parse({ answers }).answers })
+        await Question.reply({ requestID, answers: structuredClone(answers) })
+        await expect(Question.reply({ requestID, answers: [["2"], ...answers.slice(1)] }))
+          .rejects.toThrow(`Question ${requestID} was already answered with different answers`)
+        expect(await result).toEqual({
+          status: "answered",
+          answers,
+          output: 'User answered:\n"Desk or count?" -> "2"\n"Items?" -> Cup [6], "6"\n"Shelf?" -> " 03 "\n"Shift?" -> Early [am]',
+        })
+      } finally {
+        stop()
+      }
+    },
+  })
+}, 30_000)
+
 test("single-choice questions with custom answers allowed accept one option plus one custom note and reject conflicting cardinalities", async () => {
   await using project = await memoryProject()
   await Instance.provide({

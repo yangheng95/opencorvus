@@ -13,6 +13,8 @@
 // system-prompt cards share one look.
 
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
+import { composeQuestionAnswer } from "@opencorvus-ai/transport-protocol"
+import { distinctOptionDescription } from "../utils/question-option"
 import { questionDraft } from "../store/question-draft"
 import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
@@ -285,20 +287,9 @@ export function InteractionCard(props: InteractionCardProps) {
   const submitAnswers = () => {
     if (incompleteQuestions()) return
     return runAction((target, endpoint) => {
-      const answers = questions().map((question, idx) => {
-        const picked = getSelected(idx)
-        const custom = customText()[idx] ?? ""
-        const base = question.multiple ? picked : picked.slice(0, 1)
-        const trimmedCustom = custom.trim()
-        if (!trimmedCustom || base.includes(custom)) return base
-        // Avoid silently colliding a custom text answer with a numeric/short option value
-        // when the user explicitly left that option unchecked.
-        const collidesUncheckedOption =
-          !base.includes(trimmedCustom) &&
-          question.options.some((opt) => opt.value === trimmedCustom || opt.value === custom)
-        const safeCustom = collidesUncheckedOption ? `${custom} ` : custom
-        return [...base, safeCustom]
-      })
+      const answers = questions().map((question, idx) =>
+        composeQuestionAnswer(question.options ?? [], getSelected(idx), customText()[idx] ?? ""),
+      )
       return replyInteraction(target, "answer", { answers }, endpoint)
     })
   }
@@ -453,6 +444,7 @@ export function InteractionCard(props: InteractionCardProps) {
                               {(opt, optIdx) => {
                                 const optionLabelID = () => `${questionID()}-option-${optIdx()}-label`
                                 const optionDescID = () => `${questionID()}-option-${optIdx()}-desc`
+                                const description = distinctOptionDescription(opt.label, opt.description)
                                 return (
                                   <Radio
                                     class="interaction-card__option"
@@ -462,13 +454,13 @@ export function InteractionCard(props: InteractionCardProps) {
                                     disabled={busy() || opt.disabled === true}
                                     selected={getSelected(qIdx()).includes(opt.value)}
                                     aria-labelledby={optionLabelID()}
-                                    aria-describedby={opt.description ? optionDescID() : undefined}
+                                    aria-describedby={description ? optionDescID() : undefined}
                                     onChange={() => toggleOption(qIdx(), opt.value, false)}
                                   >
                                     <span id={optionLabelID()} class="interaction-card__option-label">{opt.label}</span>
-                                    <Show when={opt.description}>
+                                    <Show when={description}>
                                       <span id={optionDescID()} class="interaction-card__option-desc">
-                                        {opt.description}
+                                        {description}
                                       </span>
                                     </Show>
                                   </Radio>
@@ -495,7 +487,7 @@ export function InteractionCard(props: InteractionCardProps) {
                                   disabled={opt.disabled === true}
                                   readOnly={busy()}
                                   data-selected={getSelected(qIdx()).includes(opt.value) ? "true" : undefined}
-                                  description={opt.description}
+                                  description={distinctOptionDescription(opt.label, opt.description)}
                                   onChange={() => toggleOption(qIdx(), opt.value, true)}
                                 >
                                   <span class="interaction-card__option-label">{opt.label}</span>
@@ -644,7 +636,7 @@ function domID(value: string): string {
 function questionLabel(question: InteractionQuestion): string {
   const primary = typeof question.question === "string" ? question.question.trim() : ""
   const header = typeof question.header === "string" ? question.header.trim() : ""
-  if (header && primary && header !== primary) return `${header}: ${primary}`
+  if (header && primary && !primary.startsWith(header)) return `${header}: ${primary}`
   if (primary) return primary
   return header
 }

@@ -386,10 +386,7 @@ export function renderAgentCoordinationAskUserTerminal(input: {
   const replay = input.replayed ? " recovered from the completed durable action" : ""
   if (input.interaction.status === "answered") {
     const answers = answersFromInteraction(input.interaction)
-    const renderedAnswers = input.questions
-      .map((question, index) => `"${question.question}" -> ${(answers[index] ?? []).join(", ") || "(no answer)"}`)
-      .join("\n")
-    return `${prefix}${replay}.\nUser answered:\n${renderedAnswers}`
+    return `${prefix}${replay}.\n${Question.formatAnsweredOutput(input.questions, answers)}`
   }
   if (input.interaction.status === "expired") {
     expiryFromInteraction(input.interaction)

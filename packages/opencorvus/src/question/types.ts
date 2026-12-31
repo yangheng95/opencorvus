@@ -1,4 +1,5 @@
 import z from "zod"
+import { QuestionAnswerSchema } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
 
 export const QUESTION_UNAVAILABLE = "QuestionUnavailableError"
@@ -83,9 +84,7 @@ export function refineQuestionAnswerability(
 export const AskInfo = Info.superRefine(refineQuestionAnswerability)
 export type AskInfo = z.infer<typeof AskInfo>
 
-export const Answer = z.array(z.string()).meta({
-  ref: "QuestionAnswer",
-})
+export const Answer = QuestionAnswerSchema
 export type Answer = z.infer<typeof Answer>
 
 export const Expiry = z
@@ -116,7 +115,7 @@ export const Request = z
       .optional(),
     automatic: z
       .object({
-        answers: z.array(Answer).describe("Default answers submitted when the deadline expires"),
+        answers: z.array(z.array(z.string())).describe("Default option values submitted when the deadline expires"),
         timeoutMs: z.number().int().positive().describe("Configured automatic-answer delay in milliseconds"),
         timeExpires: z.number().int().positive().describe("Absolute automatic-answer deadline in Unix milliseconds"),
       })

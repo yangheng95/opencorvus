@@ -1,4 +1,5 @@
 import type { OpenCorvusClient, PermissionRequest, PermissionDecision, QuestionRequest } from "@opencorvus-ai/sdk"
+import { composeQuestionAnswer, type QuestionAnswer } from "@opencorvus-ai/transport-protocol"
 import { redactInvocation } from "../output/tools"
 import { runRequest } from "../cmd/run-client"
 import type { Pending } from "../execution/interactions"
@@ -18,7 +19,7 @@ export function decide(
   if (!request.choices.includes(decision)) throw new Error(t("unknown", { id: decision }))
   return runRequest("permission.reply", sdk.permission.reply({ requestID: request.id, decision, message }))
 }
-export function answer(sdk: OpenCorvusClient, request: QuestionRequest, answers?: string[][]) {
+export function answer(sdk: OpenCorvusClient, request: QuestionRequest, answers?: QuestionAnswer[]) {
   return answers
     ? runRequest("question.reply", sdk.question.reply({ requestID: request.id, answers }))
     : runRequest("question.reject", sdk.question.reject({ requestID: request.id }))
@@ -124,7 +125,7 @@ class Card {
   private preview?: { width: number; index: number; rows: string[] }
   input = new Composer(false)
   editing = false
-  answers: string[][] = []
+  answers: QuestionAnswer[] = []
   selected = new Set<string>()
   sending = false
   constructor(
@@ -375,13 +376,13 @@ export class Dialogs {
         return
       }
       const value = card.editing ? card.input.text : chosen!.value
-      if (!value.trim() || q.options.some((o) => o.disabled && o.value === value)) return
+      if (!value.trim() || (!card.editing && q.options.some((o) => o.disabled && o.value === value))) return
       if (q.multiple && toggle) {
         if (!card.selected.delete(value)) card.selected.add(value)
         return
       }
-      if (!card.selected.size || card.editing) card.selected.add(value)
-      card.answers.push([...card.selected])
+      if (!card.selected.size && !card.editing) card.selected.add(value)
+      card.answers.push(composeQuestionAnswer(q.options, [...card.selected], card.editing ? value : ""))
       if (card.answers.length < r.questions.length) {
         this.renderedRequestID = undefined
         card.selected.clear()

@@ -13,6 +13,7 @@ export { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
 export type { ProductPillar } from "@opencorvus-ai/util/product-pillar"
 
 export * from "./composer-intent"
+export * from "./question-answer"
 export * from "./conversation-projection"
 export * from "./route-policy"
 export * from "./native-commands"

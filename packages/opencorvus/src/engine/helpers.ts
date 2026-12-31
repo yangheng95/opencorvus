@@ -1,4 +1,5 @@
 import z from "zod"
+import { Answer } from "@/question/types"
 import { Database, and, eq } from "@/storage/db"
 import { Budget } from "./model"
 import { EngineConfig } from "./config"
@@ -75,7 +76,8 @@ export function clarificationTranscriptSection(taskID: string): string {
       if (!questionText) continue
       const raw = answerList[i]
       const answerText = Array.isArray(raw)
-        ? raw.filter((item) => typeof item === "string" && item.trim()).join(", ")
+        ? Answer.parse(raw).filter((item) => typeof item !== "string" || item.trim())
+            .map((item) => typeof item === "string" ? item : JSON.stringify(item.literal)).join(", ")
         : typeof raw === "string"
           ? raw
           : ""

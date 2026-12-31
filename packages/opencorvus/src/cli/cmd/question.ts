@@ -127,7 +127,7 @@ const QuestionRejectCommand = cmd({
 })
 
 /** Preserve exact option values and custom text through the server's answer schema. */
-export function parseQuestionAnswers(raw: unknown): string[][] {
+export function parseQuestionAnswers(raw: unknown): Answer[] {
   if (typeof raw !== "string" || raw.trim().length === 0) {
     throw new CliValidationTypeError(
       local("--answers requires one non-empty JSON string", "--answers 需要一个非空 JSON 字符串"),
@@ -154,8 +154,8 @@ export function parseQuestionAnswers(raw: unknown): string[][] {
     throw new CliInputError(
       {
         message: local(
-          `Invalid --answers payload (expected JSON array of string arrays): ${fieldPath}${issue?.message ?? "invalid answers"}`,
-          `--answers 载荷无效（应为字符串数组的 JSON 数组）：${fieldPath}${issue?.message ?? "答案格式无效"}`,
+          `Invalid --answers payload (expected one array of strings or {literal: text} per question): ${fieldPath}${issue?.message ?? "invalid answers"}`,
+          `--answers 载荷无效（每题应为一个数组，成员为字符串或 {literal: 文本}）：${fieldPath}${issue?.message ?? "答案格式无效"}`,
         ),
       },
       { cause: parsed.error },

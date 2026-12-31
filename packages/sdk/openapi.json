@@ -24059,8 +24059,25 @@
         "type": "object"
       },
       "QuestionAnswer": {
+        "description": "Selected values and custom text. Use {literal: text} only for custom text exactly equal to an option value.",
         "items": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "literal": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "literal"
+              ],
+              "type": "object"
+            }
+          ]
         },
         "type": "array"
       },
@@ -24195,9 +24212,12 @@
             "description": "Explicit automatic answer contract for this question request",
             "properties": {
               "answers": {
-                "description": "Default answers submitted when the deadline expires",
+                "description": "Default option values submitted when the deadline expires",
                 "items": {
-                  "$ref": "#/components/schemas/QuestionAnswer"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "type": "array"
               },
@@ -28333,9 +28353,12 @@
                   "description": "Explicit automatic answer contract for this question request",
                   "properties": {
                     "answers": {
-                      "description": "Default answers submitted when the deadline expires",
+                      "description": "Default option values submitted when the deadline expires",
                       "items": {
-                        "$ref": "#/components/schemas/QuestionAnswer"
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
                       },
                       "type": "array"
                     },
@@ -30149,9 +30172,12 @@
                     "description": "Explicit automatic answer contract for this question request",
                     "properties": {
                       "answers": {
-                        "description": "Default answers submitted when the deadline expires",
+                        "description": "Default option values submitted when the deadline expires",
                         "items": {
-                          "$ref": "#/components/schemas/QuestionAnswer"
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         },
                         "type": "array"
                       },
@@ -124725,7 +124751,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "answers": {
-                    "description": "User answers in order of questions (each answer is an array of selected option values)",
+                    "description": "User answers in question order, preserving selections and custom text",
                     "items": {
                       "$ref": "#/components/schemas/QuestionAnswer"
                     },
@@ -132009,9 +132035,12 @@
                             "description": "Explicit automatic answer contract for this question request",
                             "properties": {
                               "answers": {
-                                "description": "Default answers submitted when the deadline expires",
+                                "description": "Default option values submitted when the deadline expires",
                                 "items": {
-                                  "$ref": "#/components/schemas/QuestionAnswer"
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
                                 },
                                 "type": "array"
                               },

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { Answer } from "@/question/types"
 import {
   IntentClarificationInputSchema,
   IntentJudgmentSchema,
@@ -13,7 +14,7 @@ import {
 const IntentClarificationAnswerSchema = z
   .object({
     header: NonBlankIntentTextSchema,
-    answers: z.array(z.string()),
+    answers: Answer,
   })
   .strict()
 

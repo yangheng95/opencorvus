@@ -3945,13 +3945,14 @@ The keyed accessor supplies current message data; removing a Message or changing
 the actual target retains the existing retirement behavior. Reconnection does
 not discard rendered history solely because its snapshot objects are new.
 Pending questions and permissions render through the existing InteractionCard.
-Pending Question surfaces share one in-memory selection and custom-answer draft
-per API authority, project directory, reply endpoint and Interaction ID. Closing
-the dialog or switching conversations and projects keeps the pending draft.
-Successful submission or rejection, an observed terminal interaction, clearing
-the last answer, a connection authority change or a page reload releases it.
-Drafts stay local to the page. Only the canonical interaction service records
-submitted answers.
+Pending Question surfaces share one selection and custom-answer draft per
+server, principal, project directory, session, reply endpoint and Interaction ID.
+Closing the dialog or switching conversations and projects keeps the draft.
+The tab retains up to 32 pending drafts in session storage. A reload restores
+them only for the same server, principal and question shape. Successful
+submission or rejection, an observed terminal interaction, clearing the last
+answer, deadline expiry or a connection authority change releases the draft.
+Only the canonical interaction service records submitted answers.
 New Question drafts start with empty selections and custom text. Disallowing
 custom input does not select an option; only actual answer input updates that
 draft. Mounting another surface retains the existing draft. Explicit automatic
@@ -3976,7 +3977,12 @@ and line breaks. Trimming determines whether custom text is blank; it does not
 normalize a submitted answer's original value. The shared Question formatter renders
 custom answers as JSON string literals for the model, making whitespace and line
 break boundaries explicit; raw answer arrays and displayed answers keep the original
-text. Selected options retain their `label [value]` representation. Retained Question requests use the
+text. Selected options retain their `label [value]` representation. If a typed
+answer exactly equals an option value, its array entry is `{ "literal": text }`
+so it stays distinct even alongside that selection. Other custom text stays a
+string, including all its whitespace. A matching heading prefix is shown once.
+Options only show a description when it adds information beyond the label.
+Retained Question requests use the
 shared native Disclosure in a compact default state. Opening
 mounts read-only groups from the original questions array: localized position,
 original header and Markdown question, ordered option labels and Markdown

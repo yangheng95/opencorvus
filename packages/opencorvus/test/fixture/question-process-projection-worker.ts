@@ -1,5 +1,6 @@
 import z from "zod"
-import { SessionConversationHydration, SessionStreamEvent, SessionProtocolEvent } from "../../src/engine/model-conversation"
+import { SessionConversationHydration, SessionProtocolEvent } from "../../src/engine/model-conversation"
+import { SessionEventFrame } from "../../src/server/routes/session/events"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
@@ -35,7 +36,7 @@ const headers = { "content-type": "application/json", "x-opencorvus-directory": 
 const model = { providerID: "question-crash-local", modelID: "session-prompt-owner-model" }
 const controlModel = { providerID: "question-control-local", modelID: "session-prompt-owner-model" }
 type HttpReceipt<T> = { route: string; method: string; status: number; body: T }
-type StreamEvent = z.output<typeof SessionStreamEvent>
+type StreamEvent = Exclude<z.output<typeof SessionEventFrame>, { type: "session.snapshot.overflow" }>
 const receipts: Array<HttpReceipt<unknown> | { route: string; error: string }> = []
 let server: ReturnType<typeof Server.listen> | undefined
 let prompt: Promise<unknown> | undefined
@@ -85,7 +86,8 @@ function readStream(response: Response) {
             .map((line) => line.slice(5).trimStart())
             .join("\n")
           if (raw) {
-            const event = SessionStreamEvent.parse(JSON.parse(raw))
+            const event = SessionEventFrame.parse(JSON.parse(raw))
+            if (event.type === "session.snapshot.overflow") throw Error(`Session snapshot overflow: ${event.bytes} bytes`)
             events.push(event)
             pending.push(event)
           }
@@ -285,16 +287,24 @@ try {
   stream = readStream(response)
   const connected = await stream.next("session.connected")
   const cold = await json(SessionConversationHydration, `/session/${request.sessionID}/conversation`)
-  await write("before-bootstrap", { connected, cold, publication: await publication(request) })
+  const beforePublication = await publication(request)
+  await write("before-bootstrap", { connected, cold, publication: beforePublication })
   const listed = await json(Question.Request.array(), "/question")
   await until(async () => {
     const observed = await publication(request)
     return ["exact", "wildcard", "global"].every((phase) => observed.phases.some((value) => value.phase === phase))
   }, "original publication's normal resumed delivery settlement")
   const after = await json(SessionConversationHydration, `/session/${request.sessionID}/conversation`)
-  const reply = await json(z.object({ name: z.literal("NotFoundError"), data: z.object({ message: z.string() }) }), `/question/${request.id}/reply`, { answers: [["Public recovered Cedar answer"]] })
+  const body = { answers: [["cedar", { literal: "cedar" }]] }
+  const reply = await json(z.literal(true), `/question/${request.id}/reply`, body)
+  const retry = await json(z.literal(true), `/question/${request.id}/reply`, body)
+  const originalRoute = `/session/${request.sessionID}/message`
+  await until(async () => {
+    const messages = await json(Message.VisibleWithParts.array(), originalRoute)
+    return messages.body.some(({ info }) => info.role === "assistant" && info.finish === "stop")
+  }, "recovered Question continuation to finish")
   const fact = await publication(request)
-  const originalMessages = await json(Message.VisibleWithParts.array(), `/session/${request.sessionID}/message`)
+  const originalMessages = await json(Message.VisibleWithParts.array(), originalRoute)
   const originalTool = originalMessages.body
     .flatMap((entry) => entry.parts)
     .find((part) => part.id === checkpoint.tool.id)
@@ -355,6 +365,9 @@ try {
     listed,
     after,
     reply,
+    retry,
+    beforePublication,
+    completed: originalMessages.body.filter(({ info }) => info.role === "assistant" && info.finish === "stop"),
     publication: fact,
     originalTool,
     control,

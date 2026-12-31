@@ -99,7 +99,7 @@ export function createAnalyzeIntentTool<TSchema extends z.ZodType<AnalyzeIntentI
             | "answered" = "not_required"
           let clarificationAnswerRows: Array<{
             header: string
-            answers: string[]
+            answers: Question.Answer
           }> = []
           let clarificationQuestionID: string | undefined
           let clarifiedUserRequest: string | undefined

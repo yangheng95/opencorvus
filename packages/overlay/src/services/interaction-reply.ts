@@ -1,5 +1,6 @@
 // Drafts are scoped to the destination. Only identical wire decisions share a submission.
 import { createStore } from "solid-js/store"
+import type { QuestionAnswer } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority } from "./api"
 import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { directoryScopedPath } from "./task-path"
@@ -62,7 +63,7 @@ function submit(
 export function replyInteraction(
   target: InteractionReplyTarget,
   action: PermissionDecision | "answer",
-  input: { answers?: string[][]; message?: string } = {},
+  input: { answers?: QuestionAnswer[]; message?: string } = {},
   endpoint: InteractionReplyEndpoint = "interaction",
 ): Promise<void> {
   if (action !== "answer") {

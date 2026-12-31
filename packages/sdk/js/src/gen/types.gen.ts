@@ -6659,7 +6659,15 @@ export type QuestionAlreadyResolvedError = {
   name: "QuestionAlreadyResolvedError"
 }
 
-export type QuestionAnswer = Array<string>
+/**
+ * Selected values and custom text. Use {literal: text} only for custom text exactly equal to an option value.
+ */
+export type QuestionAnswer = Array<
+  | string
+  | {
+      literal: string
+    }
+>
 
 export type QuestionAnswerValidationError = {
   data: {
@@ -6735,9 +6743,9 @@ export type QuestionRequest = {
    */
   automatic?: {
     /**
-     * Default answers submitted when the deadline expires
+     * Default option values submitted when the deadline expires
      */
-    answers: Array<QuestionAnswer>
+    answers: Array<Array<string>>
     /**
      * Absolute automatic-answer deadline in Unix milliseconds
      */
@@ -7834,9 +7842,9 @@ export type SessionConversationConnectionSnapshot = {
      */
     automatic?: {
       /**
-       * Default answers submitted when the deadline expires
+       * Default option values submitted when the deadline expires
        */
-      answers: Array<QuestionAnswer>
+      answers: Array<Array<string>>
       /**
        * Absolute automatic-answer deadline in Unix milliseconds
        */
@@ -8272,9 +8280,9 @@ export type SessionResolvedQuestion = {
        */
       automatic?: {
         /**
-         * Default answers submitted when the deadline expires
+         * Default option values submitted when the deadline expires
          */
-        answers: Array<QuestionAnswer>
+        answers: Array<Array<string>>
         /**
          * Absolute automatic-answer deadline in Unix milliseconds
          */
@@ -40744,7 +40752,7 @@ export type QuestionRejectResponse = QuestionRejectResponses[keyof QuestionRejec
 export type QuestionReplyData = {
   body: {
     /**
-     * User answers in order of questions (each answer is an array of selected option values)
+     * User answers in question order, preserving selections and custom text
      */
     answers: Array<QuestionAnswer>
   }
@@ -43008,9 +43016,9 @@ export type SessionConversationResponses = {
        */
       automatic?: {
         /**
-         * Default answers submitted when the deadline expires
+         * Default option values submitted when the deadline expires
          */
-        answers: Array<QuestionAnswer>
+        answers: Array<Array<string>>
         /**
          * Absolute automatic-answer deadline in Unix milliseconds
          */
