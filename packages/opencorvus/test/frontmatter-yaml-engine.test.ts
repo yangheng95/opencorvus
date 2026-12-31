@@ -12,13 +12,18 @@ afterEach(async () => {
 })
 
 describe("frontmatter YAML engine", () => {
-  test("reports the typed frontmatter error when empty merges exceed the parser budget", () => {
-    const source =
-      "---\narr: &arr [" + Array(100).fill("{}").join(",") + "]\ntargets:\n" +
-      "  - <<: *arr\n".repeat(101) + "---\nBody\n"
+  test("the shared frontmatter schema preserves a literal merge key and its referenced value", () => {
+    const source = "---\nbase: &base { name: demo }\nitem:\n  <<: *base\n  enabled: true\n---\nBody\n"
+    expect(ConfigMarkdown.parseText(source, "metadata").data).toEqual({
+      base: { name: "demo" },
+      item: { "<<": { name: "demo" }, enabled: true },
+    })
+  })
 
-    expect(() => ConfigMarkdown.parseText(source, "merge-budget")).toThrow(ConfigMarkdown.FrontmatterError)
-    expect(() => ConfigMarkdown.parseText(source, "merge-budget")).toThrow("merge keys exceeded maxTotalMergeKeys (10000)")
+  test("malformed YAML maps to a typed frontmatter error with the source path", () => {
+    const parse = () => ConfigMarkdown.parseText("---\nname: [\n---\nBody\n", "demo/SKILL.md")
+    expect(parse).toThrow(ConfigMarkdown.FrontmatterError)
+    expect(parse).toThrow("demo/SKILL.md: Failed to parse YAML frontmatter")
   })
 
   test("parses and stringifies YAML frontmatter through the shared parser", () => {
