@@ -760,7 +760,7 @@ p.provider-form-hint {
   justify-self: start;
 }
 
-.provider-connection-feedback {
+.provider-custom-row > .provider-connection-feedback {
   grid-area: result;
 }
 

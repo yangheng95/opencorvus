@@ -175,6 +175,20 @@ export function modelTestTarget(values: ProviderFormValues, modelID: string) {
   return { modelID, protocol: values.modelProtocols.get(modelID) ?? values.protocol }
 }
 
+export function providerTestTarget(
+  providerID: string,
+  configuredModel: string | undefined,
+  editorModel?: ReturnType<typeof modelTestTarget>,
+): { providerID: string; modelID?: string; protocol?: LanguageProtocol } {
+  if (editorModel) return { providerID, ...editorModel }
+  const reference = configuredModel?.trim()
+  const prefix = providerID + "/"
+  if (reference?.startsWith(prefix) && reference.length > prefix.length) {
+    return { providerID, modelID: reference.slice(prefix.length) }
+  }
+  return { providerID }
+}
+
 function environmentNames(text: string): string[] {
   return [
     ...new Set(

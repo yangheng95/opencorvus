@@ -17,7 +17,7 @@ import {
   discoveryAuthMethodLabel, isDiscoveryProviderBusy, useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  canUseDiscoveredModel, customProviderDisplayStatus, providerStatusTone, type ProvidersController, discoveryBadgeTone,
+  canUseDiscoveredModel, type ProviderPolicyExclusion, type ProvidersController, discoveryBadgeTone,
   discoveryStatusText, discoveryModelCountText,
 } from "./model"
 import { selectProviderDiscoveryPostActionFocus } from "./fields"
@@ -37,7 +37,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     setExpandedCatalogProviderID, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
     providerInfoFeedbackVisible, providerScope, retryProviderInfo, handleTest, handleAuth, handleDisconnect,
     providerMutationBusy, handleAllowProvider,
-    startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, totalDiscoveryCount,
+    startEdit, handleDelete, providerEntries, catalogEntries, providerDisplayStatus, filteredDiscoveryItems, totalDiscoveryCount,
     hasProviderSearch,
   } = controller
   const [armedWarning, setArmedWarning] = createSignal<{ providerID: string; kind: "delete" | "disconnect"; message: string } | null>(null)
@@ -50,6 +50,41 @@ export function ProvidersView(props: { controller: ProvidersController }) {
   const authLabel = (id: string) => id === GOOGLE_AI_PLAN
     ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
     : t("llm.auth_connect")
+  function ProviderTestButton(props: { id: string; exclusion: ProviderPolicyExclusion | null }) {
+    const providerID = props.id
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="md"
+        tone="neutral"
+        onClick={() => void handleTest(providerID)}
+        disabled={testing().has(providerID) || providerMutationBusy(providerID) || Boolean(props.exclusion)}
+        aria-busy={testing().has(providerID) || undefined}
+        title={
+          props.exclusion
+            ? t(
+                props.exclusion.kind === "allowlist"
+                  ? "provider.policy.allowlist_test_blocked"
+                  : "provider.test.provider_disabled",
+              )
+            : `${t("provider.test.button_title")} (${providerID})`
+        }
+        aria-label={`${t("provider.test.button")} (${providerID})`}
+        data-testid={`provider-test-${providerID}`}
+      >
+        {testing().has(providerID) ? t("provider.test.testing") : t("provider.test.button")}
+      </Button>
+    )
+  }
+  function ProviderTestFeedback(props: { id: string; exclusion: ProviderPolicyExclusion | null }) {
+    const result = () => testResults().get(props.id)
+    return (
+      <Show when={!props.exclusion && !result()?.targetModelID && result()}>
+        {(observation) => <ConnectionFeedback observation={observation()} />}
+      </Show>
+    )
+  }
   const focusProviderSearch = () => {
     if (!hasProviderSearch()) return false
     const search = controller.refs.providerSearchInput
@@ -223,11 +258,10 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 {(item) => {
                   const busy = () => isDiscoveryProviderBusy(item.providerID)
                   const modelCountLabel = () => discoveryModelCountText(item)
-                  const customRow = () => providerEntries().get(item.providerID)
                   const discoveryDisplay = () => {
-                    if (item.status === "ready" && customRow()) {
-                      const customStatus = customProviderDisplayStatus(customRow()!.status, testResults().get(item.providerID))
-                      if (customStatus) return customStatus
+                    if (item.status === "ready") {
+                      const status = providerDisplayStatus(item.providerID)
+                      if (status) return status
                     }
                     return { tone: discoveryBadgeTone(item.status), label: discoveryStatusText(item.status) }
                   }
@@ -364,8 +398,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 {(providerID) => (
                   <Show when={providerEntries().get(providerID)}>
                     {(row) => {
-                      const displayStatus = () =>
-                        customProviderDisplayStatus(row().status, testResults().get(providerID), row().policyExclusion)
+                      const displayStatus = () => providerDisplayStatus(providerID)
                       const effectiveTone = () => displayStatus()?.tone ?? "neutral"
                       const effectiveStatusText = () => displayStatus()?.label ?? ""
                       const policyExclusion = () => row().policyExclusion
@@ -477,28 +510,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               {disconnecting().has(providerID) ? t("common.loading") : t("llm.auth_disconnect")}
                             </ArmedConfirmButton>
                           </Show>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="md"
-                            tone="neutral"
-                            onClick={() => void handleTest(providerID)}
-                            disabled={testing().has(providerID) || providerMutationBusy(providerID) || Boolean(policyExclusion())}
-                            aria-busy={testing().has(providerID) || undefined}
-                            title={
-                              policyExclusion()
-                                ? t(
-                                    policyExclusion()!.kind === "allowlist"
-                                      ? "provider.policy.allowlist_test_blocked"
-                                      : "provider.test.provider_disabled",
-                                  )
-                                : `${t("provider.test.button_title")} (${providerID})`
-                            }
-                            aria-label={`${t("provider.test.button")} (${providerID})`}
-                            data-testid={`provider-test-${providerID}`}
-                          >
-                            {testing().has(providerID) ? t("provider.test.testing") : t("provider.test.button")}
-                          </Button>
+                          <ProviderTestButton id={providerID} exclusion={policyExclusion()} />
                           <Button
                             type="button"
                             variant="outline"
@@ -596,9 +608,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             )
                           }}
                         </Show>
-                        <Show when={!policyExclusion() && !testResults().get(providerID)?.targetModelID && testResults().get(providerID)}>
-                          {(result) => <ConnectionFeedback observation={result()} />}
-                        </Show>
+                        <ProviderTestFeedback id={providerID} exclusion={policyExclusion()} />
                         <Show when={row().modelSummaryText}>
                           {(summary) => (
                             <div class="provider-row-models" title={row().modelIds.join(", ") || undefined}>
@@ -639,15 +649,15 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <ProviderMark id={providerID} name={provider().name} tone={providerStatusTone(provider().status?.tone)} />
+                          <ProviderMark id={providerID} name={provider().name} tone={providerDisplayStatus(providerID)?.tone ?? "neutral"} />
                           <div class="provider-row-copy">
                             <div class="provider-row-title-line">
                               <strong class="provider-row-title">{provider().name}</strong>
                               <span class="provider-row-id">{providerID}</span>
-                              <Show when={provider().status}>
+                              <Show when={providerDisplayStatus(providerID)}>
                                 {(status) => (
-                                  <Badge class="provider-auth-status" size="sm" tone={providerStatusTone(status().tone)}>
-                                    {provider().statusText}
+                                  <Badge class="provider-auth-status" size="sm" tone={status().tone}>
+                                    {status().label}
                                   </Badge>
                                 )}
                               </Show>
@@ -761,6 +771,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     providerConnected(providerID) || providerApiKeyConfigured(providerID) === true
                                   }
                                 >
+                                  <ProviderTestButton id={providerID} exclusion={provider().policyExclusion} />
                                   <ArmedConfirmButton
                                     type="button"
                                     variant="outline"
@@ -787,6 +798,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                 </Show>
                               </div>
                             </Show>
+                            <ProviderTestFeedback id={providerID} exclusion={provider().policyExclusion} />
                             <ApiKeyEditor providerId={providerID} />
                           </div>
                         </Show>

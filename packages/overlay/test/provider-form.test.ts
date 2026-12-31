@@ -10,10 +10,20 @@ import {
   providerFormID,
   providerFormValues,
   providerModelIDs,
+  providerTestTarget,
   validateProviderFormApi,
 } from "../src/services/provider-form"
 
 const blank = providerFormValues({})
+
+test("provider connection requests use the configured model of this provider and preserve editor overrides", () => {
+  const model = "lab/team/assistant"
+  expect(providerTestTarget("lab", model)).toEqual({ providerID: "lab", modelID: "team/assistant" })
+  expect(providerTestTarget("lab-west", model)).toEqual({ providerID: "lab-west" })
+  expect(providerTestTarget("lab", model, { modelID: "special", protocol: "openai-responses" })).toEqual({
+    providerID: "lab", modelID: "special", protocol: "openai-responses",
+  })
+})
 
 describe("provider declaration identity", () => {
   test.each([

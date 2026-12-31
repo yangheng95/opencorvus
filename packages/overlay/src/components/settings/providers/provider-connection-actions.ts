@@ -1,8 +1,8 @@
 import { t } from "../../../utils/i18n"
-import { dismissProviderAuth } from "../../../store/app"
+import { appStore, dismissProviderAuth } from "../../../store/app"
 import { settleProviderSaveFollowups } from "../../../services/provider-save"
 import { publishProviderMutation } from "../../../services/provider-mutation"
-import { modelTestTarget, type ProviderFormValues } from "../../../services/provider-form"
+import { modelTestTarget, providerTestTarget, type ProviderFormValues } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
 import {
   authenticateSelectedProvider, disconnectProviderAuth, providerAuthMethods, testProviderConnection,
@@ -54,7 +54,11 @@ export function createProviderConnectionActions(
   async function handleTest(providerId: string, modelID?: string) {
     if (modelID && editing() !== providerId) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    const target = modelID ? modelTestTarget(currentFormValues(), modelID) : undefined
+    const target = providerTestTarget(
+      providerId,
+      appStore.config?.model,
+      modelID ? modelTestTarget(currentFormValues(), modelID) : undefined,
+    )
     const directory = activeDirectory().trim()
     const options = providerLoadOptions(directory)
     retireProviderTest(providerId)
@@ -64,8 +68,8 @@ export function createProviderConnectionActions(
       request === providerTests.get(providerId) && options.isCurrentDirectory(directory)
     setTesting((prev) => new Map(prev).set(providerId, modelID))
     try {
-      const result = await testProviderConnection(providerId, target?.modelID, {
-        ...options, protocol: target?.protocol, signal: request.signal,
+      const result = await testProviderConnection(target.providerID, target.modelID, {
+        ...options, protocol: target.protocol, signal: request.signal,
       })
       if (!ownsResult()) return
       setTestResults((prev) => {

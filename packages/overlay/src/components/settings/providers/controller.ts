@@ -14,7 +14,7 @@ import { openConfigDialog } from "../../../services/config-dialog-control"
 import {
   feedback, providerDeleteErrorFeedback, describeProviderIssue, type AuthMutationResult, type ProvidersController, providerConfigs,
   catalogProviders, customProviderEntries, catalogProviderEntries, customProviderDisplayStatus,
-  providerDiscoverySearchTerms, providerModelSearchTerms,
+  connectionResult, providerDiscoverySearchTerms, providerModelSearchTerms,
 } from "./model"
 import { removeProjectApiKeyOverride } from "./config-edits"
 import { createProviderConnections } from "./provider-connections"
@@ -256,10 +256,25 @@ export function createProvidersController(): ProvidersController {
   })
 
   const unfilteredProviderEntries = createMemo(() => customProviderEntries(configuredProviderIDs()))
-  const unfilteredProviderMap = createMemo(() => new Map(unfilteredProviderEntries().map((row) => [row.id, row])))
+  const unfilteredCatalogEntries = createMemo(() =>
+    catalogProviderEntries(configuredProviderIDs(), connectionState.deletingProviders()),
+  )
+  // Discovery can match on a source name even when its provider row is filtered out.
+  const unfilteredProviderMap = createMemo(() =>
+    new Map([...unfilteredProviderEntries(), ...unfilteredCatalogEntries()].map((row) => [row.id, row] as const)),
+  )
+  const providerDisplayStatus = (id: string) => {
+    const row = unfilteredProviderMap().get(id)
+    if (!row) return null
+    const observation = testResults().get(id)
+    const status = customProviderDisplayStatus(row.status, observation, row.policyExclusion)
+    if (!status || row.policyExclusion || !observation || observation.targetModelID) return status
+    // A discovery action can suggest a different model from the one actually tested.
+    const testedModel = connectionResult(observation)?.modelID
+    return testedModel ? { ...status, label: `${status.label} · ${testedModel}` } : status
+  }
   const providerEntries = createMemo(() => {
     const visible = unfilteredProviderEntries().filter((row) => {
-      const displayStatus = customProviderDisplayStatus(row.status, testResults().get(row.id), row.policyExclusion)
       return providerMatchesSearch([
         row.id,
         row.name,
@@ -272,16 +287,12 @@ export function createProvidersController(): ProvidersController {
         ...row.modelIds,
         ...row.modelSearchTerms,
         row.modelOverflowText,
-        row.statusText,
-        displayStatus?.label,
+        providerDisplayStatus(row.id)?.label,
         row.configurationText,
       ])
     })
     return new Map(visible.map((row) => [row.id, row]))
   })
-  const unfilteredCatalogEntries = createMemo(() =>
-    catalogProviderEntries(configuredProviderIDs(), connectionState.deletingProviders()),
-  )
   const catalogEntries = createMemo(() => {
     const visible = unfilteredCatalogEntries().filter((row) =>
       providerMatchesSearch([
@@ -289,7 +300,7 @@ export function createProvidersController(): ProvidersController {
         row.name,
         ...row.modelSearchTerms,
         row.modelCountText,
-        row.statusText,
+        providerDisplayStatus(row.id)?.label,
         row.configurationText,
       ]),
     )
@@ -298,19 +309,14 @@ export function createProvidersController(): ProvidersController {
   const filteredDiscoveryItems = createMemo<ProviderDiscoveryItem[]>(() => {
     const items = currentDiscoveryReport()?.items ?? []
     const deleting = connectionState.deletingProviders()
-    const customMap = unfilteredProviderMap()
     return items.filter((item) => {
       if (deleting.has(item.providerID)) return false
-      const customRow = item.status === "ready" ? customMap.get(item.providerID) : undefined
-      const customStatusLabel = customRow
-        ? customProviderDisplayStatus(customRow.status, testResults().get(item.providerID), customRow.policyExclusion)?.label
-        : undefined
       const authLabel = item.providerID === GOOGLE_AI_PLAN
         ? t(providerConnected(item.providerID) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
         : undefined
       return providerMatchesSearch(
         providerDiscoverySearchTerms(item, {
-          customStatusLabel,
+          providerStatusLabel: item.status === "ready" ? providerDisplayStatus(item.providerID)?.label : undefined,
           providerDisplayName: item.providerID === GOOGLE_AI_PLAN ? providerLabel(item.providerID) : item.providerName,
           authLabel,
           modelSearchTerms: item.status === "ready" ? providerModelSearchTerms(item.providerID) : undefined,
@@ -346,7 +352,7 @@ export function createProvidersController(): ProvidersController {
 
   return {
     ...connectionState, ...fields, providerMutationBusy, handleSaveApiKey, handleDelete, providerEntries, catalogEntries,
-    filteredDiscoveryItems, totalDiscoveryCount, totalProviderCount, visibleProviderCount, hasProviderSearch,
+    providerDisplayStatus, filteredDiscoveryItems, totalDiscoveryCount, totalProviderCount, visibleProviderCount, hasProviderSearch,
     configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
   }
 }

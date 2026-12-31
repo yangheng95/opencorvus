@@ -212,6 +212,7 @@ export interface ProvidersController extends ProviderFields {
 
   providerEntries: Accessor<ReadonlyMap<string, ReturnType<typeof customProviderEntries>[number]>>
   catalogEntries: Accessor<ReadonlyMap<string, ReturnType<typeof catalogProviderEntries>[number]>>
+  providerDisplayStatus: (id: string) => ReturnType<typeof customProviderDisplayStatus>
   filteredDiscoveryItems: Accessor<ProviderDiscoveryItem[]>
   totalDiscoveryCount: Accessor<number>
   totalProviderCount: Accessor<number>
@@ -323,11 +324,6 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
       providerApiKeyConfigured(id) === true ||
       ((canAuthenticate || id === GOOGLE_AI_PLAN) && providerConnected(id))
     const status = providerState(id)
-    const statusText = status
-      ? status.label === status.detail
-        ? status.label
-        : `${status.label}: ${status.detail}`
-      : ""
     const protocolLabel = protocolDisplayLabel(providerDefaultProtocol(id, provider))
     const modelOverflowText = modelIds.length > VISIBLE_MODEL_SUMMARY_LIMIT
       ? t("provider.models.more", { count: formatNumber(modelIds.length - VISIBLE_MODEL_SUMMARY_LIMIT) })
@@ -357,7 +353,6 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
       canDisconnect,
       policyExclusion,
       status,
-      statusText,
     }
   })
 }
@@ -400,10 +395,10 @@ export function catalogProviderEntries(
       const providerStatus = providerState(p.id)
       const configured = configuredProviderIDs.has(p.id)
       const configurationText = configured ? t("llm.status.configured") : ""
-      const status = providerStatus.tone === "active"
+      const status: ProviderStatusInfo | null = providerStatus.tone === "active" || providerStatus.tone === "ready"
         ? providerStatus
         : configured
-          ? { tone: "neutral", label: configurationText, detail: configurationText }
+          ? { tone: "", label: configurationText, detail: configurationText }
           : null
       return {
         id: p.id,
@@ -411,14 +406,10 @@ export function catalogProviderEntries(
         modelSearchTerms: modelsKnown ? providerModelSearchTerms(p.id) : [],
         modelCountText: modelsKnown ? tc("provider.models.count", modelCount) : "—",
         authMethods: providerAuthMethods(p.id).length,
+        policyExclusion: providerPolicyExclusion(p.id),
         configured,
         configurationText,
         status,
-        statusText: status
-          ? status.label === status.detail
-            ? status.label
-            : `${status.label}: ${status.detail}`
-          : "",
       }
     })
     .sort(
@@ -482,13 +473,13 @@ export function discoveryModelCountText(item: ProviderDiscoveryItem): string {
 export function providerDiscoverySearchTerms(
   item: ProviderDiscoveryItem,
   options?: {
-    customStatusLabel?: string
+    providerStatusLabel?: string
     providerDisplayName?: string
     authLabel?: string
     modelSearchTerms?: readonly string[]
   },
 ): string[] {
-  const statusLabel = options?.customStatusLabel || discoveryStatusText(item.status)
+  const statusLabel = options?.providerStatusLabel || discoveryStatusText(item.status)
   const terms: Array<string | undefined> = [
     item.providerID,
     options?.providerDisplayName ?? item.providerName,
@@ -499,7 +490,6 @@ export function providerDiscoverySearchTerms(
     item.detail,
     item.status,
     statusLabel,
-    discoveryStatusText(item.status),
     discoveryModelCountText(item),
     discoveryAuthMethodLabel(item) ?? undefined,
     ...(options?.modelSearchTerms ?? []),

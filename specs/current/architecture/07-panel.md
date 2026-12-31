@@ -9167,8 +9167,10 @@ squads. `prompt_profile.active` remains the only active expert-squad selection
 source. Settings does not define agent-team order, a package workflow, or a
 second active profile.
 
-Provider connection Test delegates an omitted model ID to the backend's
-effective catalog. One per-provider observation map retains the generated
+Provider connection Test uses the scope's configured model when it belongs
+to the tested provider. A model editor selection explicitly targets its
+model and protocol. For other providers the omitted model ID delegates
+selection to the backend's effective catalog. One per-provider observation map retains the generated
 result or the original HTTP error. Its short summary uses the current interface
 language and actual model identity; native disclosure exposes the original
 model output or complete technical diagnostic without translating the source.
@@ -9178,6 +9180,16 @@ retires all current observations; live model refresh uses its returned provider
 IDs. Scope, authority, selection and unmount fencing keep their existing owners.
 Opening, cancelling or failing an uncommitted edit is not an accepted mutation.
 Retiring a Test does not advance the shared owner used by Save, Auth or reads.
+
+The expanded catalog row of a connected provider or a provider with a saved
+key offers the same explicit Test action and result as a custom provider.
+The provider list, ready discovery entries and search all derive the visible
+connection status from the same provider observation before filtering. A
+configured account starts untested. Only a successful provider-level Test
+verifies its connection. The status names the model that actually answered
+or failed, even if the discovery action suggests a different model.
+Model-specific observations stay in the model editor.
+Opening a configuration row does not initiate a request to the model.
 
 Provider authoring uses one pure endpoint-edit validator for localized field
 feedback, save/discovery actions and the canonical form writer. New or explicit
