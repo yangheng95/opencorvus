@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm"
 import { createSignal, type Accessor } from "solid-js"
+import type { TerminalTabRuntimeState } from "../../services/pty"
 
 const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
 export const DEFAULT_TERMINAL_FONT_SIZE = 12.5
@@ -41,6 +42,11 @@ export function setSharedTerminalFontSize(size: number): void {
   } catch {
     // Ignore storage errors in private mode.
   }
+}
+
+// A missing or disconnected binding needs the user's explicit recovery action.
+export function canRunTerminalCommand(status: TerminalTabRuntimeState["status"] | "idle"): boolean {
+  return status === "running" || status === "idle" || status === "exited" || status === "error"
 }
 
 export interface ProjectPackageScript {
@@ -194,5 +200,4 @@ export interface TerminalPaneProps extends TerminalPanelProps {
   panelContainsFocus?: () => boolean
   toggleSplit: () => void
   onSearchOpenChange?: (open: boolean) => void
-  project?: ReturnType<typeof parsePackageScripts>
 }

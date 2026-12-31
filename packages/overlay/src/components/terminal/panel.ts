@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
-import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { createMemo, createSignal, onCleanup } from "solid-js"
+import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { copyText } from "../../services/clipboard"
 import { confirmRunningTerminalClose } from "../../services/terminal-close-confirm"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
@@ -146,28 +146,6 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
     onCleanup(() => observer.disconnect())
   }
 
-  const [project, setProject] = createSignal<ReturnType<typeof parsePackageScripts>>()
-  createEffect(
-    on(
-      () => [directory(), captureApiAuthority().revision] as const,
-      ([dir]) => {
-        setProject(undefined)
-        if (!dir) return
-        const authority = captureApiAuthority()
-        const controller = new AbortController()
-        onCleanup(() => controller.abort())
-        void loadProjectPackageScripts(dir, authority, controller.signal)
-          .then((parsed) => {
-            if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-            if (parsed) setProject(parsed)
-          })
-          .catch(() => {
-            // Transient I/O or aborted project switches omit the scripts section.
-          })
-      },
-    ),
-  )
-
   const bindings = {
     get panelRoot() {
       return panelRoot
@@ -201,7 +179,6 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
     toggleSplit,
     resize,
     observePanes,
-    project,
     bindings,
   }
 }

@@ -171,6 +171,15 @@ export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutp
   }
 
   return {
+    inputTarget(prompt: string): "shell" | "process" {
+      const block = active()
+      if (!block) return "shell"
+      // A program can ask for input before the shell returns. Its reply
+      // belongs to the same command, even on shells without OSC markers.
+      return block.source === "submitted" && matchedSubmittedPromptLength(prompt, submittedPrompt) > 0
+        ? "shell"
+        : "process"
+    },
     recordSubmittedCommand(command: string, now = Date.now(), prompt = "", identified?: boolean) {
       const extracted = extractSubmittedCommandAndPrompt(command, prompt)
       if (!extracted.command) return

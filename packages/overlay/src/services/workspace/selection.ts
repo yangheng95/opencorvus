@@ -9,6 +9,7 @@ import {
 import {
   clearRightDockPersistenceSuspension,
   reconcileRightDockForContextChange,
+  rightDockTabs,
   suspendRightDockPersistence,
 } from "../../store/right-dock"
 import { appStore, setAppStore } from "../../store/app"
@@ -20,6 +21,9 @@ import {
   isApiAuthorityCurrent, type ApiAuthority,
 } from "../api"
 import { showAppDialog } from "../app-dialog"
+import { terminalCommandSnapshot, terminalPaneTitle } from "../pty"
+import { confirmRunningTerminalClose } from "../terminal-close-confirm"
+import { shouldTerminateTerminalOnRetire } from "../../utils/terminal-quote"
 import { checkConnection } from "../connection"
 import { reloadProjectScope } from "../config"
 import { stopSSE } from "../sse"
@@ -97,6 +101,29 @@ export function supersedePendingWorkspaceSelection(): number {
 
 export let workspaceAdmissionSequence = 0
 
+// Leaving a project unmounts its terminal panes before some callers apply the
+// new directory. Only the ephemeral split processes are terminated on unmount.
+function prepareTerminalDeparture(ownsSelection: () => boolean) {
+  const running = () => rightDockTabs().flatMap(tab =>
+    tab.panel === "terminal"
+      ? terminalCommandSnapshot(tab.id).filter(command => shouldTerminateTerminalOnRetire(command.paneIndex === 0))
+      : [],
+  )
+  const commands = running()
+  // A file-save decision can still suspend navigation after the terminal dialog.
+  const isCurrent = () => ownsSelection() && running().every(command => commands.includes(command))
+  const confirmation = commands.length ? confirmRunningTerminalClose({
+    isCurrent,
+    targets: commands.map(command => ({
+      tabID: command.tabID,
+      paneIndex: command.paneIndex,
+      title: terminalPaneTitle(command.tabID, command.paneIndex) || t("right_dock.tool.terminal"),
+      commands: [command],
+    })),
+  }) : undefined
+  return { isCurrent, confirmation }
+}
+
 /** This intent belongs to the same admission sequence as ordinary navigation. */
 export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseHandle> {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
@@ -108,8 +135,13 @@ export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseH
   return async () => {
     if (!isCurrent()) throw new FileEditorAdmissionError("superseded")
     sequence = ++workspaceAdmissionSequence
+    const departure = prepareTerminalDeparture(isCurrent)
+    if (departure.confirmation && await departure.confirmation !== "confirmed") {
+      throw new FileEditorAdmissionError("cancelled")
+    }
+    if (!departure.isCurrent()) throw new FileEditorAdmissionError("superseded")
     const prepared = await prepareFileEditorClose({
-      isCurrent,
+      isCurrent: departure.isCurrent,
       commit: () => {
         retireConnectionProjections(true)
         enterDirectoryFreeWorkspace("", beginWorkspaceSelection())
@@ -218,6 +250,12 @@ export async function admitWorkspaceSelection(
     currentDir &&
     (!targetDirectory || projectDirectoryKey(currentDir) !== projectDirectoryKey(targetDirectory)),
   )
+  const departure = switchingProject && target !== "project-launch" ? prepareTerminalDeparture(isCurrent) : undefined
+  if (departure?.confirmation && await departure.confirmation !== "confirmed") {
+    throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
+  }
+  const canCommit = departure?.isCurrent ?? isCurrent
+  if (!canCommit()) throw new DOMException("Workspace selection superseded", "AbortError")
   // Suspend departing project dock persistence BEFORE reconcileFileTabsForProject
   // closes open editors so intermediate teardown never overwrites the saved dock (R6-11).
   if (switchingProject) {
@@ -228,7 +266,7 @@ export async function admitWorkspaceSelection(
   try {
     accepted = targetDirectory
       ? await reconcileFileTabsForProject(targetDirectory, {
-          isCurrent,
+          isCurrent: canCommit,
           commit: () => {
             epoch = beginWorkspaceSelection()
             lastAdmittedWorkspaceSelection = { epoch, target }
@@ -236,7 +274,7 @@ export async function admitWorkspaceSelection(
           },
         })
       : await closeFileEditor({
-          isCurrent,
+          isCurrent: canCommit,
           commit: () => {
             epoch = beginWorkspaceSelection()
             lastAdmittedWorkspaceSelection = { epoch, target }

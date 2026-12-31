@@ -128,9 +128,10 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
 
   function beginInput(initialData = "") {
     resetInput()
+    const prompt = currentPrompt()
+    if (initialData && tracker.inputTarget(prompt) === "process") return
     const marker = term.registerMarker()
     if (marker) {
-      const prompt = currentPrompt()
       input = {
         marker,
         column: term.buffer.active.cursorX,

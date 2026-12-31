@@ -18,7 +18,7 @@ import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 import { t } from "../../utils/i18n"
 import type { TerminalCommandBlock } from "../../utils/terminal-shell-integration"
 import {
-  DEFAULT_TERMINAL_FONT_SIZE, sharedTerminalFontSize, setSharedTerminalFontSize, type TerminalPaneProps,
+  canRunTerminalCommand, DEFAULT_TERMINAL_FONT_SIZE, sharedTerminalFontSize, setSharedTerminalFontSize, type TerminalPaneProps,
 } from "./model"
 import { createTerminalInput } from "./input"
 import { createTerminalSearch } from "./search"
@@ -197,6 +197,7 @@ export function createPaneState(
   }
 
   function runCommandInTerminal(command: string) {
+    if (!canRunTerminalCommand(status())) return
     const owns = captureFocusOwner()
     const submit = (target?: TerminalLaunch) => {
       if (disposed || status() !== "running" || !ownsTerminalInput(target, activeSessionRef, sessionGeneration)) return
@@ -205,9 +206,7 @@ export function createPaneState(
       restoreTerminalFocus(owns)
     }
     if (status() === "running") submit(activeSessionRef)
-    else if (status() !== "starting" && status() !== "disconnected" && status() !== "missing") {
-      void retrySession().then(submit)
-    }
+    else void retrySession().then(submit)
   }
 
   createEffect(() => {

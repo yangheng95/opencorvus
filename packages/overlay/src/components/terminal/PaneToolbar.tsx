@@ -1,7 +1,9 @@
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../../utils/keyboard"
 import { Key } from "@solid-primitives/keyed"
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { fileWorkbenchRevision, workspaceFileChangeRevision } from "../../services/file-workbench"
 import { terminalProfileIconName, type TerminalProfileInfo } from "../../services/pty"
 import { formatTerminalCommandBlockForChat, sendContextToChat } from "../../services/right-dock-chat-bridge"
 import { localeTag, t } from "../../utils/i18n"
@@ -13,10 +15,69 @@ import { SelectControl } from "../ui/SelectControl"
 import { TextField } from "../ui/TextField"
 import {
   DEFAULT_TERMINAL_FONT_SIZE, MIN_TERMINAL_FONT_SIZE, MAX_TERMINAL_FONT_SIZE, TERMINAL_QUICK_COMMANDS,
-  sharedTerminalFontSize, type TerminalPaneProps,
+  canRunTerminalCommand, sharedTerminalFontSize, type TerminalPaneProps,
 } from "./model"
 import { type createTerminalPaneController } from "./controller"
+import { loadProjectPackageScripts } from "./panel"
 import { TerminalSnippets } from "./snippets"
+
+// The dropdown portal owns this read. Reopening also picks up edits made by
+// other tools while the terminal process and its history stay mounted.
+function ProjectScripts(props: { directory: string; onRun: (command: string) => void }) {
+  type Project = NonNullable<Awaited<ReturnType<typeof loadProjectPackageScripts>>>
+  const [project, setProject] = createSignal<Project | null>()
+  createEffect(on(
+    () => [props.directory, captureApiAuthority().revision, fileWorkbenchRevision(), workspaceFileChangeRevision()] as const,
+    ([directory]) => {
+      if (!directory) {
+        setProject(null)
+        return
+      }
+      setProject(undefined)
+      const authority = captureApiAuthority()
+      const controller = new AbortController()
+      onCleanup(() => controller.abort())
+      void loadProjectPackageScripts(directory, authority, controller.signal)
+        .catch(() => undefined)
+        .then(parsed => {
+          if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+          setProject(parsed?.scripts.length ? parsed : null)
+        })
+    },
+  ))
+  return (
+    <>
+      <Show when={project() === undefined}>
+        <div class="right-dock-menu-heading">{t("common.loading")}</div>
+      </Show>
+      <Show when={project()} keyed>
+        {(manifest) => (
+          <>
+            <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
+            <For each={manifest.scripts}>
+              {(item) => (
+                <DropdownMenu.Item
+                  as="button"
+                  type="button"
+                  class="right-dock-menu-item terminal-panel__script-item"
+                  data-ui="terminal-script-item"
+                  aria-label={t("terminal.run_script") + " · " + item.name}
+                  title={item.command}
+                  onSelect={() => props.onRun(`${manifest.runner} run ${item.name}`)}
+                >
+                  <Icon name="run" size="compact" />
+                  <span class="terminal-panel__script-name">{item.name}</span>
+                  <span class="terminal-panel__script-cmd">{item.command}</span>
+                </DropdownMenu.Item>
+              )}
+            </For>
+            <DropdownMenu.Separator />
+          </>
+        )}
+      </Show>
+    </>
+  )
+}
 
 export function PaneToolbar(input: {
   pane: TerminalPaneProps
@@ -33,6 +94,11 @@ export function PaneToolbar(input: {
 
   let pendingCloseFocus: "rename" | "terminal" | null = null
   let moreMenuContentEl: HTMLElement | undefined
+  const canRun = () => canRunTerminalCommand(status())
+  const [scriptsOpen, setScriptsOpen] = createSignal(false)
+  createEffect(() => {
+    if (!canRun() || !props.focused || !props.active()) setScriptsOpen(false)
+  })
 
   return (
     <Show when={props.focused}>
@@ -151,7 +217,7 @@ export function PaneToolbar(input: {
             >
               <Icon name="panel-right" size="compact" />
             </Button>
-            <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
+            <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport open={scriptsOpen()} onOpenChange={setScriptsOpen}>
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
@@ -159,7 +225,7 @@ export function PaneToolbar(input: {
                 size="icon"
                 tone="neutral"
                 data-ui="terminal-scripts-menu"
-                disabled={status() === "starting"}
+                disabled={!canRun()}
                 title={t("terminal.run_menu")}
                 aria-label={t("terminal.run_menu")}
               >
@@ -172,27 +238,7 @@ export function PaneToolbar(input: {
                 >
                   <TerminalSnippets onRun={runCommandInTerminal} />
                   <DropdownMenu.Separator />
-                  <Show when={props.project?.scripts.length}>
-                    <div class="right-dock-menu-heading">{t("terminal.package_scripts")}</div>
-                    <For each={props.project?.scripts}>
-                      {(item) => (
-                        <DropdownMenu.Item
-                          as="button"
-                          type="button"
-                          class="right-dock-menu-item terminal-panel__script-item"
-                          data-ui="terminal-script-item"
-                          aria-label={t("terminal.run_script") + " · " + item.name}
-                          title={item.command}
-                          onSelect={() => runCommandInTerminal(`${props.project.runner} run ${item.name}`)}
-                        >
-                          <Icon name="run" size="compact" />
-                          <span class="terminal-panel__script-name">{item.name}</span>
-                          <span class="terminal-panel__script-cmd">{item.command}</span>
-                        </DropdownMenu.Item>
-                      )}
-                    </For>
-                    <DropdownMenu.Separator />
-                  </Show>
+                  <ProjectScripts directory={currentDirectory()} onRun={runCommandInTerminal} />
                   <div class="right-dock-menu-heading">{t("terminal.quick_commands")}</div>
                   <For each={TERMINAL_QUICK_COMMANDS}>
                     {(item) => (
@@ -277,7 +323,7 @@ export function PaneToolbar(input: {
                             size="icon"
                             tone="neutral"
                             data-ui="terminal-command-rerun"
-                            disabled={status() === "starting" || /[\x00-\x1f\x7f]/.test(block().command)}
+                            disabled={!canRun() || /[\x00-\x1f\x7f]/.test(block().command)}
                             title={t("terminal.rerun")}
                             aria-label={t("terminal.rerun")}
                             onClick={() => {

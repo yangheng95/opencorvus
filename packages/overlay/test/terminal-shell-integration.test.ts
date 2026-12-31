@@ -19,7 +19,7 @@ describe("terminal shell integration", () => {
     tracker.appendOutput("\x1b[32mPASS\x1b[0m\r\n")
     tracker.handleOscMarker(parseOscShellMarker(133, "D;0"), 3)
     expect(tracker.listBlocks()).toEqual([{
-      id: "1", command: "bun test", output: "6PASS\n", exitCode: 0, source: "osc",
+      id: "1", command: "bun test", commandIdentified: true, output: "6PASS\n", exitCode: 0, source: "osc",
       status: "success", startedAt: 2, finishedAt: 3,
     }])
   })
@@ -33,6 +33,23 @@ describe("terminal shell integration", () => {
     expect(tracker.latestBlock()).toMatchObject({
       command: "echo a; echo C:\\x3b", source: "osc", output: "failure", status: "error", exitCode: 2, finishedAt: 10,
     })
+  })
+
+  test("interactive replies belong to the running process until the shell prompt returns", () => {
+    const tracker = createCommandBlockTracker()
+    const prompt = "PS C:\\stage> "
+    tracker.recordSubmittedCommand("Read-Host -Prompt Row", 10, prompt)
+    tracker.appendOutput("Row: ", 11)
+    expect(tracker.inputTarget("Row: ")).toBe("process")
+    tracker.appendOutput("B12\r\nB12\r\n", 12)
+    expect(tracker.inputTarget("")).toBe("process")
+    tracker.appendOutput(prompt, 13)
+    expect(tracker.inputTarget(prompt)).toBe("shell")
+    tracker.recordSubmittedCommand("Get-Location", 14, prompt)
+    expect(tracker.listBlocks()).toMatchObject([
+      { command: "Get-Location", status: "running" },
+      { command: "Read-Host -Prompt Row", output: "Row: B12\nB12\n", finishedAt: 13 },
+    ])
   })
 
   test("recognizes the exact echoed prompt across writes and keeps the exit code unknown", () => {

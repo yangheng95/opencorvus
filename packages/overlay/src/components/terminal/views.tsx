@@ -31,7 +31,6 @@ export function TerminalPanel(props: TerminalPanelProps) {
     toggleSplit,
     resize,
     observePanes,
-    project,
     bindings,
   } = createTerminalPanelController(props)
 
@@ -172,7 +171,6 @@ export function TerminalPanel(props: TerminalPanelProps) {
       {...props}
       paneIndex={index}
       toolbar={bindings.toolbar}
-      project={project()}
       split={split()}
       focused={focused() === index}
       onFocusPane={() => setFocused(index)}
