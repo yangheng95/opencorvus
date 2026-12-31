@@ -72,6 +72,8 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   const [retryOwner, setRetryOwner] = createSignal<ApiAuthority>()
   const retryingRead = () => Boolean(retryOwner())
   const [editingDraft, setEditingDraft] = createSignal<MissionDraftEditTarget | null>(null)
+  let editOpener: HTMLElement | null = null
+  let editReceiptID: number | undefined
   let titleHeading: HTMLHeadingElement | undefined
   let createButton: HTMLButtonElement | undefined
   let openSavedDraftButton: HTMLButtonElement | undefined
@@ -86,6 +88,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     mounted = false
     actionGeneration++
     createReturnFocus = undefined
+    editOpener = null
     if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
   })
   const projectContextID = createUniqueId()
@@ -156,26 +159,22 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     const key = selectedProjectKey()
     if (key && !projectContexts().has(key)) setSelectedProjectKey("")
   })
-  const visibleMissions = createMemo(() => {
-    const query = search().trim()
-    const selectedKey = selectedProjectKey()
-    const projects = projectContexts()
-    return missionBoardStore.records.filter((mission) => {
-      const key = projectDirectoryKey(mission.directory)
-      if (selectedKey && key !== selectedKey) return false
-      const taskTitleParts = buildDisambiguatedTitleParts(mission.tasks)
-      return matchesSearchTerms(query, [
-        ...missionSearchParts(mission, projects.get(key)?.label),
-        missionDisplayTitle(mission),
-        ...mission.tasks.flatMap((task) => [
-          task.id,
-          task.title,
-          taskTitleParts.get(task.id)?.full ?? task.title,
-          task.description,
-        ]),
-      ])
-    })
-  })
+  function matchesFilters(mission: MissionRecord) {
+    const key = projectDirectoryKey(mission.directory)
+    if (selectedProjectKey() && key !== selectedProjectKey()) return false
+    const taskTitleParts = buildDisambiguatedTitleParts(mission.tasks)
+    return matchesSearchTerms(search().trim(), [
+      ...missionSearchParts(mission, projectContexts().get(key)?.label),
+      missionDisplayTitle(mission),
+      ...mission.tasks.flatMap((task) => [
+        task.id,
+        task.title,
+        taskTitleParts.get(task.id)?.full ?? task.title,
+        task.description,
+      ]),
+    ])
+  }
+  const visibleMissions = createMemo(() => missionBoardStore.records.filter(matchesFilters))
   const hasAcceptedBoard = () => appStore.connected && missionBoardStore.accepted
   const canBrowseSearchResults = () =>
     hasAcceptedBoard() && Boolean(search().trim()) && visibleMissions().length > 0 && !pendingAction()
@@ -293,12 +292,33 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     return receipt
   }
 
+  function openDraftEditor(draft: MissionDraftEditTarget) {
+    const active = document.activeElement
+    editOpener = active instanceof HTMLElement ? active : null
+    editReceiptID = undefined
+    setEditingDraft(draft)
+  }
+
+  function editReturnFocus() {
+    if (editOpener?.isConnected) return editOpener
+    if (editReceiptID !== undefined && currentSavedDraftReceipt()?.occurrenceID === editReceiptID) {
+      return openSavedDraftButton ?? null
+    }
+    return searchInput?.isConnected ? searchInput : null
+  }
+
   async function saveDraftEdit(input: MissionDraftEditInput): Promise<void> {
     const target = editingDraft()
     const authority = captureApiAuthority()
     const title = await props.onEditMissionDraft(input)
     if (mounted && target && editingDraft() === target && isApiAuthorityCurrent(authority)) {
-      recordDraftSave({ ...target, title }, authority)
+      editReceiptID = recordDraftSave({ ...target, title }, authority).occurrenceID
+      // The list may still show the old request when the dialog closes.
+      // Don't restore focus to an edit button the confirmed save will remove.
+      const row = missionBoardStore.records.find(mission => mission.sessionID === target.sessionID)
+      if (!row?.pendingPrompt || !matchesFilters({
+        ...row, title, requestText: input.request, pendingPrompt: { ...row.pendingPrompt, text: input.request },
+      })) editOpener = null
     }
   }
 
@@ -551,7 +571,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, backendOffline, readBusy, showReadIssue, openCreateDialog,
-    recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
+    recordDraftSave, openDraftEditor, editReturnFocus, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
     deleteMission,
   }
 }

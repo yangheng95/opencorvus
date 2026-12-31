@@ -26,7 +26,7 @@ export function MissionBoard(props: MissionBoardProps) {
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, backendOffline, readBusy, showReadIssue, openCreateDialog,
-    recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
+    recordDraftSave, openDraftEditor, editReturnFocus, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
     deleteMission,
   } = createMissionBoardModel(props)
 
@@ -278,23 +278,14 @@ export function MissionBoard(props: MissionBoardProps) {
         resetFilters={resetFilters} openCreateDialog={openCreateDialog}
         onOpenMission={props.onOpenMission} onOpenTask={props.onOpenTask}
         onDispatch={dispatchMission}
-        onEdit={(draft) => {
-          const active = document.activeElement
-          ;(refs as { editReturnFocus?: HTMLElement | null }).editReturnFocus =
-            active instanceof HTMLElement ? active : null
-          setEditingDraft(draft)
-        }}
+        onEdit={openDraftEditor}
         onDelete={deleteMission}
       />
       <MissionDraftEditDialog
         target={editingDraft()}
         displayTitle={editingDraft() ? missionDisplayTitle(editingDraft()!) : undefined}
         projectLabel={editingDraftProjectLabel()}
-        returnFocusTarget={() => {
-          const opener = (refs as { editReturnFocus?: HTMLElement | null }).editReturnFocus
-          if (opener?.isConnected) return opener
-          return refs.searchInput?.isConnected ? refs.searchInput : null
-        }}
+        returnFocusTarget={editReturnFocus}
         onClose={() => setEditingDraft(null)}
         onSave={saveDraftEdit}
       />
