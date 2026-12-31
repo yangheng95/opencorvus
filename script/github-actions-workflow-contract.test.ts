@@ -1347,6 +1347,11 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       shell: "bash",
       run: "bun ./script/generate.ts\nbun ./script/generated-artifacts.ts --check-clean-worktree\n",
     })
+    const websiteFactsStep = "Verify generated website facts before deployment projections"
+    const website = await readWorkflow("deploy-opencorvus-com.yml")
+    const websiteFacts = website.jobs?.build?.steps?.find(({ name }) => name === websiteFactsStep)
+    expect(websiteFacts?.run).toContain("generate-public-market.ts --check")
+    expect(jobs.prepare?.steps?.find(({ name }) => name === websiteFactsStep)).toEqual(websiteFacts)
     const prepareStepNames = jobs.prepare?.steps?.map(({ name }) => name) ?? []
     expect(jobs.prepare?.steps?.find(({ name }) => name === "Verify written release notes")).toEqual({
       name: "Verify written release notes",
@@ -1360,6 +1365,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       "Build generated Software Development Kit",
       "Verify Ubuntu policy through sudo",
       "Verify generated repository fixed point",
+      websiteFactsStep,
       "Verify publication budget before claiming identity",
       "Claim immutable release identity",
       "Claim draft publication owner",

@@ -36,6 +36,8 @@ bun run version:check
 - The website's `/changelog/` and `/zh-cn/changelog/` history/detail pages select the corresponding language from this same file at build time. The app selects details, summaries, search content and links from its current interface language. GitHub publication includes both sections and separate language links. Changelog changes trigger the existing signed website deployment. GitHub and website publication are both required release deliverables; a repository-only entry does not complete a new release.
 - Historical notes survive Release/installer removal. Backfill each version newest to oldest in an individually reviewable commit; update retained Release bodies without changing their source, assets or publication state. Historical entries link to source when the original Release is unavailable.
 
+Before dispatch, run `bun ./packages/web/script/generate-platform-facts.ts --check` and `bun ./packages/web/script/generate-public-market.ts --check`. After changing a shipped Expert Squad, regenerate its distribution metadata with `bun ./packages/web/script/generate-expert-squad-distribution.ts --metadata-only` in an environment without deployment trust roots. Review the generated changes and repeat both checks before claiming a version tag.
+
 ## Canonical CI Workflow
 
 - Canonical workflow: `.github/workflows/build.yml`
@@ -47,7 +49,7 @@ Version inputs accept compact prerelease and canonical SemVer forms, but stored 
 
 The workflow does all of the following in one pipeline:
 
-1. Verify release-family versions, the exact source, and the frozen dependency graph
+1. Verify release-family versions, the exact source, the frozen dependency graph, and the generated website facts and Market metadata
 2. Claim the immutable tag and exact workflow-run/source-owned draft before native compilation
 3. Run the native GUI installer matrix on Linux / Linux ARM64 / macOS ARM64 / macOS x64 / Windows x64
 4. Run the native command-line interface (CLI) archive matrix on the same five hosts
