@@ -255,6 +255,10 @@ export function createComposerSubmission(
       )
       return
     }
+    // Session creation can disable both controls. Give the existing editor
+    // focus restoration path the same starting point as an Enter submission.
+    if (e.submitter && document.activeElement === e.submitter)
+      elements.textareaRef?.focus({ preventScroll: true })
     const authoredText = text()
     const trimmed = authoredText.trim()
     const sentAttachments = attachments().map((attachment) => ({ ...attachment }))
