@@ -795,15 +795,21 @@ export function resolveGoalTurnRecoveryMessageID(
 }
 
 /** Only an exact controller input can be retired by an explicit completion in its original Session. */
-export function completedControllerFrontier(input: Message.Info): string | undefined {
+/** Bind a controller turn to its own receipt, even after a successor goal is created. */
+export function controllerInputGoal(input: Message.Info): ContinuousGoalView | undefined {
+  if (input.copySources) return
   const reason = controllerInputReason(input)
   if (!reason) return
   return Database.readSnapshot(db => {
     const owner = goalOwnerForAgent(input.sessionID)
     const prior = project(db, owner, reason.goalID)
-    if (prior?.goal.status === "complete" && prior.previous && matchesGoalInput(reason, prior.previous))
-      return prior.goal.revision
+    if (prior?.previous && matchesGoalInput(reason, prior.previous)) return prior.goal
   })
+}
+
+export function completedControllerFrontier(input: Message.Info): string | undefined {
+  const goal = controllerInputGoal(input)
+  return goal?.status === "complete" ? goal.revision : undefined
 }
 
 export function planGoalContinuation(goal: ContinuousGoalView, frontier: string): GoalContinuation {

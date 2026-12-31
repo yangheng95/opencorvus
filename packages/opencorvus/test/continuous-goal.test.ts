@@ -201,7 +201,7 @@ describe("durable continuous goal contracts", () => {
         frontier, replay: [replay.item.id, replay.position, replay.view.revision],
         position: next.position, claimed: taken.claim.items.map(item => item.id),
       }).toEqual({
-        frontier: "start", replay: [saved.itemID, -1, saved.revision], position: 0, claimed: [urgent.item.id],
+        frontier: "start", replay: [saved.itemID, -1, saved.revision + 1], position: 0, claimed: [urgent.item.id],
       })
       expect(await reconcileContinuousGoal(owner)).toBe("waiting")
     } })
@@ -560,8 +560,9 @@ describe("durable continuous goal contracts", () => {
         expect(aborted?.payload?.status).toMatchObject({ type: "terminal", reason: "aborted" })
         const stale = planGoalContinuation(goal, aborted!.id)
         expect(errorCode(() => admitGoalContinuation(owner, goal, stale))).toBe("revision_conflict")
+        const paused = readContinuousGoal(owner)!
         const resumed = updateContinuousGoal(owner, {
-          requestID: "continue", goalID: goal.id, expectedRevision: goal.revision,
+          requestID: "continue", goalID: goal.id, expectedRevision: paused.revision,
           status: "active", reason: "Review complete, continue",
         }, "user")
         expect(resumed).toMatchObject({ status: "active", turnsAccepted: 1 })
@@ -725,6 +726,7 @@ describe("durable continuous goal contracts", () => {
         status: "complete" as const, reason: "First request delivered",
       }
       const completed = updateContinuousGoal(owner, complete, "user")
+      expect(updateContinuousGoal(owner, complete, "user")).toEqual(completed)
       const replacement = createContinuousGoal(owner, { requestID: "next", objective: "New request" }, "user")
       expect(readGoalExecutionState(owner)).toEqual({ goal: replacement })
       expect(await projectGoalExecutionCandidates()).toEqual([replacement.owner])
@@ -735,8 +737,9 @@ describe("durable continuous goal contracts", () => {
       const last = requestGoalContinuation(owner, replacement, "second step")
       await Database.awaitEffectIdle(30_000)
       Database.close()
-      expect(updateContinuousGoal(owner, complete, "user")).toEqual(completed)
-      expect(createContinuousGoal(owner, { requestID: "first", objective: "First request" }, "user")).toEqual(completed)
+      expect(errorCode(() => updateContinuousGoal(owner, complete, "user"))).toBe("revision_conflict")
+      expect(errorCode(() => createContinuousGoal(owner, { requestID: "first", objective: "First request" }, "user")))
+        .toBe("revision_conflict")
       const payload = ProtocolEventTable.payload
       const decode = payload.mapFromDriverValue.bind(payload)
       const decoded: unknown[] = []
@@ -869,8 +872,10 @@ describe("durable continuous goal contracts", () => {
           } finally {
             await SessionPromptState.release(child.id, project.path)
           }
-          expect(await selected()).toEqual(ready)
+          expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+          expect(await selected()).toEqual([`${anchor.kind}:${anchor.id}`])
           SessionInbox.remove({ sessionID: owner.sessionID, itemID: queued.item.id })
+          expect(await selected()).toEqual(ready)
           if (kind === "task") {
             const ingressID = taskRootIngressID({ taskID: owner.id, source: "message", sourceID: identity.messageID })
             const lease = acquireTaskRootIngressLease({
@@ -2057,6 +2062,9 @@ describe("durable continuous goal contracts", () => {
           "user",
         )
 
+        // Keep the entire failure and revision sequence in one millisecond.
+        // Aggregate event times cannot move backwards after settlement.
+        using clock = spyOn(Date, "now").mockReturnValue(goal.createdAt)
         const appendFailedTurn = async (index: number, isRetryable: boolean) => {
           const atTime = goal.createdAt
           const userID = Identifier.ascending("message")
@@ -2175,7 +2183,6 @@ describe("durable continuous goal contracts", () => {
         })
 
         const latest = failures.at(-1)!
-        using clock = spyOn(Date, "now").mockReturnValue(latest.atTime)
         const paused = updateContinuousGoal(
           owner,
           {

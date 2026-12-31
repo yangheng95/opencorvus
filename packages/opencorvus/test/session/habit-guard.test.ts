@@ -5,6 +5,9 @@ import { Config } from "@/config/config"
 import { mergeConfigConcatArrays } from "@/config/core"
 import { parseSourceLayer } from "@/config/parse"
 import { HabitGuardConfigSchema } from "@/config/schema"
+import {
+  createContinuousGoal, goalContinuationIdentity, goalOwnerForAgent, requestGoalContinuation, updateContinuousGoal,
+} from "@/continuous-goal/store"
 import { Identifier } from "@/id/id"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -423,6 +426,44 @@ test("real streaming completion commits visible repairs and the exhausted review
     await provider.server.stop(true)
   }
 }, 180_000)
+
+test("a fork reviews its own answers and the admitted objective even after replacement and steering", async () => {
+  await withSession(async session => {
+    const parent = await draft(await user(session.id, "Choose a carton size."))
+    await tool(parent, "question", { questions: [{ question: "Bags per carton?" }] }, "Eight", { answers: [["8"]] })
+    await Session.updateMessage({ ...parent, finish: "stop", time: { ...parent.time, completed: Date.now() } })
+    const side = await Session.fork({ sessionID: session.id, throughMessageID: parent.id, purpose: "side-chat" })
+    const local = await draft(await user(side.id, "Choose a warehouse."))
+    await tool(local, "question", { questions: [{ question: "Warehouse?" }] }, "West", { answers: [["West"]] })
+    await Session.updateMessage({ ...local, finish: "stop", time: { ...local.time, completed: Date.now() } })
+
+    const owner = goalOwnerForAgent(side.id)
+    const goal = createContinuousGoal(owner, { requestID: "pack", objective: "Pack seven per carton. token=example" }, "user")
+    const request = requestGoalContinuation(owner, goal, "start")
+    const { messageID, textPartID } = goalContinuationIdentity(request)
+    const wake: Message.User = {
+      id: messageID, sessionID: side.id, role: "user", author: "goal-controller",
+      time: { created: Date.now() }, agent: "chat", model: { providerID: model.providerID, modelID: model.id },
+      extra: { wake_reason: { source: "continuous_goal", goalID: goal.id, revision: goal.revision, requestID: request.id } },
+    }
+    await Session.persistMessage({
+      info: wake,
+      parts: [{ type: "text", id: textPartID, sessionID: side.id, messageID, text: "Continue the authorized objective." }],
+    })
+    const source = await user(side.id, "Show the remainder.")
+    const message = await draft(source, [messageID, source.id])
+    updateContinuousGoal(owner, {
+      requestID: "done", goalID: goal.id, expectedRevision: goal.revision, status: "complete", reason: "14 × 7 + 3",
+    }, "user")
+    createContinuousGoal(owner, { requestID: "labels", objective: "Count labels." }, "user")
+    const evidence = collectHabitGuardEvidence({ source, message, replyText: "14 × 7 + 3" })
+    expect(evidence.userRequest).toBe("Show the remainder.")
+    expect(evidence.continuousGoal).toMatchObject({
+      goalID: goal.id, text: "Pack seven per carton. token=<redacted>", coverage: { complete: true },
+    })
+    expect(evidence.priorAnsweredQuestions).toEqual([{ messageID: local.id, questions: ["Warehouse?"], answer: "West" }])
+  })
+}, 30_000)
 
 test("R6-01: evidence preserves prior answered question decisions across new Mission scheduler wake-ups", async () => {
   await withSession(async session => {

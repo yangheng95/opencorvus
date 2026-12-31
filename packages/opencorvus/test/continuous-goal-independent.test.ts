@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
 import { UsageLedger } from "@/usage"
+import { project as projectGoal } from "@/continuous-goal/projection"
 import { type ContinuousGoalOwner, type ContinuousGoalView } from "@/continuous-goal/schema"
 import {
   captureContinuousGoalUsage,
@@ -287,7 +288,7 @@ describe("independent continuous goal persistence and authority audit", () => {
           recordUsage(child.id, 17, firstCapture)
           recordUsage(child.id, 31, secondCapture)
           await Session.setArchived({ sessionID: session.id, time: null })
-          expect(createContinuousGoal(owner, input, "user")).toMatchObject({
+          expect(Database.readSnapshot(db => projectGoal(db, owner, first.id)?.goal)).toMatchObject({
             id: first.id,
             status: "complete",
             tokensUsed: 17,
@@ -438,6 +439,7 @@ describe("independent continuous goal persistence and authority audit", () => {
           { requestID: "mission", objective: "One Mission objective" },
           "user",
         )
+        const inFlight = captureContinuousGoalUsage(task.agent.id)
         await Session.setArchived({ sessionID: mission.session.id, time: Date.now() })
         const response = await goalRequest(goalApp(), task.owner, "POST", {
           requestID: "task",
@@ -453,7 +455,7 @@ describe("independent continuous goal persistence and authority audit", () => {
           status: "paused",
           reason: "owner_archived",
         })
-        recordUsage(task.agent.id, 41, captureContinuousGoalUsage(task.agent.id))
+        recordUsage(task.agent.id, 41, inFlight)
         await Session.setArchived({ sessionID: mission.session.id, time: null })
         const restored = readContinuousGoal(mission.owner)!
         expect(restored).toMatchObject({ id: goal.id, status: "paused", reason: "owner_archived", tokensUsed: 41 })

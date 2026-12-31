@@ -84,7 +84,9 @@ async function deliverConversation(
     }
     return true
   }
-  let existing = Database.use(committed)
+  // Recovery starts with a persisted input. A concurrent first delivery that
+  // commits during preparation shares our admission and can already be running.
+  const existing = Database.use(committed)
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
     const ownerPreflight = (db: Database.TxOrDb) => {
       admission?.ownerPreflight(db)
@@ -124,7 +126,6 @@ async function deliverConversation(
         admission?.preflightBundle(message, parts)
         // Another reconciler can publish the same turn while its model context is being prepared.
         if (Database.use(committed)) {
-          existing = true
           Database.use(ownerPreflight)
           throw new SessionWake.PersistedWakeReplay(wake.sessionID, wake.messageID)
         }
