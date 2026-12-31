@@ -44,6 +44,8 @@ const TEXT_EXTS = new Set([
   "yaml",
   "yml",
   "json",
+  "geojson",
+  "ipynb",
   "jsonl",
   "ndjson",
   "xml",
@@ -52,6 +54,8 @@ const TEXT_EXTS = new Set([
   "log",
   "md",
   "markdown",
+  "mmd",
+  "patch",
   "txt",
   "rst",
 ])

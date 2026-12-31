@@ -9,6 +9,10 @@ afterEach(resetMemoryDatabase)
 
 for (const [mime, filename, text] of [
   ["application/octet-stream", "source.py", 'print("附件原件")\n'],
+  ["application/octet-stream", "雾湾周转站 #61.geojson", '{"type":"FeatureCollection","features":[]}\n'],
+  ["application/octet-stream", "回收顺序.MMD", "flowchart LR\n  W2[西埠] --> S1[南栈]\n"],
+  ["application/octet-stream", "库存变化.patch", "--- west.txt\n+++ west.txt\n@@ -1 +1 @@\n-west=18\n+west=16\n"],
+  ["application/octet-stream", "交接计算.ipynb", '{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[]}\n'],
   ["application/xml", "report.xml", "<report><net>35.60</net></report>\n"],
   ["application/schema+json", "schema.json", '{"type":"string"}\n'],
   ["application/javascript", "source.js", 'export const total = "35.60"\n'],

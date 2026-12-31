@@ -788,6 +788,10 @@ shared util/text-mime classifier serves both model text projection and review:
 text MIME types, structured JSON/XML, supported application text types and known
 text filenames with octet-stream metadata use ResourceTextPreview as File preview
 artifacts; other formats retain FilePart media or original-download presentation.
+When a downloaded interactive artifact is attached again as `application/octet-stream`,
+the shared text policy recognizes GeoJSON maps (`.geojson`), Jupyter notebooks
+(`.ipynb`), Mermaid diagrams (`.mmd`) and unified patches (`.patch`) by filename.
+Readers preserve the original bytes and apply the existing strict text decoder.
 JSON Lines and NDJSON (Newline Delimited JSON) use this same text policy: `.jsonl` and `.ndjson`
 filenames with octet-stream metadata, and explicit `application/jsonl` or
 `application/x-ndjson` media types, retain readable original text. Classification
