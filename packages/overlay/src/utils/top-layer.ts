@@ -291,7 +291,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       doc.removeEventListener("pointerdown", onPointerDown, true)
       removeFocusGuards?.()
       releaseBackground()
-      if (opener?.isConnected) {
+      if (opener?.isConnected && !element.dataset.artifactFocusHandoff) {
         const currentActive = doc.activeElement
         if (!currentActive || currentActive === doc.body || currentActive === doc.documentElement || element.contains(currentActive)) {
           queueMicrotask(() => {

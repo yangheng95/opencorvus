@@ -27,7 +27,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     setOutlineQuery, editorNavigation, setError, draftRevision, commitCell, markdownPreview, markdownNavigation,
     markdownOutlineOpen, setMarkdownOutlineOpen, acceptedContent, content, loading, target, tabRevealRevision, revealFocusOrigin, fileTitle,
     textContent, previewableFile, tableFormat, markdownSplitVisible, previewVisible, markdownPreviewVisible,
-    imageSource, pdfSource, jsonPreviewPayload, svgPreviewUrl, storedHtmlPreview, writable, identityOf, officeSource, zipSource,
+    imageSource, pdfSource, mediaSource, jsonPreviewPayload, svgPreviewUrl, storedHtmlPreview, writable, identityOf, officeSource, zipSource,
     decodeFailureEncoding, originalDownloadFailure, downloadable,
   } = preview
 
@@ -91,8 +91,10 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
                 : previewVisible() && previewableFile() === "notebook"
                   ? (readerFrame?.querySelector<HTMLElement>('.msg-artifact-notebook[tabindex]') ?? undefined)
                   : zipSource()
-                  ? (readerFrame?.querySelector<HTMLElement>('.zip-preview summary, .zip-preview button[aria-expanded], .zip-preview [tabindex="0"], .zip-preview button') ?? undefined)
-                  : undefined
+                    ? (readerFrame?.querySelector<HTMLElement>('.zip-preview summary, .zip-preview button[aria-expanded], .zip-preview [tabindex="0"], .zip-preview button') ?? undefined)
+                    : mediaSource()
+                      ? (readerFrame?.querySelector<HTMLMediaElement>(".file-editor-media > [controls]") ?? undefined)
+                      : undefined
   const ownsRenderedPreview = (preview: HTMLElement): boolean => {
     const loaded = acceptedContent()
     return !!loaded && resourceReady() && !fileEditorReserved() && ownsFileTarget(loaded.target) &&
@@ -172,7 +174,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     else revealPreview.cancel()
   })
   const lazyDomPreviewActive = () =>
-    Boolean((previewVisible() && (tableFormat() || previewableFile() === "notebook")) || zipSource())
+    Boolean((previewVisible() && (tableFormat() || previewableFile() === "notebook")) || zipSource() || mediaSource())
   createEffect(() => {
     const revision = tabRevealRevision()
     if (!lazyDomPreviewActive() || !resourceReady() || fileEditorReserved()) return

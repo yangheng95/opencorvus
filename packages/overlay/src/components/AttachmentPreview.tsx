@@ -6,6 +6,7 @@ import { closeImagePreview, imagePreviewState, openImagePreview } from "../servi
 import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
+import { closeArtifactWorkspace } from "../utils/top-layer"
 import { localeTag, t } from "../utils/i18n"
 import { compactFileType, storedFilePresentation } from "./FilePart"
 import { openStoredDocument } from "../services/file-workbench"
@@ -86,7 +87,16 @@ export function AttachmentPreviewHost() {
     if (!entry || !file || !open() || !opensInRightDock()) return
     const isCurrent = () => entry === attachmentPreviewState() && current()
     untrack(() => {
-      void openStoredDocument(file, entry.authority, { isCurrent, commit: closeAttachmentPreview }, entry.label)
+      const commit = () => {
+        // Only the accepted file navigation can release its originating modal.
+        const workspace = entry.resolveTrigger()?.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
+        if (workspace) {
+          workspace.dataset.artifactFocusHandoff = "file"
+          closeArtifactWorkspace(workspace)
+        }
+        closeAttachmentPreview()
+      }
+      void openStoredDocument(file, entry.authority, { isCurrent, commit }, entry.label)
         .then(() => { if (isCurrent()) closeAttachmentPreview() })
         .catch((cause) => { if (isCurrent()) setError(cause) })
     })
