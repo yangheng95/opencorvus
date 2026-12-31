@@ -5,7 +5,7 @@ import {
   type DesktopUpdateProgress,
   type DesktopUpdateInfo,
 } from "@opencorvus-ai/transport-protocol"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { captureApiAuthority } from "./api-state"
 import { publishManagedServerOutcome } from "./connection"
 import { showAppDialog } from "./app-dialog"
@@ -80,21 +80,13 @@ export function desktopUpdateSupported(): boolean {
   return getHostTransport().capabilities.nativeCommands["desktopUpdate.check"]
 }
 
-export async function checkDesktopUpdate(options: { background?: boolean; download?: boolean } = {}): Promise<void> {
+export async function checkDesktopUpdate(): Promise<void> {
   if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()) return
-  const monitor = updateMonitor
   setDesktopUpdateCheck({ status: "checking" })
   setOperationError(undefined)
   try {
     const info = await getHostTransport().native({ kind: "desktopUpdate.check" })
     publishUpdateInfo(info, Date.now())
-    if (
-      (!options.background || monitor === updateMonitor) &&
-      options.download &&
-      info.available &&
-      info.downloadedBytes === undefined
-    )
-      await downloadDesktopUpdate()
   } catch (error) {
     setDesktopUpdateCheck({ status: "failed", checkedAt: Date.now(), error })
   }
@@ -178,11 +170,24 @@ async function runDesktopUpdateInstall(expectedVersion: string): Promise<void> {
   }
 }
 
-export async function confirmAndInstallDesktopUpdate(): Promise<void> {
+/** Bind the explicit action to its owner, which can close during the download. */
+export function createDesktopUpdateAction() {
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  return async () => {
+    const info = desktopUpdateInfo()
+    if (disposed || !info?.available || !info.version || desktopUpdateDownloading() || desktopUpdateInstalling()) return
+    if (info.downloadedBytes === undefined) await downloadDesktopUpdate()
+    const prepared = desktopUpdateInfo()
+    if (disposed || prepared?.version !== info.version || prepared.downloadedBytes === undefined) return
+    await confirmAndInstallDesktopUpdate(info.version)
+  }
+}
+
+async function confirmAndInstallDesktopUpdate(expectedVersion: string): Promise<void> {
   if (desktopUpdateInstalling()) return
-  const info = desktopUpdateInfo()
-  if (!info?.version || info.downloadedBytes === undefined) return
-  const expectedVersion = info.version
   setDesktopUpdateInstalling(true)
   try {
     const result = await showAppDialog({
@@ -216,7 +221,7 @@ function automaticUpdateCheck(): void {
   const now = Date.now()
   if (now - lastAutomaticCheck < UPDATE_CHECK_INTERVAL_MS) return
   lastAutomaticCheck = now
-  void checkDesktopUpdate({ background: true, download: true })
+  void checkDesktopUpdate()
 }
 
 export function startDesktopUpdateMonitor(): void {

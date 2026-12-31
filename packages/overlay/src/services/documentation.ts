@@ -17,6 +17,10 @@ export function documentationEntryUrl(id: DocumentationEntryID, locale: string):
   return `${PROJECT_WEBSITE_URL}/${localePrefix(locale)}${path}`
 }
 
+export function releaseNotesUrl(version: string, locale: string): string {
+  return `${PROJECT_WEBSITE_URL}/${localePrefix(locale)}changelog/${encodeURIComponent(version)}/`
+}
+
 export async function openDocumentationEntry(id: DocumentationEntryID, locale: string): Promise<boolean> {
   return nativeOpen(documentationEntryUrl(id, locale))
 }

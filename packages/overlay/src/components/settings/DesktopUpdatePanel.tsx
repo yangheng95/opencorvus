@@ -1,9 +1,11 @@
 import { Feedback } from "../ui/Feedback"
 import { Show, createMemo, onMount } from "solid-js"
 import { Button } from "../ui/Button"
+import { LinkButton } from "../ui/LinkButton"
+import { releaseNotesUrl } from "../../services/documentation"
 import {
   checkDesktopUpdate,
-  confirmAndInstallDesktopUpdate,
+  createDesktopUpdateAction,
   desktopUpdateCheck,
   desktopUpdateChecking,
   desktopUpdateDownloading,
@@ -12,7 +14,6 @@ import {
   desktopUpdateInstalling,
   desktopUpdateProgressLabel,
   desktopUpdateSupported,
-  downloadDesktopUpdate,
   formatDesktopUpdateBytes,
 } from "../../services/desktop-update"
 import { localeTag, t } from "../../utils/i18n"
@@ -20,6 +21,7 @@ import { OVERLAY_VERSION } from "../../utils/version"
 import { SettingsGroup, SettingsRow, SettingsSurface } from "./layout"
 
 export default function DesktopUpdatePanel() {
+  const handleUpdateAction = createDesktopUpdateAction()
   const readyToInstall = createMemo(() => desktopUpdateInfo()?.downloadedBytes !== undefined)
   const progressDescription = createMemo(() => desktopUpdateProgressLabel())
   const updateBusy = () => desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()
@@ -75,40 +77,36 @@ export default function DesktopUpdatePanel() {
                 tone="info"
                 title={t("about.update_available", { version: info().version || "" })}
                 actions={
-                  readyToInstall() ? (
-                    <Button
-                      type="button"
-                      variant="solid"
-                      size="sm"
-                      tone="accent"
-                      aria-disabled={updateBusy() || undefined}
-                      aria-busy={desktopUpdateInstalling() || undefined}
-                      onClick={() => {
-                        if (!updateBusy()) void confirmAndInstallDesktopUpdate()
-                      }}
-                    >
-                      {t("about.update_restart")}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="solid"
-                      size="sm"
-                      tone="accent"
-                      aria-disabled={updateBusy() || undefined}
-                      aria-busy={desktopUpdateDownloading() || undefined}
-                      onClick={() => {
-                        if (!updateBusy()) void downloadDesktopUpdate()
-                      }}
-                    >
-                      {t("about.update_download")}
-                    </Button>
-                  )
+                  <Button
+                    type="button"
+                    variant="solid"
+                    size="sm"
+                    tone="accent"
+                    aria-disabled={updateBusy() || undefined}
+                    aria-busy={desktopUpdateInstalling() || undefined}
+                    onClick={() => void handleUpdateAction()}
+                  >
+                    {readyToInstall() ? t("about.update_restart") : t("about.update_download")}
+                  </Button>
                 }
               >
                 {readyToInstall()
                   ? t("about.update_ready", { size: formatDesktopUpdateBytes(info().downloadedBytes || 0) })
-                  : info().notes || t("about.update_available_description")}
+                  : t("about.update_available_description")}{" "}
+                <Show when={info().version}>
+                  {(version) => (
+                    <LinkButton
+                      variant="ghost"
+                      size="sm"
+                      tone="accent"
+                      href={releaseNotesUrl(version(), localeTag())}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t("releases.read")}
+                    </LinkButton>
+                  )}
+                </Show>
               </Feedback>
             </Show>
           )}

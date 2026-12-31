@@ -7,7 +7,8 @@ import { appStore } from "../../store/app"
 import { t, tc } from "../../utils/i18n"
 import { inlineMarkdown, renderMarkdown } from "../../utils/markdown"
 import { markdownListPreviewItems } from "@opencorvus-ai/util/markdown-preview"
-import { PROJECT_URL, PROJECT_WEBSITE_URL } from "../../utils/project-links"
+import { releaseNotesUrl } from "../../services/documentation"
+import { PROJECT_URL } from "../../utils/project-links"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
@@ -230,7 +231,7 @@ export default function ReleaseNotesPanel() {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
-                href={`${PROJECT_WEBSITE_URL}${locale() === "zh-CN" ? "/zh-cn" : ""}/changelog/${entry().version}/`}
+                href={releaseNotesUrl(entry().version, locale())}
                 target="_blank"
                 rel="noopener noreferrer"
               >

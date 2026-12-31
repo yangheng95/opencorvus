@@ -267,11 +267,11 @@ builds consume one updater configuration.
 
 The desktop window checks its compiled channel on startup, when a hidden window
 becomes visible again, and hourly while visible. This check is independent of
-the managed backend connection. A newer signed package downloads and verifies
-in the background. The sidebar surfaces available updates and download status;
-About settings also shows channel errors and ready-to-install state. Installation
-requires an explicit restart
-confirmation. If native shutdown or installation fails before restart, the
+the managed backend connection. Automatic and manual checks fetch only the
+release manifest. Choose **Download and install** in the sidebar or About
+settings to start the download. The app verifies the signature before asking
+for confirmation to restart and install. Cancelling keeps the verified package
+ready for the current session. If native shutdown or installation fails before restart, the
 verified package remains available for another attempt. A draft version does
 not appear in the channel until `publish-release` promotes its manifest.
 

@@ -1,41 +1,25 @@
 import { expect, test } from "bun:test"
-import {
-  decodeNativeResult,
-  NATIVE_COMMAND_KINDS,
-  type NativeCommand,
-} from "../packages/transport-protocol/src/native-commands"
+import { decodeNativeResult, type NativeCommand } from "../packages/transport-protocol/src/native-commands"
+import { HOST_CAPABILITIES } from "../packages/overlay/src/services/host-transport"
 import { __setHostTransportForTest } from "../packages/overlay/src/services/host-transport-runtime"
 import {
   checkDesktopUpdate,
   desktopUpdateCheck,
-  desktopUpdateDownloading,
+  downloadDesktopUpdate,
   desktopUpdateError,
   desktopUpdateInfo,
   startDesktopUpdateMonitor,
   stopDesktopUpdateMonitor,
 } from "../packages/overlay/src/services/desktop-update"
 
-test("startup downloads an update and a successful retry confirms the prepared version and size after a failed check", async () => {
-  const calls: string[] = []
+test("startup and manual checks announce a release, then a user download prepares the selected version", async () => {
+  const commands: NativeCommand[] = []
   let failNextCheck = false
-  let finishDownload!: () => void
-  const downloaded = new Promise<void>((resolve) => (finishDownload = resolve))
+  let downloadedBytes: number | undefined
   type HostTransport = NonNullable<Parameters<typeof __setHostTransportForTest>[0]>
   const host: HostTransport = {
     kind: "tauri",
-    capabilities: {
-      nativeCommands: Object.fromEntries(
-        NATIVE_COMMAND_KINDS.map((kind) => [kind, kind === "desktopUpdate.check" || kind === "desktopUpdate.download"]),
-      ) as HostTransport["capabilities"]["nativeCommands"],
-      ui: {
-        overlayZoomHotkeys: false,
-        manualWorkspacePathEntry: false,
-        externalUrlNeedsUserGesture: false,
-        desktopNotificationsRequirePermission: false,
-        projectEditors: [],
-        notificationReplacementTag: false,
-      },
-    },
+    capabilities: HOST_CAPABILITIES.tauri,
     request: async () => {
       throw new Error("Unexpected request")
     },
@@ -44,11 +28,11 @@ test("startup downloads an update and a successful retry confirms the prepared v
     },
     listen: async () => () => undefined,
     native: async <C extends NativeCommand>(command: C) => {
-      calls.push(command.kind)
+      commands.push(command)
       if (command.kind === "desktopUpdate.check") {
         if (failNextCheck) throw { code: "DESKTOP_UPDATE_CHECK_FAILED", message: "Channel unreachable" }
       } else if (command.kind === "desktopUpdate.download") {
-        finishDownload()
+        downloadedBytes = 256
       } else {
         throw new Error("Unexpected native command " + command.kind)
       }
@@ -56,30 +40,29 @@ test("startup downloads an update and a successful retry confirms the prepared v
         currentVersion: "0.1.12",
         available: true,
         version: "0.1.13",
-        downloadedBytes: calls.length > 1 ? 256 : undefined,
+        downloadedBytes,
       })
     },
   }
   __setHostTransportForTest(host)
   try {
     startDesktopUpdateMonitor()
-    await downloaded
-    for (let attempt = 0; desktopUpdateDownloading() && attempt < 20; attempt++) await Bun.sleep(1)
-    expect(desktopUpdateDownloading()).toBe(false)
+    await Bun.sleep(0)
+    const check = { kind: "desktopUpdate.check" }
+    const available = { currentVersion: "0.1.12", version: "0.1.13", available: true }
+    expect(desktopUpdateCheck()).toMatchObject({ status: "available", checkedAt: expect.any(Number), info: available })
+    expect(commands).toEqual([check])
     await checkDesktopUpdate()
-    expect({ calls, info: desktopUpdateInfo() }).toEqual({
-      calls: ["desktopUpdate.check", "desktopUpdate.download", "desktopUpdate.check"],
-      info: {
-        currentVersion: "0.1.12",
-        available: true,
-        version: "0.1.13",
-        notes: undefined,
-        publicationDate: undefined,
-        downloadedBytes: 256,
-      },
-    })
+    expect(commands).toEqual([check, check])
+    expect(desktopUpdateInfo()).toMatchObject(available)
+
+    await Promise.all([downloadDesktopUpdate(), downloadDesktopUpdate()])
+    const download = { kind: "desktopUpdate.download", expectedVersion: available.version }
+    expect(commands).toEqual([check, check, download])
+    expect(desktopUpdateInfo()).toMatchObject({ ...available, downloadedBytes: 256 })
+
     failNextCheck = true
-    await checkDesktopUpdate({ background: true })
+    await checkDesktopUpdate()
     expect(desktopUpdateCheck()).toEqual({
       status: "failed",
       checkedAt: expect.any(Number),
@@ -87,13 +70,13 @@ test("startup downloads an update and a successful retry confirms the prepared v
     })
     expect(desktopUpdateError()).toBe("DESKTOP_UPDATE_CHECK_FAILED: Channel unreachable")
     failNextCheck = false
-    await checkDesktopUpdate({ background: true, download: true })
+    await checkDesktopUpdate()
     expect(desktopUpdateCheck()).toMatchObject({
       status: "available",
       checkedAt: expect.any(Number),
       info: { currentVersion: "0.1.12", version: "0.1.13", available: true, downloadedBytes: 256 },
     })
-    expect(calls.slice(3)).toEqual(["desktopUpdate.check", "desktopUpdate.check"])
+    expect(commands).toEqual([check, check, download, check, check])
   } finally {
     stopDesktopUpdateMonitor()
     __setHostTransportForTest(undefined)

@@ -9438,8 +9438,10 @@ retire the draft and address feedback along with the current save owner.
 The desktop updater checks the compiled signed release channel at app startup,
 on visibility return, and hourly while visible, independently of backend
 health. The native updater owns signature verification and the prepared package;
-the sidebar and About panel project that one state. Discovery can download in
-the background, while installation requires an explicit restart confirmation.
+the sidebar and About panel project that one state. Automatic and manual checks read
+only the release manifest. The sidebar and About panel share the explicit
+download action. Once the selected version is verified, the user must confirm
+the restart to install it. Cancelling preserves the prepared package for reuse.
 
 ## Verification
 

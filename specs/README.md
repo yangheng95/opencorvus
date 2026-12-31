@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [桌面端按需下载安装与 0.3.20 正式发布](records/2027-01/2027-01-01-manual-desktop-update-0.3.20.md)
 - [桌面端广度实测与缺陷回归（Chat 与 Mission，第 40 轮起）](records/2027-01/2027-01-01-goal-desktop-journeys.md)
 
 - [OpenCorvus 0.3.19 正式版发布方案与验收](records/2026-12/2026-12-31-release-0.3.19.md)
