@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import Ajv from "ajv/dist/2020"
+import Ajv from "ajv"
 import { asSchema, tool } from "ai"
 import { normalizedProviderToolDefinition } from "../src/capability/reveal-owner"
 import { activatedCapability, ActivatedCapability, assertCapabilityToolDefinitionBudget } from "../src/capability/reveal-receipt"
@@ -66,7 +66,11 @@ describe("interactive artifact Tool schema", () => {
     })
     const before = JSON.stringify(normalizedProviderToolDefinition(name, inline).input_schema).length
     const after = JSON.stringify(definition.input_schema).length
-    expect(after, `${model.providerID} schema characters: ${before} -> ${after}`).toBeLessThanOrEqual(before * 0.82)
+    // Draft 7 uses longer #/definitions references than the former 2020-12
+    // projection. Check sharing against the inline form and the actual tool budget.
+    expect(schema.jsonSchema.$schema).toBe("http://json-schema.org/draft-07/schema#")
+    expect(Object.keys(schema.jsonSchema.definitions ?? {}).length).toBeGreaterThan(0)
+    expect(after, `${model.providerID} schema characters: ${before} -> ${after}`).toBeLessThan(before)
     const ref = { kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: name } as const
     const receipt = ActivatedCapability.parse(activatedCapability(ref, ref, definition))
     const metrics = assertCapabilityToolDefinitionBudget(name, definition)

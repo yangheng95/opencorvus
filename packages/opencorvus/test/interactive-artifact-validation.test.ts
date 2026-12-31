@@ -82,8 +82,8 @@ test("binary glTF validates framing and uses the JSON resource policy", async ()
     bytes.write(json, 20)
     return bytes
   }
-  const verify = async (bytes: Buffer) => {
-    const source = { url: "/attachment/project/scene.glb", mime: "model/gltf-binary", sha: "b".repeat(64), size: bytes.length }
+  const verify = async (bytes: Buffer, mime = "model/gltf-binary", name = "scene.glb") => {
+    const source = { url: "/attachment/project/" + name, mime, sha: "b".repeat(64), size: bytes.length }
     const payload = InteractiveArtifactPayload.parse({
       schemaVersion: "1", title: "Scene", renderer: "model-3d@1", source, alt: "Embedded model",
     })
@@ -92,6 +92,13 @@ test("binary glTF validates framing and uses the JSON resource policy", async ()
   }
   const good = model("data:image/png;base64,AA==")
   expect(await verify(good)).toBe("model-3d@1")
+  const generic = "application/octet-stream"
+  expect(await verify(good, generic, "gate.GLB")).toBe("model-3d@1")
+  expect(await verify(Buffer.from('{"asset":{"version":"2.0"}}'), generic, "gate.gltf")).toBe("model-3d@1")
+  await expect(verify(Buffer.from("not a model"), generic)).rejects.toThrow("Invalid binary glTF 2.0 container")
+  await expect(verify(model("other.png"), generic)).rejects.toThrow("resources must be embedded data URIs")
+  await expect(verify(good, "image/png")).rejects.toThrow("3D model attachment")
+  await expect(verify(good, generic, "gate.bin")).rejects.toThrow("3D model attachment")
   for (const offset of [0, 4, 8, 12, 16]) {
     const damaged = Buffer.from(good)
     damaged.writeUInt32LE(3, offset)

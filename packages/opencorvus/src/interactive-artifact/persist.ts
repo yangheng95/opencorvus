@@ -9,7 +9,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series"
 import { createHash } from "node:crypto"
 import z from "zod"
-import { InteractiveArtifactPayload, type InteractiveArtifactRecord } from "./schema"
+import { gltfFormat, InteractiveArtifactPayload, type InteractiveArtifactRecord } from "./schema"
 import { copiedAppParticipantBindings } from "./copy"
 import {
   syncInteractiveArtifactInTransaction,
@@ -180,7 +180,7 @@ export async function validateInteractiveArtifact(
         throw new Error(`attachment payload does not match canonical metadata: ${reference.url}`)
       }
       if (payload.renderer === "model-3d@1" && reference === payload.source) {
-        validateEmbeddedGltf(reference.mime.toLowerCase() === "model/gltf-binary" ? binaryGltfJson(bytes) : bytes)
+        validateEmbeddedGltf(gltfFormat(reference) === "binary" ? binaryGltfJson(bytes) : bytes)
       }
       signal?.throwIfAborted()
     }, signal)

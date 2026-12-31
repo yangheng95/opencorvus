@@ -1,4 +1,5 @@
 import z from "zod"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import {
   InteractiveArtifactAttachment,
   InteractiveArtifactFilePreview,
@@ -272,6 +273,18 @@ const InteractiveArtifactTerminal = InteractiveArtifactBase.extend({
   exitCode: z.number().int().min(-255).max(255).optional(),
 }).strict()
 
+// Some file pickers supply only an opaque media type. Use the stored resource
+// name, never the display label, to choose the validator for those originals.
+export function gltfFormat(source: Pick<z.infer<typeof InteractiveArtifactAttachment>, "mime" | "url">) {
+  const mime = source.mime.toLowerCase()
+  if (mime === "model/gltf-binary") return "binary"
+  if (mime === "model/gltf+json") return "json"
+  if (mime !== "application/octet-stream") return
+  const name = attachmentNameFromUrl(source.url)?.name.toLowerCase()
+  if (name?.endsWith(".glb")) return "binary"
+  if (name?.endsWith(".gltf")) return "json"
+}
+
 const InteractiveArtifactModel3d = InteractiveArtifactBase.extend({
   renderer: z.literal("model-3d@1"),
   source: InteractiveArtifactAttachment,
@@ -283,11 +296,9 @@ const InteractiveArtifactModel3d = InteractiveArtifactBase.extend({
 })
   .strict()
   .refine(
-    (payload) =>
-      payload.source.mime.toLowerCase() === "model/gltf-binary" ||
-      payload.source.mime.toLowerCase() === "model/gltf+json",
+    (payload) => gltfFormat(payload.source) !== undefined,
     {
-      message: "3D model attachment MIME must be model/gltf-binary or model/gltf+json",
+      message: "3D model attachment requires model/gltf-binary, model/gltf+json, or an application/octet-stream resource with a .glb or .gltf extension",
       path: ["source", "mime"],
     },
   )

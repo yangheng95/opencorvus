@@ -8941,6 +8941,11 @@ The shared Chat, Work, and publication-tool authoring guidance describes these
 native rotation, zoom, reset, and original-download controls. It recommends
 automatic framing by omitting the orbit or retaining an automatic radius for
 an authored angle; a fixed metric distance needs an actual framing check.
+The model publisher accepts the declared glTF media types. For an
+`application/octet-stream` upload, the canonical attachment URL's `.glb` or
+`.gltf` suffix selects binary container or JSON validation. The displayed
+filename cannot change this selection. The stored media type and bytes remain
+unchanged. Both forms require glTF 2.0 and the same embedded-resource checks.
 JavaScript Object Notation (JSON) glTF models may contain only embedded
 `data:` resources, so model buffers, images, and extension data cannot create
 an indirect network path.
