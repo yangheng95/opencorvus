@@ -83,6 +83,47 @@ async function createAssistantTurn(directory: string, input: { title: string; ex
   })
 }
 
+test("Artifact Space keeps localized owner collisions searchable across pages and detail", async () => {
+  await using project = await memoryProject("space-localized-owners")
+  const publishCopy = async (title: string, suffix: string) => {
+    const { session, assistant } = await createAssistantTurn(project.path, { title, experience: "work", copied: true })
+    return Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const record = await prepareInteractiveArtifactRecord({
+          id: Identifier.ascending("artifact").slice(0, -8) + suffix,
+          sessionID: session.id,
+          messageID: assistant.id,
+          payload: { schemaVersion: "1", renderer: "document@1", title: "Dispatch report", markdown: "# Counts" },
+        })
+        Database.immediateTransaction((db) => insertInteractiveArtifactInTransaction(db, record))
+        return interactiveSpaceEntryID(session.id, record.id)
+      },
+    })
+  }
+  const first = await publishCopy("Depot (fork #1)", "A1B2C3D4")
+  const second = await publishCopy("Depot（分支 #1）", "E5F6C3D4")
+  const scope = { directory: project.path, includeForkCopies: true, limit: 1 }
+  const page = ArtifactSpace.list(scope)
+  const next = ArtifactSpace.list({ ...scope, cursor: page.nextCursor! })
+  expect([...page.items, ...next.items].map((item) => item.disambiguator).sort()).toEqual(["(#A1B2C3D4)", "(#E5F6C3D4)"])
+  expect(ArtifactSpace.get(first, { directory: project.path })).toMatchObject({
+    ownerTitle: "Depot (fork #1)",
+    disambiguator: "(#A1B2C3D4)",
+  })
+  expect(ArtifactSpace.list({ ...scope, search: "(#A1B2C3D4)" }).items.map((item) => item.id)).toEqual([first])
+  expect(ArtifactSpace.list({ ...scope, search: "Dispatch (#e5f6c3d4)" }).items).toMatchObject([
+    { id: second, ownerTitle: "Depot（分支 #1）", disambiguator: "(#E5F6C3D4)" },
+  ])
+
+  const side = await publishCopy("Side chat · Depot", "P4Q7S1T3")
+  const named = await publishCopy("侧聊 · Depot", "N8H2W5M9")
+  expect(ArtifactSpace.get(side).disambiguator).toBe("(#S1T3)")
+  expect(ArtifactSpace.list({ ...scope, search: "(#W5M9)" }).items).toMatchObject([
+    { id: named, ownerTitle: "侧聊 · Depot", disambiguator: "(#W5M9)" },
+  ])
+})
+
 test("Artifact Space aggregates multi-project interactive artifacts, facets, search, pins, and cursor pagination", async () => {
   await using first = await memoryProject("space-alpha")
   await using second = await memoryProject("space-beta")

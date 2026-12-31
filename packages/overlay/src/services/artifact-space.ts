@@ -426,14 +426,14 @@ export function artifactSpaceForkCopyLabel(item: ArtifactSpaceItem): string | nu
   return item.sessionID && item.sessionID !== item.ownerID ? t("side_chat.title") : t("chat.git.branch")
 }
 
-export function artifactSpaceActionSubject(item: ArtifactSpaceItem, titleSuffix: string | undefined): string {
+export function artifactSpaceActionSubject(item: ArtifactSpaceItem): string {
   const ownerTitle = formatLocalizedSessionTitle(item.ownerTitle)
   const qualifiers = [
     artifactSpaceForkCopyLabel(item),
     ownerTitle === item.title ? null : ownerTitle,
     item.archived !== null ? t("space.badge.archived") : null,
-    titleSuffix ? artifactSpaceSubtitle(item) : null,
-    titleSuffix,
+    item.disambiguator ? artifactSpaceSubtitle(item) : null,
+    item.disambiguator,
   ].filter(Boolean)
   return qualifiers.length ? `${item.title} (${qualifiers.join(" · ")})` : item.title
 }

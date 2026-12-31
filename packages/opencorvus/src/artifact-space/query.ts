@@ -2,7 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
-import { canonicalForkSearchPattern } from "@/session/fork-search"
+import { canonicalForkSearchPattern, sessionTitleCollisionKey } from "@/session/fork-search"
+import { computeTitleDisambiguators } from "@/session/title-disambiguator"
 import {
   ARTIFACT_SPACE_CATEGORIES,
   ArtifactSpaceItem,
@@ -113,28 +114,12 @@ function resolveAvailableSourceDownload(raw: string | null) {
 function computeDisambiguators(
   entries: ReadonlyArray<{ id: string; title: string; ownerTitle: string }>,
 ): Map<string, string> {
-  const byGroup = new Map<string, string[]>()
-  for (const entry of entries) {
-    const key = `${entry.title.trim()}\0${entry.ownerTitle.trim()}`
-    const ids = byGroup.get(key)
-    if (ids) ids.push(entry.id)
-    else byGroup.set(key, [entry.id])
-  }
-  const suffixes = new Map<string, string>()
-  for (const ids of byGroup.values()) {
-    if (ids.length <= 1) continue
-    const short4Counts = new Map<string, number>()
-    for (const id of ids) {
-      const s4 = id.slice(-4)
-      short4Counts.set(s4, (short4Counts.get(s4) ?? 0) + 1)
-    }
-    for (const id of ids) {
-      const s4 = id.slice(-4)
-      const shortID = (short4Counts.get(s4) ?? 0) > 1 ? id.slice(-8) : s4
-      suffixes.set(id, `(#${shortID})`)
-    }
-  }
-  return suffixes
+  return computeTitleDisambiguators(
+    entries.map(({ id, title, ownerTitle }) => ({
+      id,
+      title: `${title.trim()}\0${sessionTitleCollisionKey(ownerTitle)}`,
+    })),
+  )
 }
 
 function matchDisambiguatorSearchIDs(

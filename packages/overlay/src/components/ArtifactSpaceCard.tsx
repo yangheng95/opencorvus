@@ -138,7 +138,6 @@ interface ArtifactSpaceCardProps {
   selected: boolean
   pinBusy: boolean
   downloadBusy: boolean
-  titleSuffix: string | undefined
   onSelect: (item: ArtifactSpaceItem) => void
   onTogglePin: (item: ArtifactSpaceItem) => void
   onDownload: (item: ArtifactSpaceItem) => void
@@ -160,7 +159,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
   const projectLabel = () => artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName)
 
   const forkCopyLabel = () => artifactSpaceForkCopyLabel(props.item)
-  const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item, props.titleSuffix))
+  const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item))
 
   const metaLine = () => {
     const parts = [projectLabel(), ownerTitle(), forkCopyLabel(), artifactSpaceSubtitle(props.item)]
@@ -218,10 +217,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             <div class="artifact-space-card__body">
               <div class="artifact-space-card__title-row">
                 <strong
-                  title={props.titleSuffix ? `${props.item.title} ${props.titleSuffix}` : props.item.title}
+                  title={props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title}
                 >
                   <span class="artifact-space-card__title-base">{props.item.title}</span>
-                  <Show when={props.titleSuffix}>
+                  <Show when={props.item.disambiguator}>
                     {(suffix) => (
                       <>
                         {" "}
@@ -279,10 +278,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
           <div class="artifact-space-row__copy">
             <div class="artifact-space-row__title-line">
               <strong
-                title={props.titleSuffix ? `${props.item.title} ${props.titleSuffix}` : props.item.title}
+                title={props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title}
               >
                 <span class="artifact-space-row__title-base">{props.item.title}</span>
-                <Show when={props.titleSuffix}>
+                <Show when={props.item.disambiguator}>
                   {(suffix) => (
                     <>
                       {" "}

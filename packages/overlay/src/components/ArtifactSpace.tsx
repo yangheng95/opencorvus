@@ -11,8 +11,6 @@ import { captureApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
-import { formatLocalizedSessionTitle } from "../utils/session-title"
-import { buildDisambiguatedTitleParts } from "../utils/task-display-title"
 import { ArtifactSpaceCard } from "./ArtifactSpaceCard"
 import { ArtifactSpaceInspector } from "./ArtifactSpaceInspector"
 import { Button } from "./ui/Button"
@@ -50,16 +48,6 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const empty = () => resolveArtifactSpaceEmptyState({
     hasActiveFilters: hasActiveFilters(), includeArchived: includeArchived(),
   })
-  // Different stored session titles can become identical in the current locale.
-  const localizedTitles = createMemo(() =>
-    buildDisambiguatedTitleParts(
-      items().map((entry) => ({
-        id: entry.id,
-        title: `${entry.title.trim()}\0${formatLocalizedSessionTitle(entry.ownerTitle).trim()}`,
-      })),
-    ),
-  )
-  const titleSuffix = (item: ArtifactSpaceItem) => item.disambiguator ?? localizedTitles().get(item.id)?.suffix
   let searchInputRef: HTMLInputElement | undefined
   let includeArchivedRef: HTMLButtonElement | undefined
   let refreshButtonRef: HTMLButtonElement | undefined
@@ -409,7 +397,6 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                   {(item) => (
                     <ArtifactSpaceCard
                       item={item()}
-                      titleSuffix={titleSuffix(item())}
                       layout={layout()}
                       sort={sort()}
                       selected={selectedID() === item().id}
@@ -452,7 +439,6 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             return (
               <ArtifactSpaceInspector
                 item={boundItem()}
-                titleSuffix={titleSuffix(boundItem())}
                 sort={sort()}
                 expanded={inspectorExpanded()}
                 pinBusy={pinBusy()}

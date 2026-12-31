@@ -159,7 +159,6 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
 
 export interface ArtifactSpaceInspectorProps {
   item: ArtifactSpaceItem
-  titleSuffix: string | undefined
   sort?: ArtifactSpaceSort
   expanded: boolean
   pinBusy: boolean
@@ -228,8 +227,9 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const categoryLabel = () => t(artifactSpaceCategoryLabelKey(props.item.category))
   const formatBadge = () => artifactSpaceFormatBadge(props.item)
   const showFormatBadge = () => !artifactSpaceFormatBadgeRedundant(props.item) && formatBadge() !== categoryLabel()
-  const displayTitle = () => props.titleSuffix ? `${props.item.title} ${props.titleSuffix}` : props.item.title
-  const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item, props.titleSuffix))
+  const displayTitle = () =>
+    props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title
+  const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item))
 
   return (
     <aside
@@ -298,7 +298,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               </span>
               <h2 title={displayTitle()}>
                 <span class="artifact-space-inspector__title-base">{props.item.title}</span>
-                <Show when={props.titleSuffix}>
+                <Show when={props.item.disambiguator}>
                   {(suffix) => (
                     <>
                       {" "}

@@ -10506,5 +10506,7 @@ Cards and the inspector identify copied messages as branches or side chats
 using the same copy and ownership facts, including in the expanded inspector
 and after a conversation rename. Accessible action names include the artifact
 and its source so users can distinguish same-named items across conversations.
-When localized session titles collide, cards, inspector headings and action
-names share the same short identifier for each item in the current results.
+When identical artifact titles have owners whose names coincide in a supported
+locale, the server assigns searchable short identifiers before filtering or
+pagination. Cards, inspector headings and action names retain these identifiers
+across locale changes, including when only one match remains.
