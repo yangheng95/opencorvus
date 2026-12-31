@@ -309,13 +309,11 @@ idempotency and domain-boundary checks still run in the canonical Goal store.
 The controller initializes the full independent Project runtime before actual
 continuation admission; durable user intent is separate from model execution.
 
-The home page places the heading, existing composer and suggested conversation
-starters together. Its short localized subtitle includes a visible Continuous goal
-button, using the same App-owned open request and form as the composer. Opening
-it preserves the current composer draft and creates no owner or Message. The
-composer's + menu offers Continuous goal and opens the
-same goal form in Home, Chat, Task and Mission. SideChat's own composer + menu
-opens that form for its independent Session. The explicit `/goal` input command
+Continuous goals belong to existing conversations. Home and project launchers
+offer ordinary conversation starters. Select or start a conversation before
+setting a goal. The main composer and command palette address the selected
+Chat, Task or Mission. The SideChat composer addresses its own selected
+Session. Each composer offers Continuous goal in its + menu. Entering `/goal`
 in either composer opens the same form or current goal details. An optional
 objective after the command replaces only the command invocation in that
 composer's existing draft; quotation and attachment context retains its original
@@ -328,57 +326,33 @@ pause/resume actions and reasons. Completed goals keep a single summary row;
 their full objective, completion evidence, usage and budgets remain in Details.
 The existing mutation confirmation notice retains its original lifetime. This
 presentation does not change Goal projection or control semantics.
-The introduction names the same localized
-menu action. The creation guide and form footer resolve the same localized start
-action for Home and existing conversation owners. Task scope tools, tabs and Environment progress use Deliverables for
-Delivery Slice contracts; their panel explains where to find continuous execution
-controls without creating another goal entry or mutation path.
-It opens the existing goal form before creating a Conversation. The Home form
-binds the original API authority, selection epoch and composer draft scope;
-closing it retains the Home and its draft. Objective and budget fields remain in
-the same unsubmitted form when it is reopened, including after How it works.
-The form's existing field signals own that draft; its source snapshot binds API
-revision, selection epoch, owner, composer key and initial text. A changed scope
-or composer text initializes a new draft, and successful creation retires it.
-No modal edits are written back into the composer. Explicit form confirmation uses the
-existing project/global Conversation creation and selection authority to create
-one real Chat. The one-time form request then carries the confirmed input and
-the same requestID to that exact Session's existing goal mutation. The handoff
-binds its API authority and new selection epoch, is consumed once and cannot
-follow a later selection. A submitted creation failure retains any real Chat
-already committed; cancellation never needs a compensating deletion.
-No user Message is fabricated. Submission uses the same continuous-goal endpoint,
-budgets and visible controller Messages; existing-owner and SideChat controls
-retain their current mutation path. Help in that dialog opens its introduction mode.
-The introduction provides an explicit return to its originating form mode.
-This view change preserves the existing field signals, budget disclosure, resume
-choice, completion evidence and captured revision/request attempt. It does not
-reload saved values or acquire a new Home launch authority. Returning restores
-the existing mode-specific focus target; owner, service or selection retirement
-also retires this local return intent. Closing the introduction still closes the
-dialog, independently of returning to the same unsubmitted form.
-Starting from the composer moves its text and quotation through one write to the
-existing draft store, after creation authority is rechecked and before selecting
-the newly published Session. That creation preserves staged attachments; ordinary
-history selection retains its existing cleanup. The form reads the exact supplied
-composer key, including SideChat's own key, and cancellation preserves the draft.
-Successful creation consumes only unchanged plain text without pending quotation
-or attachments. Pending context stays in the message input and is explained in the
-current interface language; creating a goal does not send that context as a Message.
-Detailed steps live in the existing guide dialog rather than a permanent home tutorial.
-The guide explains provider/model preparation, confirmation before a Home
-conversation exists, inherited permissions, immutable objectives and explicit
-resume after resolving a displayed blocker. Known model-configuration reasons
-use the current interface language and the actual localized Resume label.
-Its first step identifies the model menu below the Home message input and that
-menu's Configure Provider action for an empty connected-model list. Configured
-defaults may still be inherited; this guidance adds no model-selection policy.
-The same first step names the visible Home goal button beside the introduction,
-then the Composer + action and /goal command. Each opens the existing form;
-Home confirmation remains the point that creates its new conversation.
-The form opens only after an explicit Home button, menu or input-command request. That request waits for the
-initial owner projection before choosing creation or existing-goal details, and
-does not carry a goal value or mutation authority across a selection.
+The guide and form footer use the same localized start action. Task scope
+tools, tabs and Environment progress use Deliverables for Delivery Slice
+contracts. Their panel points to continuous execution controls in the conversation.
+
+Opening the form waits for an initial projection matching the selected owner.
+The form's creation draft binds the API revision, selection epoch, owner,
+composer key and initial text. SideChat supplies its own key. A different
+scope or composer text initializes a new draft. Closing the form retains its
+unsubmitted objective, budgets and disclosure state without changing the
+composer. Successful creation retires the creation draft and consumes only
+unchanged plain text without pending quotation or attachments. Pending
+context stays in the input with a localized explanation. Creating a goal
+never submits that context as a Message.
+
+The introduction offers a return to the originating form mode. It preserves
+the field values, budget disclosure, resume choice, evidence and captured
+revision or request attempt. Returning restores the mode-specific focus
+target. Closing the introduction closes the form. Owner, service or selection
+retirement clears this return intent and any pending open request.
+
+The main guide explains how to select a model, inherit a default or configure
+a provider, then use the goal status below the input. The SideChat guide
+identifies the selected side conversation and its own + menu, `/goal`
+command and Details action. The global command palette always targets the
+main conversation. Both guides explain the existing execution permissions,
+completion criteria, budgets and explicit resumption after a blocker.
+Known model-configuration reasons use the current interface language.
 The creation dialog uses a bounded 560px width, one concise execution explanation
 and the original objective field. Optional budgets use the shared native Disclosure;
 its summary states No limit when both fields are empty; otherwise it shows both
@@ -440,12 +414,6 @@ The shared dialog also identifies the selected owner by the existing conversatio
 title or the SideChat selector's localized name, alongside its scope description.
 Long names wrap inside the dialog. This is presentation from the current owner;
 it does not become request identity, a source key or a second persisted title.
-Home creation retains its explicit new-conversation scope until an owner exists.
-Its confirmation form shows the current project through the canonical project-name
-projection and the exact composer model selection. An empty model selection keeps
-the existing inherited-configuration label; an unassigned workspace states that
-starting will create a project. These are live display facts, not another launch
-snapshot or configuration source; confirmation keeps the original creation path.
 
 Completion requires the operator's evidence. A completed goal remains readable and
 offers a new goal with a new identity. Form drafts survive revision conflicts; the
@@ -482,6 +450,11 @@ Objective or Close control receives focus only while the same mode, API authorit
 selection and source still own the dialog and its old control or BODY still owns
 focus. A newer focus owner is respected. The existing Dialog retains initial and
 close autofocus; this handoff adds no global target search or retry.
+The open cycle remains stable while the view changes. Ctrl/Cmd+Enter in
+Objective or Completion evidence shares the form's validation and correction
+focus. After an accepted save, the control releases its busy state and closes
+the form together after readback so the opener can receive focus. Actions
+that keep the form open preserve that intent.
 
 ## Verification
 

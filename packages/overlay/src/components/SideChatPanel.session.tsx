@@ -118,6 +118,14 @@ export function createSideChatSession(props: {
     setStopping(false)
   }, report)
   const { connected, active, messages, scrollToLatest } = transcript
+  function captureSideChatReply() {
+    const current = occurrence()
+    return {
+      owns: () => !disposed && current === occurrence(),
+      follow: () => transcript.follow?.contentChanged(),
+      composer: () => textarea,
+    }
+  }
   const sessionLabel = (item: SideChatSession) =>
     t("side_chat.numbered", { number: sessions().length - sessions().findIndex((entry) => entry.id === item.id) })
   const running = createMemo(() => sending() || active())
@@ -613,7 +621,7 @@ export function createSideChatSession(props: {
     listRefreshError, sending, stopping, error, setError, errorCancelled, transcript, historyKey,
     historyExpanded, session, key, goalCommand,
     sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired,
-    requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop,
+    requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop, captureSideChatReply,
     get textarea() { return textarea },
     set textarea(value: typeof textarea) { textarea = value },
     get listTrigger() { return listTrigger },

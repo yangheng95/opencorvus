@@ -5948,6 +5948,10 @@ When an inline reply or a composer stop succeeds at the live edge, the
 original transcript controller resumes following the result. Scrolling or
 changing the selected source while the request is pending cancels that
 intent. Main and Side Chat each own their reading position.
+Before submitting an inline answer or permission decision, Side Chat captures
+its current selection and composer owner. A resolved card can disappear before
+the reply returns. Focus can return to that side composer only while the same
+selection is current and the operator has not moved focus elsewhere.
 While Side Chat is visible, the main conversation defers its automatic
 question and permission dialogs so that both columns keep their inline
 controls available. Leaving Side Chat restores the oldest eligible pending
@@ -9665,27 +9669,23 @@ composer intent. A retired owner cannot apply the old example to another draft.
 The existing input event remains the sole draft update path; no Message or owner
 is created by the suggestion. Dialog-opening errors retain the draft and expose
 localized feedback with complete diagnostics in the current home surface.
-Its short localized subtitle includes a visible Continuous goal button
-that shares App's existing Goal-open request with the composer. It opens the same
-home form without creating an owner or changing the draft; it follows current
-connection availability. Goal creation also opens through the composer's + menu or the explicit
-`/goal` input command, with an optional objective after the command. Main and
-SideChat inputs share the command grammar and open the same owner-bound form;
-the command moves its objective into the existing composer draft and does not
-submit a conversation Message. The menu shows `/goal` and the localized guide
-explains both entry points. The centered heading and suggested starter pills
-retain the real composer as the primary action. Goal explanation, model guidance
-and optional budgets remain within the original form and guide.
-The guide keeps model selection, the correctly localized Home/header command,
-completion criteria and progress management in its three primary steps. Command
-search, the + menu and /goal remain available in the same guide through one
-initially collapsed native Disclosure. This optional help has no saved preference
-or effect on draft, owner, admission, budgets or execution.
-Opening the home form preserves the composer draft and creates no owner, Message, or
-goal; confirmation invokes the existing new-conversation/goal launch flow.
-The shared create form validates the trimmed objective against its existing
-16,000-character limit before either launching a new conversation or mutating
-the selected owner. This also covers programmatically prefilled composer drafts,
+Continuous goal controls require an existing owner. Home and the project
+launcher keep the input and starters focused on creating a conversation.
+After selecting a Chat, Task or Mission, use the + menu, `/goal`, the status
+below the main input or the command palette to open the main goal form.
+SideChat uses its own + menu and `/goal` for its independent Session. Its
+existing goal bar exposes Details above the side transcript. The command
+palette still addresses the main conversation when focus is in SideChat.
+
+An optional objective following `/goal` replaces the invocation in the
+corresponding composer draft. Opening the form submits neither a Message
+nor a goal. The localized guide explains the controls for the current
+surface, completion criteria and progress management. Its initially
+collapsed shortcut disclosure leaves the form and execution state unchanged.
+
+The shared create form validates the trimmed objective against the existing
+16,000-character limit before mutating the selected owner. This also covers
+programmatically prefilled composer drafts,
 which native maxlength validity may accept. A localized field error immediately
 below Objective retains the complete draft and budgets, keeps the current page,
 and focuses that field for correction. Other validation keeps its shared form
@@ -9695,28 +9695,22 @@ validation and the existing trimmed submit rules retain their separate roles.
 Correcting the field clears the same validation source. The field and submit check
 share one client limit; the original
 server schema remains authoritative for HTTP and tool input.
-Selected conversations keep the owner-bound strip above their transcript.
-Their header also exposes a localized Continuous goal text action, including
-conversations that have no goal yet. It sends the same App Goal-open request as
-the composer and command palette, with the existing connection availability.
-The original owner-bound control decides whether to show creation or details
-and retains read-only handling; the header adds no projection or Goal state.
+The owner-bound control chooses creation or details and retains read-only
+handling for archived conversations.
 Opening waits for a projection matching the current authority, selection epoch
 and owner. A retained previous-owner value during a resource refresh is still
 an initial read for the newly selected owner; it cannot imply that no goal
 exists. Same-owner background refreshes retain the current projection's
 availability, and read failures retain their explicit error feedback.
-Home keeps its existing introductory button instead of a conversation action.
 Session-scoped Goal forms describe their scope as the current conversation,
 covering both Chat and Work experiences without exposing the internal chat kind
 as a different product mode. The original conversation title still identifies
 the exact owner; Task and Mission forms retain their specific owned-work scope.
-Completed goals use one summary row with their status, truncated original
-objective and existing Details action, including narrow desktop and compact
-SideChat surfaces. Details retains the complete objective, completion evidence,
-usage and budgets. Other statuses retain their usage, reason and current controls.
-The existing mutation confirmation notice keeps its original lifetime below the
-summary; this density change introduces no persisted collapse preference.
+The main status bar keeps a compact goal indicator. SideChat keeps completed
+goals on one summary row with status, truncated objective and Details.
+Details retains the complete objective, completion evidence, usage and
+budgets. Other statuses retain their usage, reason and current controls.
+Confirmation feedback retains its existing lifetime.
 Creation remains an explicit action, with automatic-continuation and budget
 semantics shown before confirmation. The home composition scrolls as one region
 so the input and starters remain reachable with a desktop dock open.

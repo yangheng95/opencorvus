@@ -22,14 +22,20 @@ export function createFormRenderer(
     refs, reviewCurrentRevision, isHud, formID, projection, goal, ownerBoundary, ownerCreateBlocked, liveGoal, mode, editing, objective, tokens,
     turns, budgetOptionsOpen, setObjective, setTokens, setTurns, setBudgetOptionsOpen, reason, setReason,
     resume, setResume, busy, validation, setValidation, objectiveError, completionInvalid, notice, currentReason,
-    editorConflict, staticDisabled, disabled, submitDisabled, pendingComposerContext, hasForm, open, changeStatus,
+    editorConflict, staticDisabled, disabled, pendingComposerContext, hasForm, open, changeStatus,
     save, error, canReviewCurrentRevision,
   } = editor
+  function submitFromTextarea(event: KeyboardEvent) {
+    if (!isFormSubmitShortcut(event, true)) return
+    event.preventDefault()
+    save()
+  }
+
   return function renderFormContent() {
     return (
       <Show
         when={hasForm()}
-        fallback={<GoalIntroduction readOnly={props.readOnly} />}
+        fallback={<GoalIntroduction hud={isHud()} readOnly={props.readOnly} />}
       >
         <form
           id={formID}
@@ -103,12 +109,7 @@ export function createFormRenderer(
                   setValidation("")
                   setObjective(e.currentTarget.value)
                 }}
-                onKeyDown={(event) => {
-                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
-                    event.preventDefault()
-                    save()
-                  }
-                }}
+                onKeyDown={submitFromTextarea}
                 required
                 maxLength={OBJECTIVE_MAX_LENGTH}
                 rows={3}
@@ -148,12 +149,7 @@ export function createFormRenderer(
                   setValidation("")
                   setReason(e.currentTarget.value)
                 }}
-                onKeyDown={(event) => {
-                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
-                    event.preventDefault()
-                    save()
-                  }
-                }}
+                onKeyDown={submitFromTextarea}
                 required
                 maxLength={4000}
                 rows={4}

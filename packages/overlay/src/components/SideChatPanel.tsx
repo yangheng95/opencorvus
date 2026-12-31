@@ -347,7 +347,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             }}
           </For>
           <For each={interactions()}>
-            {(interaction) => <InteractionCard interaction={interaction} afterReply={() => transcript.follow?.contentChanged()} />}
+            {(interaction) => <InteractionCard interaction={interaction} captureSideChatReply={sessionState.captureSideChatReply} />}
           </For>
         </QuotationSelection>
         <Show when={!messages().length}>

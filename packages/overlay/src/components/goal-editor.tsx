@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, on, onCleanup } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, createUniqueId, on, onCleanup } from "solid-js"
 import { appStore } from "../store/app"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
@@ -186,7 +186,6 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       reason: reason(),
       resume: resume(),
     })
-  const submitDisabled = () => staticSubmitDisabled() || busy()
   const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
   const hasForm = () => mode() !== "about" && !!props.owner
 
@@ -363,6 +362,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   ) {
     const current = source()
     if (!current || busy() || props.readOnly) return
+    let committed = false
     setBusy(true)
     setFailure(undefined)
     setValidation("")
@@ -386,13 +386,11 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       ) {
         void clearComposerDraftRevision(draft.revision).catch(reportDraftFailure)
       }
-      if ("objective" in body) setCreateDraft(undefined)
+      committed = true
       attempt = undefined
       if (options?.keepOpen) {
         setEditing(saved)
         setResume(false)
-      } else {
-        setMode(null)
       }
       noticeState = `${saved.id}:${saved.status}`
       setNotice(`continuous_goal.saved.${saved.status}`)
@@ -410,7 +408,15 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       })
       void refetch()
     } finally {
-      if (owns(current)) setBusy(false)
+      if (owns(current)) {
+        // The dialog needs an enabled opener when it restores focus after readback.
+        batch(() => {
+          setBusy(false)
+          if (!committed) return
+          if ("objective" in input) setCreateDraft(undefined)
+          if (!options?.keepOpen) setMode(null)
+        })
+      }
     }
   }
   function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {
@@ -543,7 +549,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, ownerBoundary, ownerCreateBlocked, liveGoal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, pendingComposerContext,
     hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision, clearFailure,
   }
 }

@@ -49,7 +49,11 @@ export type { InteractionData } from "../services/interaction-reply"
 export interface InteractionCardProps {
   interaction: InteractionData
   surface?: "inline" | "dialog"
-  afterReply?: () => void | Promise<unknown>
+  captureSideChatReply?: () => {
+    owns: () => boolean
+    follow: () => void
+    composer: () => HTMLTextAreaElement | undefined
+  }
 }
 
 export function InteractionCard(props: InteractionCardProps) {
@@ -186,7 +190,8 @@ export function InteractionCard(props: InteractionCardProps) {
     const source = boardStore.selectedSource ? { ...boardStore.selectedSource } : null
     const selectionEpoch = boardStore.selectEpoch
     const draft = draftOwner()
-    const afterReply = props.afterReply
+    // A stream update can detach this card before the HTTP response arrives.
+    const sideChat = props.captureSideChatReply?.()
     const shouldRestoreComposer = !isDialogSurface()
     // The submitting row changes the scroll height synchronously in Side Chat.
     // Capture the operator's position before adding it or removing a prior error.
@@ -207,23 +212,19 @@ export function InteractionCard(props: InteractionCardProps) {
         source,
         currentSource: boardStore.selectedSource,
       })
-      if (stillSameSelection) {
-        followReply?.()
-        if (afterReply) {
-          await afterReply()
-        } else if (
-          source?.kind === "task" &&
-          currentTraceDirectory() === target.directory
-        ) {
-          await loadBoard({ authority })
-        }
+      if (!stillSameSelection || (sideChat && !sideChat.owns())) return
+      followReply?.()
+      if (sideChat) {
+        sideChat.follow()
+      } else if (source?.kind === "task" && currentTraceDirectory() === target.directory) {
+        await loadBoard({ authority })
       }
-      if (shouldRestoreComposer && stillSameSelection) {
+      if (shouldRestoreComposer) {
         const submittedCard = cardElement
-        const owningSideChat = submittedCard?.closest<HTMLElement>(".side-chat-panel") ?? null
         requestAnimationFrame(() => {
           if (
             !isApiAuthorityCurrent(authority) ||
+            (sideChat && !sideChat.owns()) ||
             selectionEpoch !== boardStore.selectEpoch ||
             boardStore.selectedSource?.kind !== source?.kind ||
             boardStore.selectedSource?.id !== source?.id
@@ -239,8 +240,8 @@ export function InteractionCard(props: InteractionCardProps) {
           ) {
             return
           }
-          const composer = owningSideChat
-            ? owningSideChat.querySelector<HTMLTextAreaElement>("textarea")
+          const composer = sideChat
+            ? sideChat.composer()
             : document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
           if (
             composer?.isConnected &&

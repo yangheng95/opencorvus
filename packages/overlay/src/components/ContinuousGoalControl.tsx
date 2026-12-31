@@ -26,6 +26,8 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     disabled, staticSubmitDisabled, hasForm, open, changeStatus, error, saveFailed, clearFailure,
   } = editor
 
+  // Switching between views keeps the same open cycle and its focus owner.
+  const panelOpen = createMemo(() => mode() !== null)
   const hudSummary = createMemo(() => {
     const current = goal()
     return current ? summarizeContinuousGoalHud(current) : null
@@ -179,7 +181,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           </Show>
           <Dialog
             ref={(element) => { refs.dialog = element }}
-            open={mode() !== null}
+            open={panelOpen()}
             title={modalTitle()}
             onClose={() => {
               if (!busy()) {
@@ -283,7 +285,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
       <Show when={!!props.owner}>
         <span ref={(element) => { refs.root = element }} class="oc-goal-hud" data-ui="continuous-goal-control">
           <Popover.Root
-            open={mode() !== null}
+            open={panelOpen()}
             onOpenChange={handleHudOpenChange}
             placement="top-start"
             gutter={8}
