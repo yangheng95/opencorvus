@@ -2864,6 +2864,12 @@ Clean content accepts the current read; edits retain their existing draft and
 base with the ordinary disk-update actions. This uses the existing file reader
 and operation admission rather than deriving changed paths from commands.
 
+A conversation checkpoint preview that reports an external edit requests
+the same disk check while it still owns the selection. A stale preview
+rejection also requests this check before displaying the error. Editors
+reconcile against their accepted content even if the user cancels the
+dialog. The original approval remains invalid.
+
 The shared CodeEditor synchronizes accepted external text through the raw changed
 ranges from the existing CodeMirror diff implementation. Native selection,
 scroll anchors and history therefore map through the actual edits, including
@@ -8266,6 +8272,12 @@ SHA-256 checksum as readable, wrapping values; hover is not required to read
 the complete checksum. The content renderer, snapshot selection and request
 owner retain their existing identities when this disclosure opens or closes.
 Resource byte counts in the same inspector use the current locale.
+
+The current conversation remembers delivery expansion, output list expansion
+and delivery record expansion by scope, task and settlement event. When a
+Mission receipt moves to the latest visible reply, the same delivery stays
+open. Other settlements start collapsed. The receipt still determines the
+catalog query, including the owning message for Task deliveries.
 
 Conversation delivery records derive a localized Saved files caption from an
 actual snapshot locator. Conversation files, saved snapshot records and the

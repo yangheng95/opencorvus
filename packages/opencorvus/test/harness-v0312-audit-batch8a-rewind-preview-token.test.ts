@@ -13,13 +13,13 @@ import type { SavedSnapshotFileDiff } from "@/snapshot/types"
 import { memoryProject } from "./fixture/memory"
 
 async function checkpointedEdit() {
-  const { id: sessionID } = await Session.create({ kind: "assistant", title: "Rewind a checkpoint" })
+  const { id: sessionID, time } = await Session.create({ kind: "assistant", title: "Rewind a checkpoint" })
   const targetMessageID = Identifier.ascending("message")
   const messageID = Identifier.ascending("message")
   const model = { providerID: "test", modelID: "rewind" }
   await Session.persistMessage({
     info: {
-      id: targetMessageID, sessionID, role: "user", author: "user", agent: "coding", model, time: { created: 100 },
+      id: targetMessageID, sessionID, role: "user", author: "user", agent: "coding", model, time: { created: time.created + 100 },
     },
     parts: [{ id: Identifier.ascending("part"), sessionID, messageID: targetMessageID, type: "text", text: "Revise the note" }],
   })
@@ -28,7 +28,7 @@ async function checkpointedEdit() {
       id: messageID, sessionID, role: "assistant", parentID: targetMessageID, acceptedInputMessageIDs: [targetMessageID],
       author: "coding", agent: "coding", ...model, path: { cwd: Instance.directory, root: Instance.worktree },
       cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-      time: { created: 200, completed: 210 }, finish: "stop",
+      time: { created: time.created + 200, completed: time.created + 210 }, finish: "stop",
     },
     parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Revised the note" }],
   })

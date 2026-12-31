@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createResource, createSignal } from "solid-js"
+import { For, Show, createMemo, createResource } from "solid-js"
 
 import { artifactReadLocatorKey, type ArtifactReadLocator as CanonicalArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-read-locator-key"
 import { formatErrorDetails } from "../utils/error-details"
@@ -77,11 +77,12 @@ function outputSecondaryLabel(output: DeclaredOutputRow): string {
 }
 
 export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; onContentChanged?: () => void }) {
-  const [opened, setOpened] = createSignal<string>()
+  // A Mission receipt moves to the last visible reply as the turn streams.
+  const stateKey = () => JSON.stringify(["turn-artifacts", props.summary.scope, props.summary.task.id, props.summary.settlementEventID])
   const stopped = () => props.summary.task.status === "stopped"
   const deleted = () => props.summary.task.catalogAvailable === false
   const nonExpandable = () => stopped() || deleted()
-  const expanded = () => opened() === props.summary.settlementEventID && !nonExpandable()
+  const expanded = () => !nonExpandable() && conversationArtifactDisplayState(stateKey())?.receiptExpanded === true
   const [catalog, { refetch }] = createResource(() => expanded() && props.summary, receipt => loadTurnCatalog(receipt))
   return (
     <section class="conversation-artifact-summary conversation-turn-artifact-summary" data-ui="conversation-turn-artifact-summary"
@@ -99,7 +100,7 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
       }>
         <Button type="button" variant="ghost" size="sm" tone="neutral"
           class="conversation-artifact-summary__header" title={props.summary.task.title} aria-expanded={expanded()} onClick={() => {
-            setOpened(expanded() ? undefined : props.summary.settlementEventID)
+            setConversationArtifactDisplayState(stateKey(), { receiptExpanded: !expanded() })
             props.onContentChanged?.()
           }}>
           <Icon name="file-document" size="medium" />
@@ -131,7 +132,7 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
             <Show when={!catalog.loading && catalog()} fallback={<span role="status">{t("chat.artifacts.loading")}</span>}>
               {(loaded) => <Show when={turnDetail(loaded(), props.summary)} fallback={<EmptyDelivery />}>
                 {(detail) => <TurnContents summary={{ ...props.summary, ...detail(), messageID: props.summary.messageID }}
-                  onContentChanged={props.onContentChanged} />}
+                  stateKey={stateKey()} onContentChanged={props.onContentChanged} />}
               </Show>}
             </Show>
           </Show>
@@ -145,9 +146,8 @@ function EmptyDelivery() {
   return <p class="conversation-artifact-summary__empty" role="status">{t("chat.artifacts.none")}</p>
 }
 
-function TurnContents(props: { summary: Summary; onContentChanged?: () => void }) {
-  const stateKey = () => JSON.stringify(["turn-artifacts", props.summary.task.id, props.summary.messageID])
-  const display = () => conversationArtifactDisplayState(stateKey())
+function TurnContents(props: { summary: Summary; stateKey: string; onContentChanged?: () => void }) {
+  const display = () => conversationArtifactDisplayState(props.stateKey)
   const outputsExpanded = () => display()?.outputsExpanded ?? false
   const recordsExpanded = () => display()?.recordsExpanded ?? false
   const snapshots = createMemo(() => deliverySnapshotLabels(props.summary.entries))
@@ -277,7 +277,7 @@ function TurnContents(props: { summary: Summary; onContentChanged?: () => void }
                 data-ui="conversation-output-disclosure"
                 aria-expanded={outputsExpanded()}
                 onClick={() => {
-                  setConversationArtifactDisplayState(stateKey(), { outputsExpanded: !outputsExpanded() })
+                  setConversationArtifactDisplayState(props.stateKey, { outputsExpanded: !outputsExpanded() })
                   props.onContentChanged?.()
                 }}
               >
@@ -304,7 +304,7 @@ function TurnContents(props: { summary: Summary; onContentChanged?: () => void }
               class="conversation-artifact-summary__disclosure conversation-artifact-summary__records-disclosure"
               aria-expanded={recordsExpanded()}
               onClick={() => {
-                setConversationArtifactDisplayState(stateKey(), { recordsExpanded: !recordsExpanded() })
+                setConversationArtifactDisplayState(props.stateKey, { recordsExpanded: !recordsExpanded() })
                 props.onContentChanged?.()
               }}
             >

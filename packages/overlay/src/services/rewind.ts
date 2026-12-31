@@ -448,6 +448,9 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
   if (preview.sessionID !== target.sessionID || preview.targetMessageID !== target.targetMessageID) {
     throw new Error(t("rewind.turn.error_stale"))
   }
+  if (preview.skippedFileDetails?.some((file) => file.reason === "external_change")) {
+    refreshRewoundWorkspaceFiles()
+  }
 
   const skippedSet = new Set(preview.skippedFiles ?? [])
   const hasFiles = preview.affectedFiles.some((file) => !skippedSet.has(file))
@@ -504,13 +507,18 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
       onConfirm: async (selectedMode) => {
         if (!current()) return
         const forkConversation = hasFiles ? selectedMode === "restore_and_fork" : true
-        applied = await applySessionRewind({
-          ...target,
-          expectedPreviewToken: preview.previewToken,
-          applyFiles: hasFiles,
-          forkConversation,
-          authority,
-        })
+        try {
+          applied = await applySessionRewind({
+            ...target,
+            expectedPreviewToken: preview.previewToken,
+            applyFiles: hasFiles,
+            forkConversation,
+            authority,
+          })
+        } catch (error) {
+          if (current() && isRewindPreviewStaleError(error)) refreshRewoundWorkspaceFiles()
+          throw error
+        }
         if (current() && applied.filesReverted && !applied.forkedSession) {
           refreshRewoundWorkspaceFiles()
         }

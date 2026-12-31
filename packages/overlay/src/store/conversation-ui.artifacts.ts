@@ -103,6 +103,7 @@ export type ArtifactTreeDisplayState = {
   expandedDisclosures?: Record<string, boolean>
 }
 export type ConversationArtifactDisplayState = {
+  receiptExpanded?: boolean
   outputsExpanded?: boolean
   recordsExpanded?: boolean
   openOutputID?: string
