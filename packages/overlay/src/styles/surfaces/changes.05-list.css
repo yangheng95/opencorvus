@@ -15,7 +15,7 @@
   overscroll-behavior: contain;
 }
 
-.changes-list[data-grouped="true"][data-virtualized="false"] {
+.changes-list[data-virtualized="false"]:has(> .changes-list-group > .changes-group-header) {
   scroll-padding-block-start: calc(
     var(--ui-font-body) * var(--ui-line-height-tight) + 2 * var(--ui-gap-sm) + var(--oc-border-width)
   );

@@ -428,7 +428,6 @@ export function FileChangesView(props: FileChangesViewProps) {
                   ref={(element) => { refs.listEl = element }}
                   class="changes-list"
                   density="default"
-                  data-grouped={hasGroupLabels() ? "true" : "false"}
                   data-virtualized={shouldVirtualizeRows() ? "true" : "false"}
                   aria-label={t("section.files")}
                   aria-describedby={fileListVisible() && sharedVirtualGroup() ? sharedVirtualGroupID : undefined}
@@ -492,7 +491,11 @@ export function FileChangesView(props: FileChangesViewProps) {
                                           const isFilteredScope = () => visiblePaths().length < entry().group.changes.length
                                           const scopeDisabled = () => Boolean(props.git?.isScopeDisabled?.(scope()))
                                           return (
-                                            <div class="git-section-header">
+                                            <div class="git-section-header" onFocusIn={event => {
+                                              // A disclosure or bulk action owns focus independently of the row collection.
+                                              event.stopPropagation()
+                                              listState.selectionManager().setFocused(false)
+                                            }}>
                                               <button type="button" aria-expanded={!collapsed().has(key)}
                                                 data-git-scope-toggle={scope()}
                                                 onClick={() => toggleScope(key)} onKeyDown={event => event.stopPropagation()}>

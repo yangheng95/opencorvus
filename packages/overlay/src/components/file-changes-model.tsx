@@ -99,6 +99,15 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     else next.add(key)
     return next
   })
+  const revealRowGroup = (row: ChangeRowModel) => {
+    if (!row.group.gitScope) return
+    setCollapsed(current => {
+      if (!current.has(row.groupKey)) return current
+      const next = new Set(current)
+      next.delete(row.groupKey)
+      return next
+    })
+  }
   const fileControlsID = createUniqueId()
   const fileListID = createUniqueId()
   const filterKeyboardHintID = createUniqueId()
@@ -325,6 +334,16 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     getKey: () => (row: ChangeRowModel) => row.key,
     getTextValue: () => (row: ChangeRowModel) => row.searchText,
   })
+  // Collapsing a scope unmounts its rows but keeps them in the searchable collection.
+  // Reveal the keyboard target on entry as well as on a change of focused key.
+  createEffect(() => {
+    if (!props.git) return
+    const manager = listState.selectionManager()
+    if (!manager.isFocused()) return
+    const key = manager.focusedKey()
+    const row = key == null ? undefined : filteredByKey().get(key)
+    if (row) revealRowGroup(row)
+  })
   const selectedRow = createMemo(() => allRows().find((row) => row.key === selectedRowKey()) || null)
   const selectedDiffTarget = createMemo<DiffTarget | null>(() => {
     const row = selectedRow()
@@ -480,6 +499,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
 
   const focusExactRow = (row: ChangeRowModel) => {
     resetFilters()
+    revealRowGroup(row)
     setFileListVisible(true)
     setSelectedRowKey(row.key)
     window.requestAnimationFrame(() => {

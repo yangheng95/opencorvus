@@ -1956,6 +1956,10 @@ scope changes and exact Review focus. Selection resumes through its existing
 effect; an empty filter never asks the user to select an unavailable file.
 Explicitly clearing those filters returns keyboard focus to the connected file
 list so navigation and search can continue after the empty-state action unmounts.
+Git group header controls retain their own focus when showing or hiding rows.
+When keyboard navigation or an exact Review request focuses a record inside
+a collapsed group, Review expands that group to show the focused record. A
+preview selection alone leaves manually collapsed groups in place.
 Scope changes and exact Review focus keep the shared reset as a pure state reset.
 Incomplete Tool intervals expose their individual original comparisons through
 the recorded Session/Message/Part/file-index receipts. Each disclosure lazily
