@@ -96,6 +96,17 @@ export function parseRewindCursor(raw: unknown): number | null {
   return value
 }
 
+export function parseTaskActivity(raw: unknown) {
+  const value = requireObject(raw, "activity")
+  const runStartedAt = requireNonnegativeInteger(value.runStartedAt, "activity.runStartedAt")
+  const observedAt = requireNonnegativeInteger(value.observedAt, "activity.observedAt")
+  const elapsedMs = requireNonnegativeInteger(value.elapsedMs, "activity.elapsedMs")
+  if (typeof value.active !== "boolean" || observedAt < runStartedAt || elapsedMs > observedAt - runStartedAt) {
+    throw new Error("Invalid task activity interval")
+  }
+  return { active: value.active, runStartedAt, observedAt, elapsedMs }
+}
+
 export function transcriptActivityTimestamp(transcript: VisibleMessageWithParts[]): number {
   let activityAt = 0
   for (const message of transcript) {

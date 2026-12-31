@@ -163013,6 +163013,35 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "activity": {
+                      "properties": {
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "elapsedMs": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "observedAt": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "runStartedAt": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "runStartedAt",
+                        "elapsedMs",
+                        "observedAt",
+                        "active"
+                      ],
+                      "type": "object"
+                    },
                     "agentView": {
                       "properties": {
                         "messages": {
@@ -168463,6 +168492,7 @@
                   },
                   "required": [
                     "lastSequence",
+                    "activity",
                     "board",
                     "transcript",
                     "events",

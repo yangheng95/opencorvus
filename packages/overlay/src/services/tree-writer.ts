@@ -64,7 +64,7 @@ export { prepareConversationView } from "./tree/hydration"
 /** Top-level dispatcher. Unknown event types throw by design (rule 1:
  *  let-it-crash). Keeping the branches close together makes coverage
  *  auditable — every event type the overlay processes lives here. */
-export function applyEvent(event: ConversationEvent): void | false {
+export function applyEvent(event: ConversationEvent): void | false | "prior-occurrence" {
   const type: string = String(event?.type || "")
   if (!type) throw new Error("tree-writer: event missing type")
   if (type === "message.part.delta") return queuePartDelta(event)
@@ -74,7 +74,9 @@ export function applyEvent(event: ConversationEvent): void | false {
     const accepted = prepareSessionStatus(event)
     if (!accepted) return false
     flushBufferedPartDeltas()
-    return applyVisibleCardTreeEvent(() => handleSessionStatus(event, accepted))
+    applyVisibleCardTreeEvent(() => handleSessionStatus(event, accepted))
+    if (accepted.priorOccurrence) return "prior-occurrence"
+    return
   }
 
   // Exact board/interaction events must be handled before prefix pass-through

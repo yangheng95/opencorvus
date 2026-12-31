@@ -1,4 +1,4 @@
-import type { VisibleMessageWithParts } from "@opencorvus-ai/sdk"
+import type { TaskConversationResponse, VisibleMessageWithParts } from "@opencorvus-ai/sdk"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { eventTaskID, type ConversationEvent } from "./tree/event-identity"
 import { t } from "../utils/i18n"
@@ -41,53 +41,17 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
-export function latestTranscriptRunTiming(
-  transcript: VisibleMessageWithParts[],
-  rootSessionID?: string,
-): {
-  runStartedAt?: number
-  settledDurationMs?: number
-} {
-  let runStartedAt: number | undefined
-  const intervals: Array<[number, number]> = []
-  for (const { info } of transcript) {
-    const created = info.time.created
-    if (!Number.isFinite(created) || created <= 0) continue
-    if (info.role === "user") {
-      if (!rootSessionID || info.sessionID === rootSessionID) runStartedAt = Math.max(runStartedAt ?? 0, created)
-    } else {
-      const end = info.time.completed
-      if (Number.isFinite(end) && end > created) intervals.push([created, end])
-    }
-  }
-
-  // Count concurrent assistants once, clipping work already in progress at the root turn boundary.
-  let coveredThrough = runStartedAt ?? 0
-  let elapsedMs = 0
-  for (const [start, end] of intervals.sort(([a], [b]) => a - b)) {
-    if (end <= coveredThrough) continue
-    elapsedMs += end - Math.max(start, coveredThrough)
-    coveredThrough = end
-  }
-  return { runStartedAt, settledDurationMs: elapsedMs || undefined }
-}
-
 export function recordHydratedSelectedTaskActivity(input: {
   board: TaskBoard
   transcript: VisibleMessageWithParts[]
-  events?: readonly ConversationEvent[]
+  activity: TaskConversationResponse["activity"]
   taskID: string
 }): void {
-  const task = input.board.task
-  const timing = latestTranscriptRunTiming(input.transcript, task.sessionID)
   recordSelectedTaskSseSnapshot({
-    task,
+    task: input.board.task,
     taskID: input.taskID,
-    events: input.events,
-    active: task.status === "running",
+    activity: input.activity,
     activityAt: transcriptActivityTimestamp(input.transcript),
-    runStartedAt: timing.runStartedAt,
-    settledDurationMs: timing.settledDurationMs,
   })
 }
 

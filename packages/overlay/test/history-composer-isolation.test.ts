@@ -111,6 +111,7 @@ function history() {
     turnArtifacts: [],
     events: [],
     lastSequence: 7, lastLiveSequence: 0, liveEpoch: 1,
+    activity: { active: false, runStartedAt: 1000, observedAt: 1200, elapsedMs: 200 },
     eventReplay: { cursor: 7, latestSequence: 7, complete: true, limit: 8, sinceTimestamp: null },
     history: { oldestTimestamp: 1100, oldestOrderKey: orderKey, oldestMessageID: messageID, hasMore: false, limit: 8 },
   }

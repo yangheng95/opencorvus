@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { accumulateTaskActiveElapsedFromEvents } from "../src/services/task-runtime-activity"
-import { latestTranscriptRunTiming } from "../src/services/conversation-projection"
 import {
   commandPaletteMatchTier,
   presentCommandPaletteEntries,
@@ -8,47 +6,6 @@ import {
 } from "../src/components/command-palette-grouping"
 
 describe("Slices AG-AH overlay coherence contracts", () => {
-  test("AH-02: event-stream active elapsed preserves 40s+ stopped Task runs, excludes idle gaps, and resists mid-run guidance messages", () => {
-    const events = [
-      { type: "task.created", emittedAt: 1798335529422, payload: { taskID: "tsk_1" } },
-      { type: "agent.execution.lifecycle", emittedAt: 1798335534930, payload: { taskID: "tsk_1", status: { type: "streaming" } } },
-      { type: "task.settled", emittedAt: 1798335537725, payload: { taskID: "tsk_1" } },
-      // ~49s idle gap — must NOT be counted
-      { type: "task.message", emittedAt: 1798335586439, payload: { taskID: "tsk_1" } },
-      { type: "agent.execution.lifecycle", emittedAt: 1798335587253, payload: { taskID: "tsk_1", status: { type: "streaming" } } },
-      { type: "task.settled", emittedAt: 1798335591045, payload: { taskID: "tsk_1" } },
-      // ~26s idle gap — must NOT be counted
-      { type: "task.message", emittedAt: 1798335617563, payload: { taskID: "tsk_1" } },
-      { type: "agent.execution.lifecycle", emittedAt: 1798335618410, payload: { taskID: "tsk_1", status: { type: "streaming" } } },
-      { type: "interaction.requested", emittedAt: 1798335618835, payload: { taskID: "tsk_1" } },
-      { type: "artifact.persisted", emittedAt: 1798335627050, payload: { taskID: "tsk_1" } },
-      { type: "agent.coordination.requested", emittedAt: 1798335655829, payload: { taskID: "tsk_1" } },
-      { type: "task.stop.requested", emittedAt: 1798335657146, payload: { taskID: "tsk_1" } },
-      { type: "task.stop.settled", emittedAt: 1798335657449, payload: { taskID: "tsk_1" } },
-      // Foreign task event must be ignored
-      { type: "task.message", emittedAt: 1798335700000, payload: { taskID: "tsk_other" } },
-    ]
-    const result = accumulateTaskActiveElapsedFromEvents({ taskID: "tsk_1", events })
-    const expectedMs =
-      (1798335537725 - 1798335529422) +
-      (1798335591045 - 1798335586439) +
-      (1798335657449 - 1798335617563)
-    expect(result.elapsedMs).toBe(expectedMs)
-    expect(result.active).toBe(false)
-    expect(result.observedAt).toBe(1798335657449)
-
-    // Transcript fallback must ignore child-session guidance user messages when computing settled run duration
-    const transcript = [
-      { info: { id: "m1", role: "user", sessionID: "ses_root", time: { created: 1798335618059 } }, parts: [] },
-      { info: { id: "m2", role: "assistant", sessionID: "ses_worker", time: { created: 1798335627561, completed: 1798335657241 } }, parts: [] },
-      { info: { id: "m3", role: "user", sessionID: "ses_worker", time: { created: 1798335656078 } }, parts: [] },
-      { info: { id: "m4", role: "assistant", sessionID: "ses_root", time: { created: 1798335656130, completed: 1798335656763 } }, parts: [] },
-    ] as unknown as Parameters<typeof latestTranscriptRunTiming>[0]
-    const fallback = latestTranscriptRunTiming(transcript, "ses_root")
-    expect(fallback.runStartedAt).toBe(1798335618059)
-    expect(fallback.settledDurationMs).toBeGreaterThanOrEqual(29_680)
-  })
-
   test("AH-07: non-empty command palette queries rank visible word/prefix hits ahead of hidden metadata substrings", () => {
     const enEntries: PaletteCommandEntry[] = [
       {

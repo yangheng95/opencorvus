@@ -12,6 +12,7 @@ import {
   projectConversationView,
 } from "@/conversation/view"
 import { projectTaskTurnArtifacts } from "@/conversation/turn-artifacts"
+import { taskConversationActivity } from "@/conversation/task-activity"
 import {
   CONVERSATION_TAIL_MESSAGE_LIMIT,
   CONVERSATION_ACTIVITY_MEMBER_LIMIT,
@@ -205,6 +206,7 @@ export function TaskConversationRoutes() {
         return c.json({
           ...watermark,
           lastSequence: latestSequence,
+          activity: taskConversationActivity(board.task, latestSequence, rewindCursor),
           board,
           transcript: projectConversationTransportTranscript(transcript),
           events: eventPage.events,

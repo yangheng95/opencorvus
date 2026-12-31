@@ -49,6 +49,7 @@ const page = (cursor: number) => ({
 })
 const snapshot = () => ({
   ...page(500),
+  activity: { active: true, runStartedAt: 100, observedAt: 5040, elapsedMs: 4940 },
   lastSequence: 504, lastLiveSequence: 0, liveEpoch: 1,
   board,
   transcript: [],

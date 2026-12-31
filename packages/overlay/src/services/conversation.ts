@@ -44,7 +44,7 @@ import { preparePermissionInteractions } from "../utils/permission-interaction"
 import { prepareQuestionSnapshot } from "../utils/question-interaction"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
 import {
-  type EventReplay, parseEventReplay, requireArray, requireObject, parseConversationTurnArtifacts,
+  type EventReplay, parseEventReplay, parseTaskActivity, requireArray, requireObject, parseConversationTurnArtifacts,
   readConversationTurnArtifacts, parseRewindCursor,
 } from "./conversation-decode"
 import {
@@ -208,10 +208,9 @@ async function continueConversationReplay(
   assertActive: () => void,
   signal: AbortSignal,
   authority: ApiAuthority,
-  activityContext: { board: TaskBoard; transcript: VisibleMessageWithParts[]; events: ConversationEvent[] },
+  activityContext: { board: TaskBoard; transcript: VisibleMessageWithParts[]; activity: TaskConversationResponse["activity"] },
 ): Promise<EventReplay> {
   let replay = initialReplay
-  const replayedEvents = [...activityContext.events]
   while (!replay.complete) {
     assertActive()
     await waitForReplayTurn(signal)
@@ -240,13 +239,12 @@ async function continueConversationReplay(
       assertActive,
     })
     assertActive()
-    replayedEvents.push(...events)
     setTaskSequence(nextReplay.cursor)
     replay = nextReplay
   }
-  // A partial page can contain only older runs. Publish one duration for the complete snapshot.
+  // Publish the snapshot only after every replay page has been accepted.
   assertActive()
-  recordHydratedSelectedTaskActivity({ ...activityContext, events: replayedEvents, taskID })
+  recordHydratedSelectedTaskActivity({ ...activityContext, taskID })
   return replay
 }
 
@@ -308,6 +306,7 @@ export async function hydrateConversation(
     const view = requireObject(data?.view, "view")
     const agentView = requireObject(data?.agentView, "agentView") as unknown as ConversationAgentView
     const turnArtifacts = parseConversationTurnArtifacts(data?.turnArtifacts)
+    const activity = source.kind === "task" ? parseTaskActivity("activity" in data ? data.activity : undefined) : undefined
     const replay =
       source.kind === "task"
         ? parseEventReplay("eventReplay" in data ? data.eventReplay : undefined)
@@ -375,7 +374,7 @@ export async function hydrateConversation(
         ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority, {
             board: taskBoard,
             transcript,
-            events,
+            activity,
           })
         : replay
     assertActive()
@@ -431,6 +430,7 @@ export async function mergeLatestConversationTail(
     const turnArtifacts = parseConversationTurnArtifacts(data?.turnArtifacts)
     const history = parseHistoryState(data?.history)
     const replay = parseEventReplay(data?.eventReplay)
+    const activity = parseTaskActivity(data.activity)
     const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
     const watermark = readTaskWatermark(data)
     requireNonnegativeInteger(data?.lastSequence, "lastSequence")
@@ -477,7 +477,7 @@ export async function mergeLatestConversationTail(
     await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority, {
       board,
       transcript,
-      events,
+      activity,
     })
     assertActive()
     commitSelectedLiveCursor(watermark)

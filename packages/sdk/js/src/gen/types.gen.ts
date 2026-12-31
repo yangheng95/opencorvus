@@ -52875,6 +52875,12 @@ export type TaskConversationResponses = {
    * Task conversation hydrate payload
    */
   200: {
+    activity: {
+      active: boolean
+      elapsedMs: number
+      observedAt: number
+      runStartedAt: number
+    }
     agentView: {
       messages: Array<{
         agentID: string

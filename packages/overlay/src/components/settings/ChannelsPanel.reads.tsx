@@ -2,7 +2,7 @@ import type { ChannelListResponse } from "@opencorvus-ai/sdk"
 import { createSignal, createMemo, createComputed, on, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
 import { appStore } from "../../store/app"
-import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { currentProjectConfigRequestOptions } from "../../services/config"
 import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails } from "../../utils/error-details"
@@ -18,28 +18,6 @@ export interface ChannelNotice {
   key: string
   variables?: Record<string, string>
   details?: string
-}
-
-export function extractChannelFieldErrors(
-  error: unknown,
-  channelID: string,
-  fields: readonly Pick<ChannelEntry["fields"][number], "key">[],
-): Record<string, string> {
-  if (!(error instanceof ApiError) || error.status !== 400 || !error.body || typeof error.body !== "object") return {}
-  const record = error.body as { error?: unknown; data?: { issues?: unknown } }
-  const fieldKeys = new Set(fields.map((field) => field.key))
-  const matched = new Map<string, string>()
-  for (const issues of [record.error, record.data?.issues]) {
-    if (!Array.isArray(issues)) continue
-    for (const issue of issues) {
-      if (!issue || !Array.isArray(issue.path) || issue.path.length !== 3) continue
-      const [section, id, key] = issue.path
-      if (section !== "channel" || id !== channelID || !fieldKeys.has(key) || matched.has(key)) continue
-      const message = typeof issue.message === "string" ? issue.message.trim() : ""
-      if (message) matched.set(key, message)
-    }
-  }
-  return Object.fromEntries(matched)
 }
 
 export function createChannelReads(

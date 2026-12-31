@@ -91,6 +91,28 @@ function publishConfigReceipt(writer: ConfigWriter, observation: number, config:
   })
 }
 
+export function extractChannelFieldErrors(
+  error: unknown,
+  channelID: string,
+  fields: readonly { key: string }[],
+): Record<string, string> {
+  if (!(error instanceof ApiError) || error.status !== 400 || !error.body || typeof error.body !== "object") return {}
+  const record = error.body as { error?: unknown; data?: { issues?: unknown } }
+  const fieldKeys = new Set(fields.map((field) => field.key))
+  const matched = new Map<string, string>()
+  for (const issues of [record.error, record.data?.issues]) {
+    if (!Array.isArray(issues)) continue
+    for (const issue of issues) {
+      if (!issue || !Array.isArray(issue.path) || issue.path.length !== 3) continue
+      const [section, id, key] = issue.path
+      if (section !== "channel" || id !== channelID || !fieldKeys.has(key) || matched.has(key)) continue
+      const message = typeof issue.message === "string" ? issue.message.trim() : ""
+      if (message) matched.set(key, message)
+    }
+  }
+  return Object.fromEntries(matched)
+}
+
 export function committedConfigFromError(error: unknown): ConfigSnapshot | undefined {
   if (!(error instanceof ApiError)) return undefined
   return readConfigMutationReceipt(error.body)?.data.config

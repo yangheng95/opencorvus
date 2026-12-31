@@ -303,7 +303,8 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
   // Project only tree-owned events before router-specific side effects.
   // Board-only control-plane events continue to the Board refresh path without
   // entering the strict message-card writer.
-  if (conversationEventOwner(type) === "tree-writer" && applyTreeWriterEvent(event) === false) {
+  const projection = conversationEventOwner(type) === "tree-writer" ? applyTreeWriterEvent(event) : undefined
+  if (projection === false) {
     commitSelectedEvent(event, false)
     return true
   }
@@ -331,7 +332,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     if (sourceKey) applyLiveConversationAgentSessionStatus(sourceKey, event)
     const taskID = eventTaskID(event)
     if (taskID && taskID === activeTaskID()) scheduleBoard(BOARD_EVENT_DEBOUNCE)
-    commitSelectedEvent(event)
+    commitSelectedEvent(event, projection !== "prior-occurrence")
     return true
   }
 

@@ -223,6 +223,12 @@ export const TaskConversationBoard = TaskBoard.extend({
 
 export const TaskConversationHydration = z.object({
   lastSequence: z.number().int().nonnegative(),
+  activity: z.object({
+    runStartedAt: z.number().int().nonnegative(),
+    elapsedMs: z.number().int().nonnegative(),
+    observedAt: z.number().int().nonnegative(),
+    active: z.boolean(),
+  }),
   board: TaskConversationBoard,
   transcript: MessageVisibleWithPartsArray,
   events: TaskEvent.array(),

@@ -37,6 +37,8 @@ test("609 rounds and 1561 large logs hydrate a pageable conversation and resolve
   const raw = JSON.parse(new TextDecoder().decode(bytes))
   expect(response.status, JSON.stringify(raw).slice(0, 300)).toBe(200)
   const page = TaskConversationHydration.parse(raw)
+  const short = TaskConversationHydration.parse(await (await get("?tail_limit=8")).json())
+  expect(short.activity).toEqual(page.activity)
   const failure = page.events.find((event) => event.type === "task.infrastructure.failed")
   expect(failure?.causation_id).toEqual(failure?.correlation_id)
   expect(failure?.causation_id).toEqual(expect.stringMatching(/^art/))

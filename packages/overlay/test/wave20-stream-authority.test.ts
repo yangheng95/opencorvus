@@ -88,6 +88,7 @@ const history = {
 }
 const snapshot = () => ({
   board: { ...board },
+  activity: { active: true, runStartedAt: 100, observedAt: 1000, elapsedMs: 900 },
   events: [],
   transcript: [],
   view: { sessions: [], messages: [] },

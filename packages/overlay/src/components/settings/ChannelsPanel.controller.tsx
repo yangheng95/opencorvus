@@ -7,7 +7,7 @@ import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
-  committedConfigFromError, currentProjectConfigRequestOptions, isChannelFieldsDraftDirty,
+  committedConfigFromError, currentProjectConfigRequestOptions, extractChannelFieldErrors, isChannelFieldsDraftDirty,
   isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue, validateChannelRequiredFields,
 } from "../../services/config"
 import { formatErrorDetails } from "../../utils/error-details"
@@ -22,7 +22,7 @@ import { showAppDialog } from "../../services/app-dialog"
 import { setUnsavedExitGuardState } from "../../services/unsaved-exit-guard"
 import { resolveChannelEditReturnTarget } from "./channel-focus"
 import {
-  createChannelReads, extractChannelFieldErrors, type ChannelsPanelProps, type ChannelNotice, type ChannelNoticeTone,
+  createChannelReads, type ChannelsPanelProps, type ChannelNotice, type ChannelNoticeTone,
 } from "./ChannelsPanel.reads"
 export type { ChannelEntry, ChannelsPanelProps } from "./ChannelsPanel.reads"
 

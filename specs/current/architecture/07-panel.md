@@ -6995,6 +6995,15 @@ elapsed time beside the separate outcome indicator. The activity caption's
 visibility is derived once in TaskStatusHeader and shared by its rendered text,
 accessible label and tooltip. A settled terminal header exposes its elapsed time
 beside the outcome indicator without an additional hidden activity caption.
+Task conversation hydration supplies `activity` with the run start, last
+transition time, active duration and whether the segment is open. These
+facts cover the Task's protocol up to the board sequence and rewind cursor,
+independent of the page of messages and events loaded for display. The
+latest root user input bounds the run. Parallel workers and retries share
+one interval. Task settlement and stop settlement close it. The selected
+stream continues from the accepted snapshot. A late terminal event for a
+superseded execution can settle its own card and advance the cursor without
+advancing the current execution's clock.
 That outcome does not establish business deliverable acceptance; Mission
 acceptance remains an evidence judgment outside the activity projection.
 The active Composer context identifies an actual selected Task as `Task`,
