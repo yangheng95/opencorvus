@@ -1,6 +1,8 @@
 import { captureApiAuthority, assertApiAuthorityCurrent } from "../services/api"
+import { readZipDirectory } from "@opencorvus-ai/util/zip-archive"
+import { readFileOriginal } from "../components/FileEditorPane.io"
 import { boardStore } from "../store/board"
-import { fileEditorRevealRevision, selectedFileTarget, openFileReference } from "../services/file-workbench"
+import { fileEditorRevealRevision, selectedFileTarget, openFileReference, openSourceFileEditor } from "../services/file-workbench"
 import { closeArtifactWorkspace } from "../utils/top-layer"
 import {
   ownsWorkspaceSelection,
@@ -9,7 +11,7 @@ import {
   openProjectFile,
 } from "../services/workspace"
 import { showAppDialog } from "../services/app-dialog"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { openImagePreview } from "../services/image-preview"
 import { runMainAsync } from "./diagnostics"
 import { openHistoryCitation } from "../components/HistoryCitation"
@@ -21,7 +23,7 @@ import {
   fileReferenceReveal,
 } from "../utils/file-reference"
 import { cardTreeStore } from "../store/card-tree"
-import { citedProjectPaths } from "../utils/conversation-source"
+import { citedFileTargets, type CitedFileTarget } from "../utils/conversation-source"
 import { resolveDocumentFilePath } from "../utils/server-path"
 import { listenerOpts, moduleTeardown } from "./lifetime"
 import { openAttachmentPreview } from "../services/attachment-preview"
@@ -37,10 +39,20 @@ import { formatErrorSummary } from "../utils/error-details"
 import { createRoot, createEffect } from "solid-js"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 
+function citationLabel(target: CitedFileTarget) {
+  const archive = target.archive
+  if (!archive) return target.path
+  const number = new Intl.NumberFormat(localeTag())
+  const member = t("zip_preview.position", { position: number.format(archive.member.index + 1) })
+  const source = t("chat.source_attachment_reference", { number: number.format(archive.number) })
+  const excerpt = archive.excerpt?.replace(/\s+/g, " ").trim().slice(0, 55)
+  return [source, member, excerpt, archive.title, archive.member.path].filter(Boolean).join(" · ")
+}
+
 async function openRenderedLink(
   element: HTMLElement,
-  open: (source?: string) => void | Promise<void>,
-  paths?: string[],
+  open: (source?: CitedFileTarget) => void | Promise<void>,
+  resolve?: (authority: ReturnType<typeof captureApiAuthority>) => Promise<CitedFileTarget[]>,
 ): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
@@ -49,26 +61,29 @@ async function openRenderedLink(
   const workspace = element.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
   if (workspace) closeArtifactWorkspace(workspace)
   if (document.fullscreenElement?.contains(element)) await document.exitFullscreen()
+  const targets = resolve ? await resolve(authority) : undefined
   assertApiAuthorityCurrent(authority)
   if (!ownsWorkspaceSelection(epoch) || fileEditorRevealRevision() !== reveal) return
-  if (paths && paths.length > 1) {
+  if (targets && targets.length > 1) {
     const choice = await showAppDialog({
       title: t("file_editor.choose_source"),
       select: true,
       selectLabel: t("file_editor.source_path"),
-      selectOptions: paths.map((value) => ({ value, label: value })),
-      selectValue: paths[0],
+      selectOptions: targets.map((target, index) => ({ value: String(index), label: citationLabel(target) })),
+      selectValue: "0",
       cancel: true,
       okLabel: t("common.open"),
       returnFocusTarget: () => (element.isConnected ? element : null),
     })
-    if (!choice.confirmed || !choice.value || !paths.includes(choice.value)) return
+    if (!choice.confirmed || !choice.value) return
+    const selected = targets[Number(choice.value)]
+    if (!selected) return
     assertApiAuthorityCurrent(authority)
     if (!ownsWorkspaceSelection(epoch) || fileEditorRevealRevision() !== reveal) return
-    await open(choice.value)
+    await open(selected)
     return
   }
-  await open(paths?.[0])
+  await open(targets?.[0])
 }
 
 // Delegate clicks on rendered-markdown file links (see utils/markdown.ts —
@@ -122,7 +137,7 @@ export function installContentDelegation() {
           ? { target: documentTarget, position: captureFileDocumentPosition(preview, link, reference.path) }
           : undefined
       const owner =
-        codeReference && !preview && reference.line
+        codeReference && !preview
           ? link.closest<HTMLElement>("[data-quotation-message][data-quotation-session]")
           : null
       const bubble = owner?.closest<HTMLElement>("[data-card-id]")
@@ -130,14 +145,18 @@ export function installContentDelegation() {
         bubble?.dataset.cardId && bubble.dataset.role !== "user"
           ? cardTreeStore.cards[bubble.dataset.cardId]
           : undefined
-      const paths =
-        card && owner?.dataset.quotationSession && owner.dataset.quotationMessage
-          ? citedProjectPaths(
-              reference,
-              activeDirectory().trim(),
-              card.parts,
-              owner.dataset.quotationSession,
-              owner.dataset.quotationMessage,
+      const directory = activeDirectory().trim()
+      const sessionID = owner?.dataset.quotationSession
+      const messageID = owner?.dataset.quotationMessage
+      const targets =
+        card && directory && sessionID && messageID
+          ? (authority: ReturnType<typeof captureApiAuthority>) => citedFileTargets(
+              reference, directory, card.parts, sessionID, messageID,
+              async (path) => {
+                const signal = moduleTeardown.signal
+                const blob = await readFileOriginal({ path, directory, sourceAbsolutePath: path }, authority, signal)
+                return readZipDirectory(blob, signal)
+              },
             )
           : undefined
       runMainAsync(codeReference ? "workspace.open-file-link" : "workspace.open-project-file", () =>
@@ -145,7 +164,12 @@ export function installContentDelegation() {
           link,
           async (source) => {
             if (codeReference) {
-              await openPathInSelectedEditor(source ?? reference.path, reference, documentOrigin)
+              if (source?.archive) {
+                await openSourceFileEditor(source.path, { directory }, undefined,
+                  source.archive.title, { zipMember: source.archive.member })
+                return
+              }
+              await openPathInSelectedEditor(source?.path ?? reference.path, reference, documentOrigin)
               return
             }
             if (documentOrigin) {
@@ -160,7 +184,7 @@ export function installContentDelegation() {
               await openProjectFile(reference.path, reference)
             }
           },
-          paths,
+          targets,
         ),
       )
     },

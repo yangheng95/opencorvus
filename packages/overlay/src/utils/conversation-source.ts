@@ -1,4 +1,5 @@
 import type { SourceFilePart } from "@opencorvus-ai/sdk"
+import { isZipArchive, zipMemberPreviewMime, zipMemberSymbol, type ZipDirectory, type ZipMemberLocation } from "@opencorvus-ai/util/zip-archive"
 import type { FileReference } from "./file-reference"
 import { isWindowsPath } from "./server-path"
 import { relativePathFrom } from "./tool"
@@ -28,25 +29,55 @@ export function isConversationSourcePart<T>(part: T): part is T & ConversationSo
   return part.type === "source-url" || part?.type === "source-document" || part?.type === "source-file"
 }
 
-/** Resolve a shorthand line citation only from earlier evidence in its own answer. */
-export function citedProjectPaths(
+export type CitedFileTarget = {
+  path: string
+  archive?: { title: string; number: number; member: ZipMemberLocation; excerpt?: string }
+}
+
+/** Only a source preceding the answer in its own session can disambiguate a codespan. */
+export async function citedFileTargets(
   reference: FileReference,
   directory: string,
   parts: readonly { type: string; messageID?: string; sessionID?: string }[],
   sessionID: string,
   messageID: string,
-): string[] {
-  if (!reference.line || /[\\/]/.test(reference.path)) return []
+  loadDirectory: (path: string) => Promise<ZipDirectory>,
+): Promise<CitedFileTarget[]> {
+  const lineCitation = reference.line && !/[\\/]/.test(reference.path)
+  if (!lineCitation && (reference.line || !reference.path.includes("/"))) return []
   const windows = isWindowsPath(directory)
   const key = (path: string) => windows ? path.toLowerCase() : path
   const name = key(reference.path)
-  const matches = new Map<string, string>()
+  const projects = new Map<string, CitedFileTarget>()
+  const archives = new Map<string, { title: string; excerpts: Map<string, string> }>()
   for (const part of parts) {
     if (part.sessionID !== sessionID) continue
-    if (part.type === "text" && part.messageID === messageID) return [...matches.values()]
-    if (!isConversationSourcePart(part) || part.type !== "source-file" || part.origin === "attachment" || !part.path) continue
+    if (part.type === "text" && part.messageID === messageID) {
+      const matches: CitedFileTarget[] = []
+      let number = 0
+      for (const [path, archive] of archives) {
+        number++
+        const directory = await loadDirectory(path)
+        for (const entry of directory.entries) {
+          if (entry.path !== reference.path || !zipMemberPreviewMime(entry)) continue
+          const member = { index: entry.index, path: entry.path }
+          matches.push({ path, archive: {
+            title: archive.title, number, member, excerpt: archive.excerpts.get(zipMemberSymbol(member)),
+          } })
+        }
+      }
+      return [...matches, ...projects.values()]
+    }
+    if (!isConversationSourcePart(part) || part.type !== "source-file" || !part.path) continue
+    if (part.origin === "attachment") {
+      if (lineCitation || part.provider !== "opencorvus-read" || !part.title || !isZipArchive(undefined, part.title)) continue
+      const archive = archives.get(part.path) ?? { title: part.title, excerpts: new Map<string, string>() }
+      if (part.symbol && part.snippet) archive.excerpts.set(part.symbol, part.snippet)
+      archives.set(part.path, archive)
+      continue
+    }
     const path = relativePathFrom(directory, part.path)
-    if (path && key(path.slice(path.lastIndexOf("/") + 1)) === name) matches.set(key(path), path)
+    if (path && key(lineCitation ? path.slice(path.lastIndexOf("/") + 1) : path) === name) projects.set(key(path), { path })
   }
   return []
 }

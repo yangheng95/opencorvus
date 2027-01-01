@@ -134,6 +134,7 @@ export interface FileEditorRevealState {
   readonly revision: number
   readonly tabID: string | null
   readonly split: boolean
+  readonly zipMember?: import("@opencorvus-ai/util/zip-archive").ZipMemberLocation
 }
 
 export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetForTab }: FileTabRegistry) {
@@ -340,7 +341,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     authority: ApiAuthority
     boundary?: FileEditorCommitBoundary
     reveal?: boolean
-    revealTarget?: () => { tabID: string | null; split?: boolean } | null
+    revealTarget?: () => { tabID: string | null; split?: boolean; zipMember?: FileEditorRevealState["zipMember"] } | null
     blockedTabID?: string
     passive?: boolean
   }): Promise<boolean> {
@@ -377,6 +378,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
             revision: value.revision + 1,
             tabID: target ? target.tabID : null,
             split: Boolean(target?.split),
+            zipMember: target?.zipMember,
           }))
         }
       })

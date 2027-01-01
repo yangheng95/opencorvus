@@ -14,6 +14,7 @@ import {
 
 export interface OpenFileEditorOptions {
   split?: boolean
+  zipMember?: import("@opencorvus-ai/util/zip-archive").ZipMemberLocation
   /** Passive background layout restoration must not steal focus or supersede user navigation. */
   passive?: boolean
 }
@@ -151,7 +152,7 @@ export function createFileDocuments(
         authority,
         boundary,
         reveal: effectiveReveal,
-        revealTarget: () => ({ tabID: existing.id, split: openInSplit }),
+        revealTarget: () => ({ tabID: existing.id, split: openInSplit, zipMember: options?.zipMember }),
         blockedTabID: existing.id,
         passive,
       })
@@ -175,7 +176,7 @@ export function createFileDocuments(
       authority,
       boundary,
       reveal: effectiveReveal,
-      revealTarget: () => ({ tabID: createdID, split: openInSplit }),
+      revealTarget: () => ({ tabID: createdID, split: openInSplit, zipMember: options?.zipMember }),
       passive,
     })
   }

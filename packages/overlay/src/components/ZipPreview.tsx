@@ -23,11 +23,16 @@ export interface ZipPreviewSource {
 
 type AcceptedZip = { blob: Blob; directory: ZipDirectory; readingID: string }
 
-export function ZipPreview(props: { name: string; source: ZipPreviewSource; defaultOpen?: boolean }) {
+export function ZipPreview(props: {
+  name: string
+  source: ZipPreviewSource
+  defaultOpen?: boolean
+  revealMember?: Pick<ZipMember, "index" | "path">
+}) {
   const [open, setOpen] = createSignal(Boolean(props.defaultOpen))
   const [archive, setArchive] = createSignal<AcceptedZip>()
   const directory = () => archive()?.directory
-  const [selected, setSelected] = createSignal<{ archive: AcceptedZip; member: ZipMember; trigger: HTMLButtonElement; source: ZipPreviewSource }>()
+  const [selected, setSelected] = createSignal<{ archive: AcceptedZip; member: ZipMember; trigger: HTMLElement; source: ZipPreviewSource }>()
   const [memberOpen, setMemberOpen] = createSignal(false)
   const [failure, setFailure] = createSignal<unknown>()
   const [loading, setLoading] = createSignal(false)
@@ -42,17 +47,23 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
   let members: HTMLDivElement | undefined
   let trigger: HTMLElement | undefined
   const retire = () => { controller?.abort(); controller = undefined; setLoading(false); setMemberOpen(false); setSelected(undefined); setArchive(undefined) }
-  createEffect(on([() => props.source, () => Boolean(props.defaultOpen)], ([, startOpen]) => {
+  createEffect(on([() => props.source, () => Boolean(props.defaultOpen), () => props.revealMember], ([source, auto, request], previous) => {
+    if (!request && previous && previous[0] === source && previous[1] === auto) return
     retire()
     setFailure(undefined)
+    const startOpen = auto || !!request
     setOpen(startOpen)
     setQuery("")
-    if (startOpen) untrack(() => void read())
+    if (startOpen) untrack(() => void read(undefined, request))
   }))
   onCleanup(retire)
   const bytes = (value: number) => new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value)
   const count = (value: number) => new Intl.NumberFormat(localeTag()).format(value)
-  async function read(retryOrigin?: HTMLButtonElement) {
+  function selectMember(archive: AcceptedZip, member: ZipMember, origin: HTMLElement) {
+    setSelected({ archive, member, trigger: origin, source: props.source })
+    setMemberOpen(true)
+  }
+  async function read(retryOrigin?: HTMLButtonElement, request?: typeof props.revealMember) {
     if (loading()) return
     const source = props.source
     const action = new AbortController()
@@ -65,8 +76,17 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
       const value = await readZipDirectory(blob, action.signal)
       if (owns()) {
         const restoreFocus = retryOrigin && document.activeElement === retryOrigin
-        setArchive({ blob, directory: value, readingID: randomUUID() })
+        const accepted = { blob, directory: value, readingID: randomUUID() }
+        setArchive(accepted)
         setFailure(undefined)
+        if (request && props.revealMember === request && trigger?.isConnected) {
+          const member = value.entries[request.index]
+          if (!member || member.path !== request.path || !zipMemberPreviewMime(member)) {
+            throw new ZipPreviewError("MEMBER_CHANGED")
+          }
+          selectMember(accepted, member, trigger)
+          return
+        }
         if (restoreFocus) queueMicrotask(() => {
           if (props.source === source && !action.signal.aborted &&
               (document.activeElement === retryOrigin || (!retryOrigin.isConnected && document.activeElement === document.body))) {
@@ -103,7 +123,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
             {(error) => <Feedback tone="error" details={formatErrorDetails(error())} actions={
               <Button type="button" variant="outline" size="sm" tone="neutral"
                 aria-disabled={loading() || undefined} aria-busy={loading() || undefined}
-                aria-label={`${t("file.retry_preview")}: ${props.name}`} onClick={(event) => void read(event.currentTarget)}>
+                aria-label={`${t("file.retry_preview")}: ${props.name}`} onClick={(event) => void read(event.currentTarget, props.revealMember)}>
                 {t(loading() ? "common.retrying" : "file.retry_preview")}
               </Button>
             }>{failureLabel()}</Feedback>}
@@ -135,10 +155,7 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
                     <td><Show when={zipMemberPreviewMime(entry)} fallback={<span class="zip-preview__path">{entry.path}</span>}>
                       <Button type="button" variant="ghost" size="sm" tone="neutral" class="zip-preview__member"
                         aria-label={t("zip_preview.read_named", { name: entry.path, position: count(entry.index + 1) })}
-                        onClick={(event) => {
-                          setSelected({ archive: archive()!, member: entry, trigger: event.currentTarget, source: props.source })
-                          setMemberOpen(true)
-                        }}>
+                        onClick={(event) => selectMember(archive()!, entry, event.currentTarget)}>
                         {entry.path}
                       </Button>
                     </Show>

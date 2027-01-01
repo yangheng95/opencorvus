@@ -2,7 +2,7 @@ import { imageRegion } from "./read-image-region"
 import { mapBounded } from "@/util/queue"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
-import { isZipArchive, readZipDirectory, readZipMember, ZIP_PREVIEW_LIMITS, zipMemberPreviewMime } from "@opencorvus-ai/util/zip-archive"
+import { isZipArchive, readZipDirectory, readZipMember, ZIP_PREVIEW_LIMITS, zipMemberPreviewMime, zipMemberSymbol } from "@opencorvus-ai/util/zip-archive"
 import * as path from "path"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
@@ -200,7 +200,7 @@ export async function readObservedTextPage(input: {
     if (!mime?.startsWith("text/")) throw new Error(`ZIP member ${zipMember} is not readable text`)
     const content = await readZipMember(blob, member, ctx.abort)
     const page = readTextFilePageContent(new Uint8Array(await content.arrayBuffer()), window, member.path, mime)
-    return { page, key, revision, archive: { symbol: `${zipMember} · ${member.path}` } }
+    return { page, key, revision, archive: { symbol: zipMemberSymbol(member) } }
   }
   const page = await files.readTextPage(filepath, { ...window, mime: original?.mime, signal: ctx.abort, onBytes: observe })
   verifier?.finish()

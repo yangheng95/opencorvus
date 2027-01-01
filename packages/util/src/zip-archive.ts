@@ -19,6 +19,13 @@ export interface ZipMember {
   bytes: number
 }
 
+export type ZipMemberLocation = Pick<ZipMember, "index" | "path">
+
+/** Source citations display the same one-based directory number as the reader. */
+export function zipMemberSymbol(member: ZipMemberLocation): string {
+  return `${member.index + 1} · ${member.path}`
+}
+
 export interface ZipDirectory {
   entries: ZipMember[]
   files: number

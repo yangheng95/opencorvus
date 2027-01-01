@@ -1,6 +1,7 @@
 import { Match, Show, Suspense, Switch } from "solid-js"
 import {
   fileEditorAdmissionPhase,
+  fileEditorReveal,
   fileEditorReserved,
   workspaceJsonTreeStateKey,
 } from "../services/file-workbench"
@@ -214,7 +215,10 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
               <Show when={!zipSource()}><Icon name={fileIconName(fileTitle())} size="medium" /></Show>
               <Show when={!zipSource()}><p>{t(projectBinary() ? "file_editor.binary_download_hint" : "file_editor.binary")}</p></Show>
               <Show when={binarySizeLabel()}>{(size) => <p>{size()}</p>}</Show>
-              <Show when={zipSource()}>{(source) => <ZipPreview name={fileTitle()} source={source()} />}</Show>
+              <Show when={zipSource()}>{(source) => (
+                <ZipPreview name={fileTitle()} source={source()}
+                  revealMember={fileEditorReveal().tabID === props.tabID ? fileEditorReveal().zipMember : undefined} />
+              )}</Show>
               <Show when={projectBinary()}>{originalDownload()}</Show>
             </div>
           }>

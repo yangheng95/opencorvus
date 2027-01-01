@@ -1052,7 +1052,9 @@ path-like citations. They retain the same project/document origin, exact decoded
 filename and existing cited line/column/range grammar as other known files.
 Inline conversation and artifact Markdown has no containing-file base. The
 shared Chat/Work guidance and publication tool therefore describe local file
-links and path-like inline code as current-project identities. Content presented
+links and path-like inline code as current-project identities. When the same
+answer cites a read from an attached ZIP, an inline code path can also identify
+an exact archive member as described below. Content presented
 from a saved Markdown file resolves that file's document-relative references
 before presenting actionable links inline; its disk content may retain those
 references. A verbatim relative spelling can be explained in a fenced code block
@@ -5082,7 +5084,16 @@ images keep the existing reading size. Mixed reads retain their text and files.
 Within one read, file labels follow the ordered source occurrences for each
 attachment path. This preserves distinct upload names when bytes are shared.
 For a ZIP member the source symbol adds its directory number and path while
-the original archive remains the open target.
+the original archive remains the open target. A conversation codespan matching
+the complete member path can reveal that member from an archive read earlier
+within the same answer and session, including a directory listing. On activation
+the reader checks each referenced ZIP directory for that exact path and uses
+the original source symbol to associate a saved excerpt when available.
+Distinct archive paths, directory numbers
+and cited project files remain separate choices. The read-only workbench
+checks the member's exact name at that directory position before presenting
+it. The reveal belongs to the selected tab. Explicit Markdown links and
+document-relative links keep their authored destinations.
 The changing Raw/Readable action is an ordinary button; choosing a format reveals
 an initially collapsed payload through its existing expansion state. Output's
 bounded preview keeps its independent full-height expansion. Controls reference

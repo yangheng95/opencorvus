@@ -2,9 +2,10 @@ import { expect, test } from "bun:test"
 import { fileReferenceRange, fileReferenceReveal, parseFileReference } from "../src/utils/file-reference"
 import { markdownProjectFileReference } from "../src/utils/markdown"
 import { resolveDocumentFilePath } from "../src/utils/server-path"
-import { citedProjectPaths } from "../src/utils/conversation-source"
+import { citedFileTargets } from "../src/utils/conversation-source"
 
-test("line citations select the exact earlier project sources within the answer's session", () => {
+test("line citations select the exact earlier project sources within the answer's session", async () => {
+  const directory = async () => ({ entries: [], files: 0, directories: 0, logicalDirectories: 0, bytes: 0 })
   const source = (path: string, sessionID = "here") => ({ type: "source-file", sessionID, path, sourceId: path })
   const answer = { type: "text", sessionID: "here", messageID: "answer" }
   const parts = [
@@ -17,14 +18,40 @@ test("line citations select the exact earlier project sources within the answer'
     answer,
     source("/project/future/app.js"),
   ]
-  expect(citedProjectPaths(parseFileReference("app.js:182–184"), "/project", parts, "here", "answer"))
-    .toEqual(["src/app.js"])
+  expect(await citedFileTargets(parseFileReference("app.js:182–184"), "/project", parts, "here", "answer", directory))
+    .toEqual([{ path: "src/app.js" }])
   const paths = [source("C:\\repo\\甲\\App.js"), source("C:/repo/乙/app.js"), answer]
-  expect(citedProjectPaths(parseFileReference("app.js#L43"), "c:/REPO", paths, "here", "answer"))
-    .toEqual(["甲/App.js", "乙/app.js"])
+  expect(await citedFileTargets(parseFileReference("app.js#L43"), "c:/REPO", paths, "here", "answer", directory))
+    .toEqual([{ path: "甲/App.js" }, { path: "乙/app.js" }])
   const network = [source("\\\\host\\share\\图表\\app.js"), answer]
-  expect(citedProjectPaths(parseFileReference("app.js:54:5"), "//HOST/share", network, "here", "answer"))
-    .toEqual(["图表/app.js"])
+  expect(await citedFileTargets(parseFileReference("app.js:54:5"), "//HOST/share", network, "here", "answer", directory))
+    .toEqual([{ path: "图表/app.js" }])
+})
+
+test("cited member paths keep directory positions and original archives distinct within the current answer", async () => {
+  const path = "回执/登记.csv"
+  const item = (file: string, position: number, sessionID = "current") => ({
+    type: "source-file", origin: "attachment", provider: "opencorvus-read", sourceId: file + position,
+    path: file, title: "报名.zip", sessionID, symbol: `${position} · ${path}`, snippet: "报名表",
+  })
+  const original = item("/data/a.zip", 2)
+  const parts = [
+    item("/data/other.zip", 2, "other"), original, original, item("/data/a.zip", 4), item("/data/b.zip", 4),
+    { type: "source-file", path: "/project/回执/登记.csv", sessionID: "current", sourceId: "local" },
+    { type: "text", messageID: "answer", sessionID: "current" }, item("/data/future.zip", 4),
+  ]
+  const directory = async () => ({
+    entries: ["规则.txt", path, "往年/登记.csv", path].map((path, index) =>
+      ({ path, index, directory: false, encrypted: false, bytes: 20 })),
+    files: 4, directories: 0, logicalDirectories: 2, bytes: 80,
+  })
+  expect(await citedFileTargets(parseFileReference(path), "/project", parts, "current", "answer", directory)).toEqual([
+    { path: "/data/a.zip", archive: { title: "报名.zip", number: 1, member: { index: 1, path }, excerpt: "报名表" } },
+    { path: "/data/a.zip", archive: { title: "报名.zip", number: 1, member: { index: 3, path }, excerpt: "报名表" } },
+    { path: "/data/b.zip", archive: { title: "报名.zip", number: 2, member: { index: 1, path }, excerpt: undefined } },
+    { path: "/data/b.zip", archive: { title: "报名.zip", number: 2, member: { index: 3, path }, excerpt: "报名表" } },
+    { path },
+  ])
 })
 
 test.each([
