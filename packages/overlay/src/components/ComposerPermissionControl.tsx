@@ -1,18 +1,23 @@
 // The toolbar controls label visibility as its available width changes.
 // The glyph and accessible name preserve the confirmed mode or its availability.
 
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import type { Disclosure } from "../solid/disclosure"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon, type IconName } from "./ui/Icon"
 import { Button } from "./ui/Button"
+import { Feedback } from "./ui/Feedback"
+import { appStore } from "../store/app"
+import { boardStore } from "../store/board"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
 import {
   confirmedSecurity, modeOptions, pendingSecurity, permissionModeLoading, permissionModeWriteIssue, presetOptions,
+  permissionModeIssue, refreshPermissionMode,
   scopeLabel, securityScope, securitySummary, setPermissionMode, setSecurityPreset, type PermissionMode,
 } from "../services/permission-mode"
 
@@ -67,12 +72,17 @@ export interface ComposerPermissionControlProps {
 
 export function ComposerPermissionControl(props: ComposerPermissionControlProps): JSX.Element {
   let trigger: HTMLButtonElement | undefined
+  const [read, setRead] = createSignal<{ authority: ReturnType<typeof captureApiAuthority>; epoch: number }>()
+  const refreshing = () => {
+    const active = read()
+    return !!active && isApiAuthorityCurrent(active.authority) && active.epoch === boardStore.selectEpoch
+  }
   const security = createMemo(confirmedSecurity)
   const mode = () => security()?.permissionMode
-  const loading = () => !mode() && permissionModeLoading()
+  const loading = () => refreshing() || (!mode() && permissionModeLoading())
   const preset = () => security()?.securityPreset
   const readOnly = () => preset() === "read-only" || security()?.sandboxMode === "read-only"
-  const disabled = () => props.disabled || !mode()
+  const disabled = () => props.disabled || refreshing() || !mode()
   const modes = createMemo(() => modeOptions().map(option => ({ ...option, icon: MODE_ICON[option.value] })))
   const presets = createMemo(() => presetOptions().map(option => ({
     ...option, icon: MODE_ICON[option.permissionMode], title: t("permissions.security.preset_hint"),
@@ -105,6 +115,26 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
         details: formatErrorDetails(error),
       })
     })
+  }
+
+  async function reloadPermissions() {
+    if (props.disabled || !appStore.connected || refreshing()) return
+    const request = { authority: captureApiAuthority(), epoch: boardStore.selectEpoch }
+    setRead(request)
+    try {
+      await refreshPermissionMode({ surface: "composer", reload: true })
+    } catch (error) {
+      if (read() === request && refreshing() && trigger?.isConnected) {
+        reportError({
+          id: "composer-permission-control:reload",
+          title: t("permissions.title"),
+          message: formatErrorSummary(error),
+          details: formatErrorDetails(error),
+        })
+      }
+    } finally {
+      if (read() === request) setRead(undefined)
+    }
   }
 
   return (
@@ -148,6 +178,13 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class="composer-attachment-menu">
+          <Show when={permissionModeIssue()}>
+            {(issue) => (
+              <Feedback tone="error" details={formatErrorDetails(issue().cause)}>
+                {t("permissions.mode_configuration_failed")}
+              </Feedback>
+            )}
+          </Show>
           <SecurityChoices
             label={`${t("permissions.security.preset")} · ${scopeLabel(securityScope())}`}
             prefix="composer-security-preset"
@@ -166,6 +203,16 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
             select={setPermissionMode}
           />
           <DropdownMenu.Separator />
+          <DropdownMenu.Item
+            as="button"
+            type="button"
+            class="composer-attachment-menu-item"
+            disabled={!appStore.connected || refreshing()}
+            onSelect={() => void reloadPermissions()}
+          >
+            <Icon name={refreshing() ? "loading" : "refresh"} size="medium" />
+            <span>{t(refreshing() ? "common.loading" : "permissions.mode_reload")}</span>
+          </DropdownMenu.Item>
           <DropdownMenu.Item
             as="button"
             type="button"

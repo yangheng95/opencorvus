@@ -519,7 +519,12 @@
   overscroll-behavior: contain;
 }
 
-.composer-parallelism-menu .oc-feedback__diagnostic {
+.composer-attachment-menu .oc-feedback__diagnostic {
+  max-inline-size: min(65vw, calc(480px * var(--ui-scale)));
+  overflow-wrap: anywhere;
+}
+
+:is(.composer-attachment-menu, .composer-parallelism-menu) .oc-feedback__diagnostic {
   max-height: min(30vh, calc(200px * var(--ui-scale)));
   overflow: auto;
   overscroll-behavior: contain;

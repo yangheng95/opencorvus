@@ -9742,10 +9742,11 @@ or unrecognized mode remains unavailable; neither surface substitutes Full
 access. The Composer retains its settings entry while mode choices wait for a
 confirmed value. Reselecting the open project while startup is incomplete reads
 missing configuration under the new selection. The Composer remains available
-while the channel catalog settles. General offers an explicit reload through
-the existing scoped configuration reader and shows the original load diagnostic
-beside the mode.
-Reload remains focusable while busy. A successful read moves still-owned focus
+while the channel catalog settles. Both the Composer menu and General offer
+an explicit reload through the existing scoped configuration reader and show
+the original load diagnostic. The Composer can request its own read even if
+General already has a confirmed value. Reloading never writes a grant or a mode.
+In General, reload remains focusable while busy. A successful read moves still-owned focus
 to the actual confirmed option. This view state does not change server
 authorization or create a second permission policy.
 Permission records load on demand under one disclosure. The presentation joins
