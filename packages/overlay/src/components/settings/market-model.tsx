@@ -107,8 +107,9 @@ export function createMarketModel() {
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
   const [failure, setError] = createSignal<ScopedMarketFailure>()
   const [message, setNotice] = createSignal<ScopedMarketNotice>()
-  const [localImportNoticeState, setLocalImportNoticeState] = createSignal<LocalizedFeedback>()
-  const [localImportFailureState, setLocalImportFailureState] = createSignal<LocalizedFeedback | { cause: unknown }>()
+  const [localImportResult, setLocalImportResult] = createSignal<
+    { scope: ExpertSquadInstallationScope } & ({ id: string } | { cause: unknown })
+  >()
   const formatFailureText = (value: LocalizedFeedback | { cause: unknown } | undefined) => {
     if (!value) return ""
     return "cause" in value ? formatErrorSummary(value.cause) : feedbackText(value)
@@ -121,15 +122,20 @@ export function createMarketModel() {
     const cardMatches = marketEntries().some((entry) => matchesMarketFeedbackPackage(packageKey, entry, scope))
     return resolveMarketFeedbackPlacement({ hasPackageKey: true, previewMatches, cardMatches })
   }
+  const panelFeedback = (key: MarketFeedbackPackageKey | undefined, text: string) => {
+    if (!key) return text
+    const target = t(key.scope === "project" ? "expert_squad.local_scope_project" : "expert_squad.local_scope_global")
+    return `${target} · ${text}`
+  }
   const notice = () => {
     const current = message()
     if (!current || feedbackPlacement(current.packageKey) !== "panel") return ""
-    return feedbackText(current.feedback)
+    return panelFeedback(current.packageKey, feedbackText(current.feedback))
   }
   const error = () => {
     const current = failure()
     if (!current || feedbackPlacement(current.packageKey) !== "panel") return ""
-    return formatFailureText(current.feedback)
+    return panelFeedback(current.packageKey, formatFailureText(current.feedback))
   }
   const previewNotice = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
     const current = message()
@@ -155,11 +161,17 @@ export function createMarketModel() {
     if (!matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
     return formatFailureText(current.feedback)
   }
-  const localImportNotice = () => feedbackText(localImportNoticeState())
+  const localImportNotice = () => {
+    const result = localImportResult()
+    return result?.scope === installationScope() && "id" in result
+      ? t("expert_squad.local_installed", { id: result.id })
+      : ""
+  }
   const localImportError = () => {
-    const value = localImportFailureState()
-    if (!value) return null
-    return "cause" in value ? formatExpertSquadImportError(value.cause) : { message: feedbackText(value) }
+    const result = localImportResult()
+    return result?.scope === installationScope() && "cause" in result
+      ? formatExpertSquadImportError(result.cause)
+      : null
   }
   let pendingLocalFeedbackReveal = false
   const scrollLocalImportFeedbackIntoView = () => {
@@ -558,6 +570,7 @@ export function createMarketModel() {
       pendingArchiveScope = null
     })
     setBusyAction(null)
+    setLocalImportResult(undefined)
     setNotice(undefined)
     setError(undefined)
   })
@@ -574,14 +587,25 @@ export function createMarketModel() {
     setBusyAction(null)
   }
 
+  const beginInstall = (action: BusyAction) => {
+    setBusyAction(action)
+    setError(undefined)
+    setNotice(undefined)
+    setLocalImportResult(undefined)
+  }
+
+  const reportLocalImport = (owner: CapturedInstallScope, result: { id: string } | { cause: unknown }) => {
+    if (!ownsInstall(owner)) return
+    setLocalImportResult({ scope: owner.targetScope, ...result })
+    if (owner.targetScope === installationScope()) revealLocalImportFeedback()
+  }
+
   const importFolder = async () => {
     if (getHostTransport().kind !== "tauri") return
     const captured = captureInstallScope()
     if (!captured) return
     const { targetScope } = captured
-    setBusyAction("import-folder")
-    setError(undefined)
-    setNotice(undefined)
+    beginInstall("import-folder")
     try {
       const sourceDirectory = await pickDirectory(captured.directory)
       if (!sourceDirectory.trim() || !ownsInstall(captured)) return
@@ -591,10 +615,9 @@ export function createMarketModel() {
         sourceDirectory,
         installationScope: targetScope,
       })
-      if (!ownsInstall(captured)) return
-      setNotice({ feedback: { key: "expert_squad.local_installed", vars: { id: result.after.id } } })
+      reportLocalImport(captured, { id: result.after.id })
     } catch (caught) {
-      if (ownsInstall(captured)) setError({ feedback: { cause: caught } })
+      reportLocalImport(captured, { cause: caught })
     } finally {
       finishInstall(captured)
     }
@@ -616,11 +639,7 @@ export function createMarketModel() {
       return
     }
     const { targetScope } = captured
-    setBusyAction("import-archive")
-    setError(undefined)
-    setNotice(undefined)
-    setLocalImportFailureState(undefined)
-    setLocalImportNoticeState(undefined)
+    beginInstall("import-archive")
     try {
       if (file.size === 0) {
         throw new ExpertSquadInvalidArchiveError(
@@ -636,14 +655,9 @@ export function createMarketModel() {
         filename: file.name,
         installationScope: targetScope,
       })
-      if (!ownsInstall(captured)) return
-      setLocalImportNoticeState({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
-      revealLocalImportFeedback()
+      reportLocalImport(captured, { id: result.after.id })
     } catch (caught) {
-      if (ownsInstall(captured)) {
-        setLocalImportFailureState({ cause: caught })
-        revealLocalImportFeedback()
-      }
+      reportLocalImport(captured, { cause: caught })
     } finally {
       if (ownsInstall(captured) && refs.archiveInput) refs.archiveInput.value = ""
       finishInstall(captured)
@@ -687,9 +701,7 @@ export function createMarketModel() {
       const body = dialog.querySelector<HTMLElement>('[data-ui="expert-squad-market-preview-body"]')
       ;(closeButton ?? body)?.focus({ preventScroll: true })
     }
-    setBusyAction(marketAction(entry))
-    setError(undefined)
-    setNotice(undefined)
+    beginInstall(marketAction(entry))
     try {
       const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope, captured.authority)
       if (!ownsInstall(captured)) return
@@ -748,9 +760,7 @@ export function createMarketModel() {
     if (!captured) return
     const owns = () => ownsInstall(captured) && expertSquadInstallHandoff() === handoff
 
-    setBusyAction(`handoff:${installationScope}`)
-    setError(undefined)
-    setNotice(undefined)
+    beginInstall(`handoff:${installationScope}`)
     try {
       const bytes = await downloadExpertSquadInstallArchive(handoff)
       if (!owns()) return

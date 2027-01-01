@@ -245,10 +245,6 @@ describe("Generate Expert Squads expert squad", () => {
             "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod",
             "capability:tool:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fpublish-source-evidence",
           ])
-          expect(authoringContract.tool_input.scheduler.capability_refs).toEqual([
-            "capability:capability_set:platform:tool-registry:orchestrator-base",
-            "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod",
-          ])
           expect(authoringQualityMethod).toContain("Decide whether to create a Squad")
           expect(authoringQualityMethod).toContain("Verify positive production behavior")
           expect(Object.keys(authoringContract.tool_input.extra_files)).toEqual([
@@ -284,6 +280,16 @@ describe("Generate Expert Squads expert squad", () => {
         session_id: trace.sessionID,
       },
     })
+    const scheduler = schedulerCapabilityGrants(loaded.manifest)
+    const planner = agentCapabilityGrants(loaded.manifest, "briefing-planner")
+    expect(scheduler.builtInToolIDs).toEqual(
+      expect.arrayContaining(["dispatch_agents", "manage_task", "artifact_read", "skill"]),
+    )
+    expect(planner.explicitBuiltInToolIDs).toEqual(["skill"])
+    expect(planner.builtInToolIDs).toEqual(expect.arrayContaining(["artifact_publish", "skill"]))
+    for (const role of [scheduler, planner]) {
+      expect(role.packageSkillRefs).toEqual(["source-backed-briefing/shared/method"])
+    }
     expect(agentCapabilityGrants(loaded.manifest, "evidence-researcher").packageToolRefs).toEqual([
       "source-backed-briefing/shared/publish-source-evidence",
     ])

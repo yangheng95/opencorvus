@@ -6,7 +6,7 @@ The external sources below inform portable authoring practice. OpenCorvus packag
 
 ## 1. Decide whether to create a Squad
 
-Compare the request with every available Squad using the following fields:
+Compare the request with the Squads available to the current Task. Use the catalog evidence the owning Mission supplied and the candidates visible within the Task's authority. Record the scope and limits of that evidence. A role with a partial view can compare the visible alternatives and identify specific missing decisions for the owner. Never claim an exhaustive search of unavailable catalogs.
 
 | Field      | Required evidence                                                            |
 | ---------- | ---------------------------------------------------------------------------- |
@@ -27,7 +27,9 @@ Reject creation when the proposed difference is only a new label, audience, indu
 
 ## 2. Decide the professional Skill and asset closure
 
-Search authoritative repositories and clearly licensed open-source Skills before writing a clean-room method. For every candidate source, record:
+Establish where the method comes from. When the operator supplies the complete rules for an original, self-contained method, use those rules as primary evidence. Document the inputs, derivation, limitations, original examples and any unresolved assumptions. Respect offline constraints. An original method with no external material needs neither a repository search nor a third-party license. Never present it as externally validated.
+
+When the method needs outside sources, search authoritative repositories and clearly licensed open-source Skills within the granted scope. If essential evidence cannot be obtained, report that limitation as a blocker. For every candidate source, record:
 
 - canonical repository and exact source path;
 - full immutable commit identifier or immutable release object;
@@ -45,7 +47,7 @@ A complete package includes:
 - at least one substantive `skills/<skill-id>/SKILL.md` that owns the domain method, workflow practice, or quality contract;
 - model-readable references, examples, ledgers, rubrics, and templates beneath that Skill directory;
 - immutable tool-only templates or data under package `assets/` only when a package tool consumes them;
-- exact typed package Skill entries in scheduler and worker `capability_refs` for every role that must apply the method;
+- a per-role account of how each consumer gets the exact package Skill, its `skill` loader and all declared tool dependencies. Identify the direct grant or set supplying each Tool. Check scheduler dispatch and lifecycle authority independently of Artifact transport. Report any missing grant with the exact role and Tool before endorsing the blueprint;
 - package tool, Model Context Protocol, configuration, and dependency projections only when they are required, owned, portable, and validated.
 
 A filename-only Skill, a generic checklist that fits any domain, role prompts with no reusable method, or saved Skill bytes that no runtime owner receives is a rejection.

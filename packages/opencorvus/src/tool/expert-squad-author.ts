@@ -25,7 +25,7 @@ import { expertSquadGenerationAuthority, type ExpertSquadGenerationTrace } from 
 const AuthoringCapabilityRefs = ExpertSquadProjectionCapabilitiesSchema.shape.capability_refs
   .default([])
   .describe(
-    "Canonical encoded leaf or one-level capability-set refs granted to this projection. base_role is only a runtime upper bound and grants nothing; include the exact matching platform base CapabilitySet ref when its members are required. Package files referenced by a package capability must be supplied in extra_files.",
+    "Canonical encoded leaf or one-level capability-set refs granted to this role. base_role grants nothing. Each Skill requires capability:tool:platform:tool-registry:skill and its required_tools in the same role, directly or via a supported set. Task transport grants neither the loader nor scheduler dispatch and management. Supply package files in extra_files.",
   )
 
 const ExpertSquadAuthorDefinitionSchema = ExpertSquadTextPackageDefinitionSchema
@@ -193,7 +193,7 @@ export async function authorProjectExpertSquad(
 
 const DESCRIPTION = [
   "Author, validate, and explicitly import one OpenCorvus Expert Squad through the canonical SDK writer.",
-  "Prefer one package-owned Planner node followed by at least two independent worker nodes that all depend only on that Planner. Use a richer acyclic evidence graph only when an exact producer/consumer Artifact dependency makes the edge unavoidable; never manufacture roles or edges for topology metrics.",
+  "Use the smallest team that covers the requested judgments. Add dependencies only for actual prerequisites. Give the scheduler the tools to dispatch and manage its team, and each Skill consumer its own loader and required tools.",
   "Submit the compact authoring blueprint directly. Prompts and README/selector content are inline; the Host deterministically owns canonical manifest paths and package file projection. base_role only selects a runtime upper bound and grants nothing: every projection that needs the matching platform base capabilities must declare that exact CapabilitySet in capability_refs. Empty capability_refs may be omitted only when runtime-owned transport is sufficient; empty capability_sets, depends_on, and extra_files may also be omitted.",
   'Package tools use no top-level tools field. Put each shared entrypoint in extra_files["tools/<tool-id>.ts"] and grant its canonical capability:tool:package:<squad-id>:<ref> identity through capability_refs or one package capability set; Agent-owned entries use extra_files["agents/<agent-id>/tools/<tool-id>.ts"]. Supporting code lives under lib/ or the matching Agent lib/.',
   "The Host writes a temporary source package with @opencorvus-ai/sdk/expert-squad-authoring, validates it through the Registry, records exact Task and Session generation provenance, imports it into the current project's canonical .opencorvus/expert-squads root through the Manager, removes the temporary source, and returns exact installed identity, scope, agents, deterministic workflow structure/frontier analysis, file count, canonical package digest, mutation operation, generation trace, and target.",

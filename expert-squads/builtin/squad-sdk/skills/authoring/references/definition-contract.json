@@ -36,6 +36,7 @@
       "prompt": "# Briefing Orchestrator\n\nLoad the package method Skill, select the verified-briefing workflow, and preserve source attribution and explicit unknowns.\n",
       "capability_refs": [
         "capability:capability_set:platform:tool-registry:orchestrator-base",
+        "capability:capability_set:platform:tool-registry:scheduler-transport",
         "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod"
       ]
     },
@@ -46,8 +47,8 @@
         "base_role": "delegated-worker",
         "prompt": "# Briefing Planner\n\nPublish one bounded source and delivery plan. Partition public evidence collection, briefing construction, and independent claim checking into non-overlapping worker ownership. Do not write the final briefing.\n",
         "capability_refs": [
-          "capability:capability_set:platform:tool-registry:delegated-worker-base",
-          "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod"
+          "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod",
+          "capability:tool:platform:tool-registry:skill"
         ]
       },
       "evidence-researcher": {

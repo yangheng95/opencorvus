@@ -3015,6 +3015,7 @@
   "expert_squad.local_install_scope_note": "选择能力包对所有项目可用，或只覆盖当前项目。",
   "expert_squad.local_scope_global": "所有项目",
   "expert_squad.local_scope_project": "仅当前项目",
+  "expert_squad.error.package_rejected": "未能安装专家团。请检查 expert-squad.jsonc 清单和包内文件，或重新选择完整的专家团导出包。具体原因见详细信息。",
   "expert_squad.local_folder_title": "从文件夹安装",
   "expert_squad.local_folder_body": "选择包含专家团清单与资源的开发目录。",
   "expert_squad.local_folder_desktop_only": "文件夹选择仅在桌面应用中可用；当前浏览器环境请使用 ZIP 能力包。",

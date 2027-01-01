@@ -1,3 +1,4 @@
+import { ApiError } from "../services/api-request"
 import { formatErrorDetails, formatErrorSummary } from "./error-details"
 import { getLocale, localeTag, t } from "./i18n"
 
@@ -133,6 +134,15 @@ export function formatExpertSquadImportError(cause: unknown): { message: string;
       message: formatIssueSummary(issues),
       details: details || summary,
     }
+  }
+  if (
+    cause instanceof ApiError &&
+    cause.body &&
+    typeof cause.body === "object" &&
+    "name" in cause.body &&
+    cause.body.name === "ExpertSquadPackageError"
+  ) {
+    return { message: t("expert_squad.error.package_rejected"), details: details || summary }
   }
   return {
     message: summary,

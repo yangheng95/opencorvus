@@ -3015,6 +3015,7 @@
   "expert_squad.local_install_scope_note": "Make the package available to every project or override only the current project.",
   "expert_squad.local_scope_global": "All projects",
   "expert_squad.local_scope_project": "Current project only",
+  "expert_squad.error.package_rejected": "Package installation failed. Check expert-squad.jsonc and the package files, or choose a complete Expert Squad export. See details for the cause.",
   "expert_squad.local_folder_title": "Install from folder",
   "expert_squad.local_folder_body": "Choose a development directory containing the Expert Squad manifest and resources.",
   "expert_squad.local_folder_desktop_only": "Folder selection is available in the desktop app. Use a ZIP package in this browser host.",
