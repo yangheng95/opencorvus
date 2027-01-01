@@ -1,4 +1,5 @@
 import { createMemo } from "solid-js"
+import type { FilePartInput } from "@opencorvus-ai/sdk"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import { messageStore } from "../store/messages"
@@ -8,7 +9,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 
-type AttachmentNameProps = { displayLabel: string; siblings: readonly { filename: string }[] }
+type AttachmentNameProps = { displayLabel: string; siblings: readonly { filename?: string }[] }
 
 export function ComposerAttachmentName(props: AttachmentNameProps) {
   const pieces = createMemo(() => {
@@ -17,7 +18,7 @@ export function ComposerAttachmentName(props: AttachmentNameProps) {
     const end = dot > 0 ? dot : label.length
     let shared = 0
     for (const { filename } of props.siblings) {
-      if (filename === label) continue
+      if (!filename || filename === label) continue
       let i = 0
       while (i < end && label[i] === filename[i]) i++
       shared = Math.max(shared, i)
@@ -49,7 +50,17 @@ function draftPreviewLabel(attachment: StoredAttachmentReference) {
   }
 }
 
-export function ComposerAttachmentPreview(props: AttachmentNameProps & { attachment: StoredAttachmentReference }) {
+export function ComposerAttachmentPreview(props: AttachmentNameProps & { attachment: StoredAttachmentReference | FilePartInput }) {
+  function preview(trigger: HTMLButtonElement) {
+    const file = props.attachment
+    // An inbox part identifies the file, but the reader still needs to verify its reference.
+    if ("type" in file) {
+      openAttachmentPreview({ url: file.url, downloadFilename: file.filename, label: props.displayLabel, trigger })
+      return
+    }
+    openAttachmentPreview({ url: file.url, reference: file, label: draftPreviewLabel(file), trigger })
+  }
+
   return (
     <Button
       class="composer-attachment-file-trigger"
@@ -60,10 +71,7 @@ export function ComposerAttachmentPreview(props: AttachmentNameProps & { attachm
       data-ui="composer-attachment-preview"
       title={t("chat.attachment.preview", { name: props.displayLabel })}
       aria-label={t("chat.attachment.preview", { name: props.displayLabel })}
-      onClick={(event) => openAttachmentPreview({
-        url: props.attachment.url, reference: props.attachment,
-        label: draftPreviewLabel(props.attachment), trigger: event.currentTarget,
-      })}
+      onClick={(event) => preview(event.currentTarget)}
     >
       <span class="chat-attachment-icon" aria-hidden="true">
         <Icon name={fileIconName(props.attachment.filename, props.attachment.mime)} size="medium" />

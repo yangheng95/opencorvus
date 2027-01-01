@@ -196,7 +196,7 @@
   max-width: min(100%, 6em);
 }
 
-.chat-attachment-item .composer-attachment-file-trigger {
+.oc-button.composer-attachment-file-trigger {
   --oc-button-height: calc(28px * var(--ui-scale));
   --oc-button-padding-x: 0;
   --oc-button-padding-y: 0;

@@ -1,4 +1,5 @@
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, For, Match, Show, Switch } from "solid-js"
+import { DIRECTORY_REFERENCE_MIME, LOCAL_DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../services/api"
 import {
   moveSessionInboxItem, promoteSessionInboxItemToSteer, removeSessionInboxItem, sendNowSessionInboxItem,
@@ -9,6 +10,7 @@ import {
 import { sizeChat } from "../utils/dom-utils"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { duplicateAttachmentLabel, FilePart, isImageFilePart } from "./FilePart"
+import { ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
@@ -154,7 +156,6 @@ export function QueueDock(props: QueueDockProps) {
     const images = createMemo(() => files().filter((part) =>
       isImageFilePart(part) && typeof part.url === "string" && isStoredAttachmentUrl(part.url),
     ))
-    const visibleFiles = () => isEditing() ? files() : images()
 
     return (
       <li
@@ -188,22 +189,32 @@ export function QueueDock(props: QueueDockProps) {
                   </span>
                 </Badge>
               </Show>
-              <Show when={visibleFiles().length > 0}>
+              <Show when={files().length > 0}>
                 <div class="oc-queue-dock__files">
-                  <For each={visibleFiles()}>
+                  <For each={files()}>
                     {(part) => (
-                      <Show when={images().includes(part)} fallback={
+                      <Switch fallback={
                         <span class="oc-queue-dock__preview" title={part.displayLabel}>
                           {part.displayLabel || part.mime || t("queue.attachment_only_preview")}
                         </span>
                       }>
-                        <FilePart
-                          part={part}
-                          imageGroup={images()}
-                          presentation="composer-thumbnail"
-                          displayLabel={part.displayLabel || t("queue.attachment_only_preview")}
-                        />
-                      </Show>
+                        <Match when={images().includes(part)}>
+                          <FilePart
+                            part={part}
+                            imageGroup={images()}
+                            presentation="composer-thumbnail"
+                            displayLabel={part.displayLabel || t("queue.attachment_only_preview")}
+                          />
+                        </Match>
+                        <Match when={isStoredAttachmentUrl(part.url) &&
+                          part.mime !== DIRECTORY_REFERENCE_MIME && part.mime !== LOCAL_DIRECTORY_REFERENCE_MIME}>
+                          <ComposerAttachmentPreview
+                            attachment={part}
+                            displayLabel={part.displayLabel || part.mime || t("queue.attachment_only_preview")}
+                            siblings={files()}
+                          />
+                        </Match>
+                      </Switch>
                     )}
                   </For>
                 </div>
@@ -218,7 +229,7 @@ export function QueueDock(props: QueueDockProps) {
                   <div tabindex="0" class="oc-queue-dock__saved-text">{entryEditableText(entry)}</div>
                 </details>
               )}</Show>
-              <Show when={!isEditing() && !notice()}>
+              <Show when={!isEditing() && !notice() && (entry.textPreview || !files().length)}>
                 <span class="oc-queue-dock__preview" title={[entryEditableText(entry), fileNames()].filter(Boolean).join("\n")}>
                   {preview()}
                 </span>

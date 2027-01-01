@@ -2794,6 +2794,12 @@ The row action names the selected message as the first to send
 and makes clear that the remaining queue resumes too. A stationary pointer
 over a replaced row action does not open the new action's tooltip.
 
+Pending rows expose their stored files in message order during execution,
+pause and inline editing. A file opens through the shared attachment reader
+using the queued part's original address and filename. Image thumbnails
+keep their message group. Reviewing a file leaves the pending input and its
+position unchanged.
+
 Pending background results use their participant, source kind and structured
 wake metadata to identify a process exit, shell command result or agent
 completion. Show the identifier and localized status with the original
