@@ -4469,6 +4469,11 @@ timer and manual executions. The full Message supplies this identity even
 when a Part reached the panel first. Visible labels and accessible names share the current locale. This
 presentation reads original Part types, never prose keywords, and does not
 change authorship, message grouping, content, or disclosure ownership.
+When an orchestrator delivers a scheduled or event-triggered job, the initial
+message transaction also records a visible `scheduler_execution` runtime context
+part scoped to that fire. It tells the executor that the saved instructions
+are due now. Transcript, replay and compaction share the persisted part. The
+original instruction retains its own text and identity across delivery retries.
 Each message boundary starts a distinct owner even for a tool-only reply.
 Adjacent execution groups merge only after ownership is resolved, keeping
 assistant activities outside the preceding instruction disclosure.

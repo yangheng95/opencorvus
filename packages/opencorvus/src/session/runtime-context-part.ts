@@ -15,8 +15,8 @@ const EphemeralHandlesContextMetadataSchema = z
 
 /**
  * True only for host-generated, append-only runtime context TextParts
- * (`calendar`, `project_memory`, `skills_catalog`, `continued_user_input`, or
- * `ephemeral_handles_context`) persisted onto `role: "user"` Messages by
+ * (typed runtime context or `ephemeral_handles_context`) persisted onto
+ * `role: "user"` Messages by
  * `Session.persistMessageBundleRows` or `Session.beginAssistantReplyWithCommit`.
  *
  * Exact-identity validators for control and authority user Messages share this

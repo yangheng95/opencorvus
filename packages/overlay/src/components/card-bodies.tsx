@@ -263,6 +263,8 @@ function runtimeContextLabelKey(kind: RuntimeContextMetadata["kind"]) {
       return "chat.runtime_context_skills" as const
     case "continued_user_input":
       return "chat.runtime_context_steered_input" as const
+    case "scheduler_execution":
+      return "chat.runtime_context_scheduler_execution" as const
   }
 }
 

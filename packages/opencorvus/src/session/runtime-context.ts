@@ -18,6 +18,7 @@ import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
+import { SessionWakeReason } from "./wake-reason"
 
 function utcOffset(now: Date): string {
   const min = -now.getTimezoneOffset()
@@ -612,6 +613,8 @@ export namespace SessionRuntimeContext {
    * brand-new `role: "user"` message at write time:
    * - `calendar`: emitted once when the message's local date/timezone differs
    *   from the session's active calendar baseline.
+   * - `scheduler_execution`: identifies the current run alongside the saved
+   *   instruction, which can itself be phrased as a recurring request.
    * - `continued_user_input`: emitted once on mid-turn steered (`next_step`)
    *   real-user messages so the user's own text remains verbatim while the
    *   guidance is persisted and visible to UI, model, and compaction alike.
@@ -636,6 +639,27 @@ export namespace SessionRuntimeContext {
           kind: "calendar", snapshot: update.metadata.snapshot, text: update.text,
         }))
       }
+    }
+
+    const wake = input.info.author === "orchestrator" && !input.info.copySources
+      ? SessionWakeReason.safeParse(input.info.extra?.wake_reason).data
+      : undefined
+    if (
+      (wake?.source === "scheduler.automation" || wake?.source === "scheduler.event") &&
+      !input.parts.some(part => readContextPart(part)?.kind === "scheduler_execution")
+    ) {
+      extra.push(buildContextPart({
+        sessionID: input.info.sessionID,
+        messageID: input.info.id,
+        kind: "scheduler_execution",
+        snapshot: wake.fireID,
+        text: [
+          "<system-reminder>",
+          "The scheduler has triggered this execution of an existing job. Its timing or event trigger is already configured.",
+          "Run the saved instructions now using current information. Report the result of this run or explain what blocked it.",
+          "</system-reminder>",
+        ].join("\n"),
+      }))
     }
 
     const hasContinuedPart = input.parts.some(

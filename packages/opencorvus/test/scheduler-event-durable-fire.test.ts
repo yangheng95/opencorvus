@@ -474,7 +474,17 @@ describe("Event Job durable fact authority", () => {
                 },
               },
             },
-            parts: [expect.objectContaining({ type: "text", text: "wake through the configured Session owner" })],
+            parts: [
+              expect.objectContaining({ type: "text", text: "wake through the configured Session owner" }),
+              expect.objectContaining({
+                sessionID: activated.sessionID,
+                messageID: activated.messageID,
+                type: "text",
+                kind: "context",
+                source: "system",
+                metadata: { runtime_context: { version: 1, kind: "scheduler_execution", snapshot: fire.id } },
+              }),
+            ],
           },
         })
       },

@@ -879,6 +879,7 @@
   "chat.runtime_context_skills_catalog": "Runtime context · Available skills updated",
   "chat.runtime_context_skills": "Runtime context · Newly mounted skills",
   "chat.runtime_context_steered_input": "Runtime context · Mid-turn user input",
+  "chat.runtime_context_scheduler_execution": "Scheduler triggered this run",
   "chat.source_saved_attachment_excerpt_hint": "This excerpt was saved when the attachment source was recorded. Open the source file to read this attachment.",
   "chat.source_attachment_storage_location": "Attachment storage location",
   "chat.source_open_current_file": "Read current file",

@@ -76,6 +76,7 @@ async function persistUserTurn(input: {
   text: string
   created: number
   author?: string
+  wakeReason?: import("@/session/wake-reason").SessionWakeReason
   deliveryLane?: "next_turn" | "next_step"
   pendingDelivery?: boolean
 }) {
@@ -88,6 +89,7 @@ async function persistUserTurn(input: {
       author: input.author ?? "user",
       agent: "coding",
       model: modelRef,
+      ...(input.wakeReason && { extra: { wake_reason: input.wakeReason } }),
       ...(input.deliveryLane ? { deliveryLane: input.deliveryLane } : {}),
       ...(input.pendingDelivery ? { pendingDelivery: true } : {}),
       time: { created: input.created },
@@ -202,6 +204,38 @@ describe("Persisted append-only runtime context", () => {
       },
     })
   }, 60_000)
+
+  test("scheduled and event runs replay the saved instruction with each execution's own visible context", async () => {
+    await using project = await memoryProject("scheduler-execution-context")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Door counts" })
+        const text = "Every time this runs, report the current door counts."
+        const triggers = [
+          { source: "scheduler.automation", jobID: "doors", jobName: "Doors", scope: "session", recurrence: null, fireID: "first" },
+          { source: "scheduler.event", jobID: "arrival", jobName: "Doors", eventType: "arrival", oneShot: false, fireID: "second" },
+        ] as const
+        for (const wakeReason of triggers) {
+          await persistUserTurn({ sessionID: session.id, author: "orchestrator", created: Date.now(), text, wakeReason })
+        }
+        const history = await Session.messages({ sessionID: session.id })
+        const contexts = history.flatMap(({ parts }) => parts.filter((part): part is Message.TextPart =>
+          part.type === "text" && part.metadata?.[RUNTIME_CONTEXT_METADATA_KEY]?.kind === "scheduler_execution",
+        ))
+        const messages = await Message.toModelMessages(history, deepseekModel)
+        expect(messages).toMatchObject(contexts.map((part) => ({
+          role: "user",
+          content: [{ type: "text", text }, { type: "text", text: part.text }],
+        })))
+        expect(contexts).toMatchObject(triggers.map(({ fireID }) => ({
+          type: "text", kind: "context", source: "system",
+          metadata: { [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "scheduler_execution", snapshot: fireID } },
+          text: expect.stringContaining("Run the saved instructions now"),
+        })))
+      },
+    })
+  })
 
   test("persists calendar updates once per date transition and keeps multi-step DeepSeek wire prefix 100% append-only", async () => {
     await using project = await memoryProject("runtime-context-calendar-days")
