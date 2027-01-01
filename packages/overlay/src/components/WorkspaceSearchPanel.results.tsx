@@ -18,7 +18,7 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
   const {
     refs, replaceOpen, searchHistory, loading, replacing, errorSummary,
     errorDetails, regexError, replaceFeedback, formatWarnings, collapsedFiles, currentDirectory, hasQuery, visibleGroups,
-    resultsCopy, runSearch, toggleFileGroup, dismissFileGroup, dismissSingleMatch, openMatch, quoteMatch,
+    resultsCopy, runSearch, toggleFileGroup, dismissFileGroup, dismissSingleMatch, hasDismissals, restoreDismissed, openMatch, quoteMatch,
     applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending, retryPreview,
     executeReplaceForPaths, focusSearchInput,
   } = props.model
@@ -68,6 +68,19 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
 
   return (
     <div class="workspace-search-panel__body">
+      <Show when={hasDismissals()}>
+        <div class="workspace-search-panel__feedback">
+          <Feedback
+            actions={
+              <Button type="button" variant="outline" size="sm" tone="neutral" disabled={replacing()} onClick={restoreDismissed}>
+                {t("workspace_search.restore_hidden")}
+              </Button>
+            }
+          >
+            {t("workspace_search.hidden_scope")}
+          </Feedback>
+        </div>
+      </Show>
       <Show when={resultsCopy.failure()}>
         {(failure) => (
           <div class="workspace-search-panel__feedback" data-ui="workspace-search-copy-error">
@@ -420,13 +433,15 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
             </div>
           }
         >
-          <div class="right-dock-panel-empty">
-            <span class="right-dock-panel-empty__icon" aria-hidden="true">
-              <Icon name="search" size="medium" />
-            </span>
-            <strong>{t("workspace_search.no_results_title")}</strong>
-            <p>{t("workspace_search.no_results_body")}</p>
-          </div>
+          <Show when={!hasDismissals()}>
+            <div class="right-dock-panel-empty">
+              <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                <Icon name="search" size="medium" />
+              </span>
+              <strong>{t("workspace_search.no_results_title")}</strong>
+              <p>{t("workspace_search.no_results_body")}</p>
+            </div>
+          </Show>
         </Show>
       </Show>
     </div>

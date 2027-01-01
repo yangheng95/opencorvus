@@ -5415,6 +5415,9 @@
     "other": "{{count}} files"
   },
   "workspace_search.summary": "{{matches}} in {{files}}",
+  "workspace_search.visible_summary": "Showing {{matches}} in {{files}}",
+  "workspace_search.hidden_scope": "Copy, quote and replace actions skip hidden matches.",
+  "workspace_search.restore_hidden": "Restore hidden matches",
   "workspace_search.truncated": "Showing first {{limit}} matches",
   "workspace_search.collapse_all": "Collapse all",
   "workspace_search.expand_all": "Expand all",

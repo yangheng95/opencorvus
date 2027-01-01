@@ -277,6 +277,14 @@ Preview and confirmation use the returned changes, per-file counts,
 carries the plan's `expectedRevision` and `expectedEntryIdentity` for validation
 under the file write lock.
 
+Refreshing the same workspace query retains dismissed files and unchanged
+dismissed rows, including when starting another conversation in that project.
+Selection changes still invalidate in-flight requests and replacement plans.
+With dismissals active, search reports the visible count and
+offers to restore hidden matches, even when all matches are hidden. Restoring
+clears those exclusions together and updates the preview within the current
+filters. Only explicit confirmation writes the reviewed replacement.
+
 Raw attachment capture and local-directory reference creation use the same exact
 Project identity admission. They retain their original validators and canonical
 AttachmentStore publication without requiring executable model availability;

@@ -5415,6 +5415,9 @@
     "other": "{{count}} 个文件"
   },
   "workspace_search.summary": "在 {{files}}中找到 {{matches}}",
+  "workspace_search.visible_summary": "当前显示 {{files}}中的 {{matches}}",
+  "workspace_search.hidden_scope": "已隐藏的匹配项不参与复制、引用和替换。",
+  "workspace_search.restore_hidden": "恢复隐藏项",
   "workspace_search.truncated": "仅展示前 {{limit}} 处匹配",
   "workspace_search.collapse_all": "全部折叠",
   "workspace_search.expand_all": "全部展开",

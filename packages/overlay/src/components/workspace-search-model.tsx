@@ -153,9 +153,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   })
   const result = () => current()?.result ?? { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
   let lastAcceptedQueryKey = ""
+  // Selecting work invalidates in-flight requests, but the same project search
+  // must retain the user's exclusions when its new results arrive.
   const queryIdentityKey = (req: ReturnType<typeof snapshot>) =>
     JSON.stringify({
-      selectionEpoch: req.selectionEpoch,
       directory: req.directory,
       authorityRevision: req.authority.revision,
       pattern: req.pattern,
@@ -170,6 +171,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedRows, setDismissedRows] = createSignal(new Map<string, string>())
   const dismissedMatchKeys = createMemo(() => new Set(dismissedRows().keys()))
+  const hasDismissals = () => Boolean(current() && (dismissedFiles().size || dismissedRows().size))
   const [openEditorsOnly, setOpenEditorsOnly] = createSignal(false)
 
   const currentDirectory = createMemo(() => props.directory().trim())
@@ -419,6 +421,14 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   function dismissSingleMatch(match: WorkspaceSearchMatch) {
     const key = searchMatchKey(match.path, match.lineNumber, currentDirectory())
     setDismissedRows(rows => new Map(rows).set(key, match.lineText))
+  }
+
+  function restoreDismissed() {
+    batch(() => {
+      setDismissedFiles(new Set<string>())
+      setDismissedRows(new Map())
+    })
+    focusSearchInput()
   }
 
   function toggleAllGroups() {
@@ -673,7 +683,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     const num = new Intl.NumberFormat(localeTag())
     const matches = visibleMatchCount()
     const files = visibleGroups().length
-    return t("workspace_search.summary", {
+    return t(hasDismissals() ? "workspace_search.visible_summary" : "workspace_search.summary", {
       matches: tc("workspace_search.match_count", matches, { count: num.format(matches) }),
       files: tc("workspace_search.file_count", files, { count: num.format(files) }),
     })
@@ -694,7 +704,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     loading, replacing,
     errorSummary, errorDetails, regexError, replaceFeedback, formatWarnings, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
-    dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
+    dismissFileGroup, dismissSingleMatch, hasDismissals, restoreDismissed, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
     stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending,
     retryPreview, executeReplaceForPaths, replaceAllVisible, summaryText, focusSearchInput,
   }
