@@ -22,7 +22,7 @@ import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
   setBrowserPreviewTabUrls, browserPreviewTabUrls, browserPreviewTabModes, setBrowserPreviewTabModes, primaryWorkspaceSurface, refreshWorkLedgerViews,
-  composerIntent, panelComposerDraftKey, setSelectedForkSourceSessionID, launcherHomeActive,
+  composerIntent, panelComposerDraftKey, setSelectedForkSourceSessionID, launcherHomeActive, waitingForComposerOwner,
 } from "./composer-runtime"
 import { openNewTerminalTab, presentRightDockPanel } from "./dock"
 import {
@@ -631,7 +631,7 @@ export function createSelectionState() {
   createEffect(() => {
     if (!composerStopAction()) clearComposerStopIssue()
   })
-  const selectionUnavailable = () => !!boardStore.selectedSource && !selectedItem()
+  const selectionUnavailable = () => waitingForComposerOwner() || (!!boardStore.selectedSource && !selectedItem())
   const selectedArchived = () => selectedItem()?.archived !== undefined
   const chatTarget = () =>
     JSON.stringify([panelComposerDraftKey(), boardStore.selectEpoch, activeDirectory(), captureApiAuthority().revision])
@@ -689,6 +689,7 @@ export function createSelectionState() {
     if (selectionReadError()) return t("work_ledger.selection_error_composer")
     const archivedReason = archivedComposerReason()
     if (archivedReason) return archivedReason
+    if (waitingForComposerOwner() && !appStore.workspaceLocationError) return t("workspace.loading_conversation")
     if (appStore.connected && selectionUnavailable() && (boardStore.taskSwitching || selection.loading)) {
       return t("workspace.loading_conversation")
     }

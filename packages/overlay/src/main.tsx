@@ -28,7 +28,7 @@ import { startDesktopUpdateMonitor, stopDesktopUpdateMonitor } from "./services/
 import { initApp } from "./services/init"
 import {
   restoreClientLocation,
-  focusInitialRestoredTaskWorkspace,
+  presentInitialWorkspace,
   installWorkspaceHistoryNavigation,
 } from "./app/navigation"
 import { waitForLogDrain } from "./utils/log"
@@ -120,7 +120,7 @@ runMainAsync("initApp", async () => {
         setSettingsHydrated(true)
       },
       onConnected: async () => {
-        await focusInitialRestoredTaskWorkspace()
+        presentInitialWorkspace()
         void clipboardApiKeyPrompt.checkNow()
       },
     })

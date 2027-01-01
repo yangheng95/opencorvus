@@ -24,6 +24,7 @@ import {
   setComposerIntent,
   panelComposerDraftKey,
   newRequestComposerDraftKey,
+  finishInitialWorkspacePresentation,
   setPrimaryCenterPanel,
 } from "./composer-runtime"
 import { workLedgerActiveItem } from "../services/work-ledger"
@@ -118,6 +119,7 @@ export async function selectWorkLedgerProject(
   if (!applied || !isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
   bumpWorkspaceEpoch()
+  finishInitialWorkspacePresentation()
   focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
 }
 
@@ -338,6 +340,7 @@ async function applyComposerIntent(
   await selectTask("", { preserveComposerAttachments: true, selectionEpoch, authority })
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(selectionEpoch)
+  finishInitialWorkspacePresentation()
   focusComposerInput(focusOrigin)
 }
 
@@ -525,9 +528,9 @@ export async function openMissionSession(
   }
 }
 
-export function focusInitialRestoredTaskWorkspace(): void {
-  if (!activeTaskID() || boardStore.selectedSource?.kind !== "task") return
-  setPrimaryCenterPanel("task")
+export function presentInitialWorkspace(): void {
+  if (activeTaskID() && boardStore.selectedSource?.kind === "task") setPrimaryCenterPanel("task")
+  finishInitialWorkspacePresentation()
 }
 
 function replaySettingsDismissal(owns: () => boolean): WorkspaceSettingsDismissal {

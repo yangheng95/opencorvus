@@ -114,11 +114,23 @@ export const [acceptedComposerSubmissionRevision, setAcceptedComposerSubmissionR
 
 export const [composerIntent, setComposerIntent] = createSignal<ComposerIntent>(initialComposerIntent)
 
+// Before the first workspace restore, having no source does not identify a launcher.
+const [initialWorkspaceReady, setInitialWorkspaceReady] = createSignal(false)
+
+export function finishInitialWorkspacePresentation(): void {
+  setInitialWorkspaceReady(true)
+}
+
+export function waitingForComposerOwner(): boolean {
+  return !initialWorkspaceReady() && !boardStore.selectedSource
+}
+
 export function newRequestComposerDraftKey(): string {
   return workspaceComposerDraftKey("", "", activeDirectory())
 }
 
 export const panelComposerDraftKey = () => {
+  if (waitingForComposerOwner()) return ""
   return workspaceComposerDraftKey(activeTaskID(), activeSessionID(), activeDirectory())
 }
 
@@ -133,6 +145,7 @@ export function conversationSubmitActive(): boolean {
 export function launcherHomeActive(): boolean {
   const panel = primaryCenterPanel()
   return (
+    !waitingForComposerOwner() &&
     (panel === "chat" || panel === "mission") &&
     !activeTaskID() &&
     !activeSessionID() &&

@@ -99,7 +99,11 @@ persisted settings receipt, including that directory and saved Task preference.
 After locale hydration, the first healthy connection restores an explicit
 location through its ordinary navigation owner before default-directory
 discovery, including a document which first started offline. A newer selection
-owner supersedes that launch intent. Its actual project scope owns subsequent
+owner supersedes that launch intent. Until the initial workspace resolves,
+an unpublished selection has no Composer draft key. The launcher and its
+editable draft become available only when the workspace resolves to Home or
+the operator enters a launcher. A published source immediately owns its
+normal selection loading and draft lifecycle. Its actual project scope owns subsequent
 initial data loading. The same initialization owner consumes the launch input
 once; subsequent reconnects hydrate the current workspace. A cold start without
 a locator still discovers its default and restores its existing saved preference.
