@@ -530,28 +530,11 @@
   gap: var(--ui-gap-3xs);
 }
 
-.composer-parallelism-slider {
+.composer-parallelism-edit {
   display: grid;
-  gap: var(--ui-gap-lg);
-}
-
-.composer-parallelism-slider-header {
-  display: flex;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-gap-lg);
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-.composer-parallelism-slider p {
-  margin: 0;
-  padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--border);
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  line-height: var(--ui-line-height-normal);
+  gap: var(--ui-gap-md);
 }
 
 /* Single compact launch-mode dropdown selector for Chat and Mission seated

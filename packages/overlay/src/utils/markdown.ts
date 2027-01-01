@@ -82,6 +82,16 @@ for (const [name, lang] of LANGUAGES) hljs.registerLanguage(name, lang)
 
 const marked = createMarkdownParser()
 
+// Marked pads short rows and discards fields past the last header. In a
+// prompt, the line after a pasted table can itself be an instruction.
+function promptTableRow(line: string, columns: number): boolean {
+  // Mask escape pairs so only unescaped pipes separate fields.
+  const row = line.trim().replace(/\\./g, "x")
+  if (!row.includes("|")) return false
+  const fields = row.split("|").length - Number(row.startsWith("|")) - Number(row.endsWith("|"))
+  return fields <= columns
+}
+
 // A table row occupies a single Markdown line. Treat a bare inline break
 // as a Markdown break, leaving literal code and all other HTML untouched.
 function tableInlineTokens(tokens: Token[], header: boolean): Token[] {
@@ -144,6 +154,22 @@ function attachmentLink(href: string, label: string) {
 
 marked.use({
   tokenizer: {
+    table(src) {
+      if (!("userInput" in this.lexer.options && this.lexer.options.userInput)) return false
+      const match = this.rules.block.table.exec(src)
+      if (!match) return undefined
+      const body = match[3]
+      if (!body) return false
+      const columns = match[2]!.replace(this.rules.other.tableAlignChars, "").split("|").length
+      let end = src.indexOf("\n", src.indexOf("\n") + 1) + 1
+      for (const line of body.split("\n")) {
+        if (!promptTableRow(line, columns)) break
+        end += line.length + 1
+      }
+      // Let the lexer consume the rest as ordinary blocks, preserving the
+      // original text and its inline parsing context.
+      return Tokenizer.prototype.table.call(this, src.slice(0, end))
+    },
     // Typed operators and identifiers can form emphasis pairs across an
     // entire prompt. Keep them literal without touching links or code spans.
     emStrong() {

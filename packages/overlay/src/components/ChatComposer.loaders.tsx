@@ -1,7 +1,8 @@
 import { createSignal, createEffect, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
-import { Slider } from "./ui/Slider"
+import { TextField } from "./ui/TextField"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails } from "../services/diagnostics"
 import { Icon } from "./ui/Icon"
@@ -38,10 +39,14 @@ interface ComposerAttachmentLoadersProps {
 
 export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.Element {
   let fileInputRef: HTMLInputElement | undefined
-  let parallelismThumb: HTMLElement | undefined
+  let parallelismInput: HTMLInputElement | undefined
   let pendingActionAfterClose: (() => void) | undefined
   const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
-  const [parallelismDraft, setParallelismDraft] = createSignal(props.parallelism ?? 1)
+  const [parallelismDraft, setParallelismDraft] = createSignal("")
+  const parallelismValue = () => Number(parallelismDraft())
+  const validParallelism = () => Number.isSafeInteger(parallelismValue()) && parallelismValue() > 0
+  const canSaveParallelism = () =>
+    !props.runControlBusy && props.parallelism !== null && validParallelism() && parallelismValue() !== props.parallelism
   const [otherDrafts, setOtherDrafts] = createSignal<ComposerDraftRevision[]>([])
   const referenceCountText = () => new Intl.NumberFormat(localeTag()).format(props.referenceCount)
   const referenceReadOnlyBadge = () => props.referenceActivePackageName || props.referenceContextLabel
@@ -64,12 +69,11 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
 
   createEffect(() => {
     const saved = props.parallelism
-    if (!props.runControlBusy) setParallelismDraft(saved ?? 1)
+    if (!props.runControlBusy && !props.parallelismFailure) setParallelismDraft(String(saved ?? ""))
   })
 
-  function commitParallelism(value: number | undefined): void {
-    if (props.runControlBusy || value === undefined || value === props.parallelism) return
-    props.onParallelismChange(value)
+  function commitParallelism(): void {
+    if (canSaveParallelism()) props.onParallelismChange(parallelismValue())
   }
 
   let fileOwner: { target?: string } | undefined
@@ -253,7 +257,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
             <DropdownMenu.Sub
               gutter={6}
               onOpenChange={(open) => {
-                if (open && !props.runControlBusy) setParallelismDraft(props.parallelism ?? 1)
+                if (open && !props.runControlBusy) setParallelismDraft(String(props.parallelism ?? ""))
               }}
             >
               <DropdownMenu.SubTrigger
@@ -275,7 +279,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                 <DropdownMenu.SubContent
                   class="composer-parallelism-menu"
                   onFocus={(event) => {
-                    if (event.target === event.currentTarget && parallelismThumb?.isConnected) parallelismThumb.focus()
+                    if (event.target === event.currentTarget) parallelismInput?.select()
                   }}
                 >
                   <div
@@ -285,36 +289,35 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                     }}
                   >
                     <Show when={props.parallelism !== null}>
-                      <Slider.Root
-                        class="composer-parallelism-slider"
-                        value={[parallelismDraft()]}
-                        minValue={1}
-                        maxValue={(props.parallelism ?? 1) * 2}
-                        step={1}
-                        disabled={props.runControlBusy}
-                        aria-busy={props.runControlBusy}
-                        getValueLabel={({ values }) => formatNumber(values[0] ?? props.parallelism ?? 1)}
-                        onChange={(values) => {
-                          if (!props.runControlBusy) setParallelismDraft(values[0] ?? props.parallelism ?? 1)
-                        }}
-                        onChangeEnd={(values) => commitParallelism(values[0])}
-                      >
-                        <div class="composer-parallelism-slider-header">
-                          <Slider.Label>{t("chat.parallelism")}</Slider.Label>
-                          <Slider.ValueLabel class="composer-runtime-menu-value" />
+                      <TextField.Root size="sm" invalid={!validParallelism()} aria-busy={props.runControlBusy}>
+                        <TextField.Label>{t("chat.parallelism")}</TextField.Label>
+                        <div class="composer-parallelism-edit">
+                          <TextField.Input
+                            ref={parallelismInput}
+                            aria-label={t("chat.parallelism")}
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={parallelismDraft()}
+                            readOnly={props.runControlBusy}
+                            onInput={(event) => setParallelismDraft(event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") return
+                              event.stopPropagation()
+                              if (!isFormSubmitShortcut(event, false)) return
+                              event.preventDefault()
+                              commitParallelism()
+                            }}
+                          />
+                          <Button size="sm" variant="solid" tone="accent" disabled={!canSaveParallelism()} onClick={commitParallelism}>
+                            {t("common.save")}
+                          </Button>
                         </div>
-                        <Slider.Track>
-                          <Slider.Fill />
-                          <Slider.Thumb
-                            ref={(element) => { parallelismThumb = element }}
-                            aria-disabled={props.runControlBusy || undefined}
-                            onKeyUp={() => commitParallelism(parallelismDraft())}
-                          >
-                            <Slider.Input />
-                          </Slider.Thumb>
-                        </Slider.Track>
-                        <p>{t("chat.parallelism_hint")}</p>
-                      </Slider.Root>
+                        <Show when={!validParallelism()}>
+                          <TextField.ErrorMessage>{t("chat.parallelism_invalid")}</TextField.ErrorMessage>
+                        </Show>
+                        <TextField.Description>{t("chat.parallelism_hint")}</TextField.Description>
+                      </TextField.Root>
                     </Show>
                     <Show when={props.parallelismFailure}>
                       {(failure) => (
