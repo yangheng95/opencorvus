@@ -95,6 +95,7 @@ async function submit(
           author: "user",
           agent: "coding",
           model,
+          extra: { surface: "right-sidebar" },
           format: { type: "json_schema", schema, retryCount },
           parts: [{ type: "text", text: "Evaluate the release readiness and return JSON." }],
         }))
@@ -289,6 +290,7 @@ describe("StructuredOutput json_schema enforcement", () => {
     expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced, forced])
     const users = history.flatMap(({ info }) => info.role === "user" ? [info] : [])
     const attempts = history.flatMap(({ info }) => info.role === "assistant" ? [info] : [])
+    expect(users.map(user => user.extra?.surface)).toEqual(["right-sidebar", "right-sidebar", "right-sidebar"])
     expect(users.slice(1).map(readStructuredOutputEnforcement)).toEqual(
       [1, 2].map((attempt) => ({
         attempt, max_retries: 2, origin_user_message_id: users[0]!.id, previous_assistant_id: attempts[attempt - 1]!.id,

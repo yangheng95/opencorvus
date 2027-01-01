@@ -1,6 +1,7 @@
 import { Identifier } from "../id/id"
 import type { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { PanelSurface } from "@/panel/capability-schema"
 import { reviewAdmittedDelivery, type HabitMemory } from "./habit-guard"
 import type { Session } from "."
 import type { Provider } from "../provider/provider"
@@ -35,6 +36,8 @@ export async function prepareTurnCompletion(
   const enforcement = readStructuredOutputEnforcement(source)
   function continuation(author: "orchestrator" | "hook", text: string, extra: Message.User["extra"]) {
     const id = Identifier.ascending("message")
+    // A repair continues on the admitted surface with its own input identity.
+    const surface = PanelSurface.safeParse(source.extra?.surface)
     return {
       info: {
         id, sessionID, role: "user", author, time: { created: Date.now() },
@@ -44,7 +47,7 @@ export async function prepareTurnCompletion(
         format: source.format,
         tools: source.tools,
         includeMcpTools: source.includeMcpTools,
-        extra,
+        extra: surface.success ? { ...extra, surface: surface.data } : extra,
       },
       parts: [{
         id: Identifier.ascending("part"), sessionID, messageID: id, type: "text", text,

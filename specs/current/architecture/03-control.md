@@ -721,6 +721,12 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **执行循环**使用单一路径。会话适配器的 `beforeStep` 提供已接纳的消息及执行轮次，`executeStep` 组织模型请求，`afterStep` 根据已落盘事实决定继续或返回。任务、专家团、输入和恢复策略留在会话侧。循环处理计步、终止、取消和返回值。提示组装直接使用 `Message.toModelMessages` 的真实投影，专用的工具结果检查使用同一实现的 `toModelProjection`。
 - **`Stop` 与 `PostToolUseFailure` 生命周期钩子控制流**：`Stop` 钩子携带 `stop_hook_active` 与 `stop_hook_block_count` 载荷并兼容 Claude Code 嵌套 `hookSpecificOutput` JSON 响应；当钩子返回阻断决策（退出码 `2`、JSON `decision: "block" | "deny"` 或 `fail_closed` 失败）且未达连续阻断上限（`MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8`）时，`SessionLoop` 在助手完成前决定续步，在同一事务提交该步骤与真实可见的 `author: "hook"` 输入。普通被拦步骤保留完成时间和原始 `step-finish`，不写最终 `finish`。任务根已提交的激活、已生效的工具控制保留其独立结算。后继助手用控制引用的前一助手受理集合加上控制消息自己，终态回调、跨进程重放和重启恢复共用 `acceptedInputMessageIDs`。钩子继承原请求格式，连续阻断次数来自已持久化的钩子记录。`PostToolUseFailure`（`tool.execute.failure`）在内置、MCP 与扩展工具错误路径上同步有隔离地 `await` 执行，并将 `<hook-feedback>` 诊断附加至可恢复工具错误回传模型。
 
+自动续跑沿用原输入中已经由 `PanelSurface` 验证的调用来源。习惯质检返工、
+声明式 `Stop` 阻断和结构化输出重试均将这一来源写入本轮新消息的
+`extra.surface`，后续执行从该消息取用。每次续跑有独立消息标识和控制信息，
+不会复制先前的输入身份或唤醒理由。缺少合法来源时不补设默认值。
+调用方身份、可用工具与具体动作的授权继续由原有执行路径分别判定。
+
 ## 统一子代理执行原语（`SubagentRuntime`）与声明式 `AgentProfile`
 
 会话内委派子代理（`src/tool/delegate-agent.ts`）、专家团 Worker 执行器（`src/agent/runner.ts`）与 Task 编排器（`src/orchestrator/agent.ts`）共享同一业务无关子代理运行底座 `src/runtime/subagent-runtime.ts` 与声明式角色配置 `src/agent/profile.ts`：

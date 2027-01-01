@@ -460,12 +460,14 @@ test("real streaming completion commits visible repairs and the exhausted review
         })
         const reply = await SessionPrompt.prompt({
           sessionID: session.id, author: "user", agent: "chat", model: primary,
+          extra: { surface: "panel" },
           parts: [{ type: "text", text: "Deliver the change." }],
         })
         const transcript = await Session.messages({ sessionID: session.id })
         const [request, draft, hook, delivered] = transcript
         expect(transcript.map(row => row.info.author)).toEqual(["user", "chat", "hook", "chat"])
         expect(hook.info).toMatchObject({ extra: {
+          surface: "panel",
           stop_hook: { hook: "habit-delivery-guard", block_count: 1, habit_guard_block_count: 1,
             blocked_message_id: draft.info.id, origin_user_message_id: request.info.id },
           habit_guard: { verdict: "intercepted", attempt: 1, modelID: reviewerID },
