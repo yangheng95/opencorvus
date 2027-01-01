@@ -138,11 +138,18 @@ test("the public selected reader keeps exact active and archived Chat, Work, Mis
   ]
   for (const item of cases) expect(await read(item.kind, item.id)).toMatchObject({ status: 200, body: { ...item.expected, directory: project.path } })
   const archived = Date.now()
+  const archivedAt = new Map<string, number>([[owners.taskID, archived]])
   await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
-    for (const session of [owners.chat, owners.work, owners.mission]) await Session.setArchived({ sessionID: session.id, time: archived })
+    for (const session of [owners.chat, owners.work, owners.mission]) {
+      const saved = await Session.setArchived({ sessionID: session.id, time: archived })
+      expect(saved.time.archived).toBeGreaterThanOrEqual(archived)
+      archivedAt.set(session.id, saved.time.archived!)
+    }
     Database.use(db => db.update(EngineTaskTable).set({ time_archived: archived }).where(eq(EngineTaskTable.id, owners.taskID)).run())
   } })
-  for (const item of cases) expect(await read(item.kind, item.id)).toMatchObject({ status: 200, body: { ...item.expected, archived, directory: project.path } })
+  for (const item of cases) expect(await read(item.kind, item.id)).toMatchObject({
+    status: 200, body: { ...item.expected, archived: archivedAt.get(item.id), directory: project.path },
+  })
   const goalResponse = await request(`/continuous-goal/chat/${owners.chat.id}`)
   expect({ status: goalResponse.status, body: await goalResponse.json() }).toMatchObject({ status: 200, body: {
     id: owners.goal.id, objective: owners.goal.objective, status: "paused", reason: "owner_archived",
@@ -226,6 +233,44 @@ async function task(title: string, mission?: { id: string; missionID: string }) 
   })
   return taskID
 }
+
+test("message hits resolve to a conversation, standalone Task and owning Mission across pages", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const chat = await createRightSidebarConversationSession("work", { title: "Receipt" })
+    const mission = await ensureMissionSession({
+      missionID: "shipment", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+    })
+    const standalone = await task("Manifest")
+    await task("Manifest")
+    const child = await task("Warehouse", mission)
+    const root = (taskID: string) => {
+      const id = Database.use(db => db.select({ id: EngineTaskTable.session_id }).from(EngineTaskTable)
+        .where(eq(EngineTaskTable.id, taskID)).get()?.id)
+      if (!id) throw new Error("Expected a persisted Task root")
+      return id
+    }
+    const worker = await Session.create({ kind: "orchestrator", parentID: root(child), title: "Inventory" })
+    for (const sessionID of [chat.id, chat.id, root(standalone), worker.id]) {
+      const message = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+        time: { created: Date.now() }, agent: "work", model: { providerID: "test", modelID: "test" },
+      })
+      await Session.updatePart({
+        id: Identifier.ascending("part"), messageID: message.id, sessionID, type: "text", text: "Found 运单 R109",
+      })
+    }
+    const request = { search: "运单 r109", directory: project.path, limit: 2 }
+    const first = await listWorkLedger(request)
+    const cursor = first.nextCursor!
+    const second = await listWorkLedger({
+      ...request, cursorPinned: cursor.pinned, cursorUpdated: cursor.updated, cursorRowKey: cursor.rowKey,
+    })
+    expect([...first.rows, ...second.rows].map(row => row.id).sort()).toEqual([chat.id, standalone, mission.missionID].sort())
+    await Session.setArchived({ sessionID: chat.id, time: Date.now() })
+    expect((await listArchivedWorkLedger(request)).rows.map(row => row.id)).toEqual([chat.id])
+  } })
+}, 60_000)
 
 test("search finds an older real conversation beyond the recent page and preserves its exact identity", async () => {
   await using project = await memoryProject()

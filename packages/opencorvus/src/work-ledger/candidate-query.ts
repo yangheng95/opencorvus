@@ -160,42 +160,24 @@ export function topRowCandidates(
     WHERE ${ProjectTable.id} = ${SessionTable.project_id}
       AND ${ProjectTable.name} GLOB ${search ?? null}
   )`
-  const sessionMessageTextMatches = (sessionIdColumn: ReturnType<typeof sql> | typeof SessionTable.id | typeof EngineTaskTable.session_id) => sql`EXISTS (
-    SELECT 1
-    FROM ${MessageTable} AS search_msg
-    INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
-    WHERE search_msg.session_id = ${sessionIdColumn}
-      AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
-      AND json_extract(search_msg.data, '$.copySources') IS NULL
-      AND json_extract(search_part.data, '$.type') = 'text'
-      AND COALESCE(json_extract(search_part.data, '$.source'), 'user') != 'system'
-      AND COALESCE(json_extract(search_part.data, '$.kind'), 'user_content') NOT IN ('context', 'control')
-      AND json_extract(search_part.data, '$.text') GLOB ${search ?? null}
-  )`
   const taskEffectiveArchivedAt = effectiveTaskArchivedAtSql("engine_task")
+  // Resolve the matching messages once per read, even when the planner starts
+  // with the text-part index. A correlated lookup repeats that scan for every row.
+  const sessionMessageTextMatches = (sessionID: ReturnType<typeof sql> | typeof SessionTable.id | typeof EngineTaskTable.session_id) =>
+    sql`${sessionID} IN (SELECT session_id FROM matched_sessions)`
   const taskLineageMessageTextMatches = (
     rootSessionIdColumn: ReturnType<typeof sql> | typeof EngineTaskTable.session_id,
     projectIdColumn: ReturnType<typeof sql> | typeof EngineTaskTable.project_id,
-  ) => sql`EXISTS (
-    SELECT 1
-    FROM ${MessageTable} AS search_msg
-    INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
-    WHERE (
-      search_msg.session_id = ${rootSessionIdColumn}
-      OR search_msg.session_id IN (
-        SELECT orch_ses.id
-        FROM ${SessionTable} AS orch_ses
-        WHERE orch_ses.parent_id = ${rootSessionIdColumn}
-          AND orch_ses.project_id = ${projectIdColumn}
-          AND orch_ses.kind = 'orchestrator'
-      )
+  ) => sql`(
+    ${sessionMessageTextMatches(rootSessionIdColumn)}
+    OR EXISTS (
+      SELECT 1
+      FROM ${SessionTable} AS orch_ses
+      WHERE orch_ses.parent_id = ${rootSessionIdColumn}
+        AND orch_ses.project_id = ${projectIdColumn}
+        AND orch_ses.kind = 'orchestrator'
+        AND ${sessionMessageTextMatches(sql.raw("orch_ses.id"))}
     )
-      AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
-      AND json_extract(search_msg.data, '$.copySources') IS NULL
-      AND json_extract(search_part.data, '$.type') = 'text'
-      AND COALESCE(json_extract(search_part.data, '$.source'), 'user') != 'system'
-      AND COALESCE(json_extract(search_part.data, '$.kind'), 'user_content') NOT IN ('context', 'control')
-      AND json_extract(search_part.data, '$.text') GLOB ${search ?? null}
   )`
   const sessionArchiveCondition = sql`${belongsToRegisteredProject(SessionTable.project_id)} AND ${sessionNotDeletedSql(SessionTable.id)} AND
     ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
@@ -308,7 +290,18 @@ export function topRowCandidates(
       ? sql`OR ${SessionTable.id} IN (SELECT value FROM json_each(${matchedChatOrdinalJson}))`
       : sql``
     return db.all<WorkLedgerTopRowCandidate>(sql`
-      WITH top_rows AS (
+      WITH matched_sessions AS MATERIALIZED (
+        SELECT DISTINCT search_msg.session_id
+        FROM ${MessageTable} AS search_msg
+        INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
+        WHERE ${search ?? null} IS NOT NULL
+          AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
+          AND json_extract(search_msg.data, '$.copySources') IS NULL
+          AND json_extract(search_part.data, '$.type') = 'text'
+          AND COALESCE(json_extract(search_part.data, '$.source'), 'user') != 'system'
+          AND COALESCE(json_extract(search_part.data, '$.kind'), 'user_content') NOT IN ('context', 'control')
+          AND json_extract(search_part.data, '$.text') GLOB ${search ?? null}
+      ), top_rows AS (
         SELECT
           'project' AS kind,
           ${ProjectTable.id} AS id,
