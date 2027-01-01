@@ -138,7 +138,7 @@ export function RenderableCardPart(props: {
       </Match>
       <Match when={variant("file")}>
         {(part) => (
-          <ViewportContent estimate={48}>
+          <ViewportContent estimate={48} filePartID={part().id}>
             <FilePart
               part={part()}
               imageGroup={props.imageGroup}
@@ -350,6 +350,7 @@ export function BodyParts(props: PartCollectionProps) {
                     {(part) => (
                       <FilePart
                         part={part}
+                        thumbnailPartID={part.id}
                         imageGroup={props.parts}
                         presentation="thumbnail"
                         messageRole="user"

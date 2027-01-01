@@ -67,6 +67,35 @@ test("a failed page retains its original error and the same scope can read a new
   expect(await reader.read("session:a:authority:1", async () => true)).toBe(true)
 })
 
+test("a named attachment and a later saved source land on their own original parts", () => {
+  const filename = "改期会签_[MX-204].txt"
+  const upload = message("m_upload", "Review the first file")
+  const reply = message("m_read", "Approved", "work", "assistant")
+  const search = createConversationSearch(readConversationSnapshot({
+    session,
+    messages: [
+      { ...upload, parts: [
+        ...upload.parts,
+        { id: "file_1", type: "file", filename: "预订 #R91.csv", url: "/attachment/project/a.csv", mime: "text/csv" },
+        { id: "file_2", type: "file", filename, url: "/attachment/project/b.txt", mime: "text/plain" },
+      ] },
+      { ...reply, parts: [
+        ...reply.parts,
+        { type: "source-file", title: filename, path: "/project/b.txt", sourceId: "source_2" },
+      ] },
+    ],
+  }, session.id))
+  expect(search("[mx-204]").map(({ id, filePartID, sourceId, preview }) => ({
+    id, target: filePartID ?? sourceId, match: preview.match,
+  }))).toEqual([
+    { id: "m_upload", target: "file_2", match: "[MX-204]" },
+    { id: "m_read", target: "source_2", match: "[MX-204]" },
+  ])
+  expect(search("#R91")[0]).toMatchObject({
+    id: "m_upload", filePartID: "file_1", preview: { before: "预订 ", match: "#R91", after: ".csv" },
+  })
+})
+
 test("createConversationSearch returns exact visible human and assistant hits when goal-controller turns exist", () => {
   const snapshot = readConversationSnapshot(
     {

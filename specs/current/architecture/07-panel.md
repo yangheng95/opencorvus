@@ -6391,10 +6391,10 @@ also owns the displayed label. If the owner retains the selection, the label is
 projected again after Kobalte's native clear request; an accepted null selection
 keeps the existing clear behavior. Value-null command and conversation search
 surfaces retain their own query and Escape handlers.
-Conversation search reads the selected Task transcript or Chat session export.
-Search and conversation download use the standard read deadline alongside their
-explicit close or selection cancellation. Both use the same session export
-reader for the selected project and session.
+Conversation search reads a page of persisted history for the selected Task
+or Session in the current project. The session export reader serves downloads.
+Both use the standard read deadline alongside explicit close or selection
+cancellation.
 Tab moves between the conversation search input and its dialog actions while
 preserving the highlight and scroll position of the current result. The results
 keep virtual focus through the input, with arrow and page keys for navigation.
@@ -6407,7 +6407,11 @@ plain-text traversal once, before per-query matching. Tables retain readable
 column and row separators, inline/fenced code retains literal symbols, and
 links/images retain their original destinations alongside their text. Captured
 local-file context, saved-source fields and original failure reasons remain
-literal. The existing memo replaces this query function with the accepted
+literal. A message's named file parts contribute their original filenames
+as literal text, independently of any later tool citation. A filename match
+uses the matching part ID to locate the original file or image in the message.
+Each message still has one result. This search does not load attachment contents.
+The existing memo replaces this query function with the accepted
 snapshot; there is no persistent or parallel raw-text search index. Original
 Messages, Parts, source identities, exports and navigation keep their own data.
 Refreshing the same conversation keeps the accepted results, focused match and

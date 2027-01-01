@@ -143,6 +143,7 @@ export function storedFilePresentation(part: MessageFilePart) {
 
 export function FilePart(props: {
   part: MessageFilePart
+  thumbnailPartID?: string
   imageGroup?: readonly AttachmentLabelPart[]
   presentation?: FilePartPresentation
   messageRole?: FilePartMessageRole
@@ -226,10 +227,10 @@ export function FilePart(props: {
         <TextAttachment url={url()} name={name()} displayLabel={props.displayLabel} mime={props.part.mime || props.part.mediaType || ""} />
       </Match>
       <Match when={kind() === "image" && url() && authed()}>
-        <AuthedImage url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} focusOrigin={props.focusOrigin} sequence={sequence} />
+        <AuthedImage thumbnailPartID={props.thumbnailPartID} url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} focusOrigin={props.focusOrigin} sequence={sequence} />
       </Match>
       <Match when={kind() === "image" && url()}>
-        <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
+        <div data-file-part-id={props.thumbnailPartID} class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
           <PreviewableImage
             src={resolveResourceUrl(url())}
             sequence={sequence}
@@ -352,6 +353,7 @@ function createObjectUrlRead(url: () => string, rendition = false) {
 }
 
 function AuthedImage(props: {
+  thumbnailPartID?: string
   url: string
   name: string
   filename?: string
@@ -370,7 +372,7 @@ function AuthedImage(props: {
 
   return (
     <Show when={!objectUrl.error} fallback={
-      <LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading}
+      <LoadError thumbnailPartID={props.thumbnailPartID} name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading}
         onRetry={() => void refetch()} presentation={props.presentation}>
         <Show when={!composerThumbnail() && isStoredAttachmentUrl(props.url)}>
           <OriginalFileDownload url={props.url} name={props.name} displayLabel={props.displayLabel} />
@@ -379,7 +381,7 @@ function AuthedImage(props: {
     }>
       <Show when={!objectUrl.loading && objectUrl()} fallback={composerThumbnail() ? <span class="chat-attachment-icon" aria-hidden="true"><Icon name={fileIconName(props.filename || props.alt, "image/*")} size="medium" /></span> : <div role="status">{t("common.loading")}</div>}>
         {(resolved) => (
-          <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
+          <div data-file-part-id={props.thumbnailPartID} class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
             <PreviewableImage
               src={resolved()}
               resourceUrl={props.url}
@@ -529,6 +531,7 @@ function FallbackDownload(props: { url: string; name: string; displayLabel?: str
 }
 
 function LoadError(props: {
+  thumbnailPartID?: string
   name: string
   error: unknown
   loading: boolean
@@ -578,7 +581,7 @@ function LoadError(props: {
     <Show when={thumbnail()} fallback={feedback()}>
       <Popover.Root placement="top-start" gutter={6} fitViewport>
         <Show when={named()} fallback={trigger()}>
-          <div class="msg-file-chip msg-preview-error">{trigger()}{props.children}</div>
+          <div class="msg-file-chip msg-preview-error" data-file-part-id={props.thumbnailPartID}>{trigger()}{props.children}</div>
         </Show>
         <Popover.Portal>
           <Popover.Content class="attachment-error-popover" aria-label={previewError()}>

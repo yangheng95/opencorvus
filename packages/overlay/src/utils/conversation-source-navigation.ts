@@ -54,10 +54,14 @@ export function isConversationNavigationTargetReady(
 /** Resolve original identities within the mounted card, including aggregated runs. */
 export function conversationNavigationTarget(
   container: HTMLElement,
-  request: Pick<ConversationCardScrollRequest, "messageID" | "artifactID" | "sourceIdentity" | "payloadIdentity">,
+  request: Pick<ConversationCardScrollRequest, "messageID" | "filePartID" | "artifactID" | "sourceIdentity" | "payloadIdentity">,
 ): (() => HTMLElement | null) | null {
   if (!container.isConnected) return null
   expandFoldedTurnProcessIfNeeded(container, request)
+  if (request.filePartID) {
+    const id = CSS.escape(request.filePartID)
+    return () => container.isConnected ? container.querySelector<HTMLElement>(`[data-file-part-id="${id}"]`) : null
+  }
   if (request.artifactID) {
     const artifactID = request.artifactID
     const escaped = CSS.escape(artifactID)

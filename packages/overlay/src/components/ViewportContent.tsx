@@ -11,7 +11,7 @@ let size: ResizeObserver | undefined
 
 /** Preserve the last measured block box while releasing its worker, media and
  * remote readers. Observers are shared by all messages and Markdown blocks. */
-export function ViewportContent(props: { estimate: number; ordinal?: number; children: JSX.Element }) {
+export function ViewportContent(props: { estimate: number; ordinal?: number; filePartID?: string; children: JSX.Element }) {
   let host!: HTMLDivElement
   const [visible, setVisible] = createSignal(false)
   const [holdMinHeight, setHoldMinHeight] = createSignal(0)
@@ -84,6 +84,7 @@ export function ViewportContent(props: { estimate: number; ordinal?: number; chi
   return (
     <div
       ref={host}
+      data-file-part-id={props.filePartID}
       data-markdown-placeholder={props.ordinal}
       style={{
         display: "flow-root",

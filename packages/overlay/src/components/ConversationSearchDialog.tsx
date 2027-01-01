@@ -46,11 +46,8 @@ export function ConversationSearchDialog(props: {
   let landedFocusTarget: HTMLElement | null = null
 
   function resolveSearchDestinationFocusTarget(element: HTMLElement): HTMLElement {
-    const interactive = element.matches("button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])")
-      ? element
-      : element.querySelector<HTMLElement>(
-          "button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])",
-        )
+    const selector = "button:not(:disabled), a[href], details > summary, [tabindex]:not([tabindex='-1'])"
+    const interactive = element.matches(selector) ? element : element.querySelector<HTMLElement>(selector)
     if (interactive && interactive.isConnected && interactive.getClientRects().length > 0) {
       return interactive
     }
@@ -219,6 +216,7 @@ export function ConversationSearchDialog(props: {
       const found = await requestConversationCardScroll({
         cardID: target.renderedCardID,
         messageID: hit.id,
+        filePartID: hit.filePartID,
         sourceIdentity: isConversationSourcePart(sourcePart) ? conversationSourceIdentity(sourcePart) : undefined,
         payloadIdentity,
         sessionID: target.sessionID,

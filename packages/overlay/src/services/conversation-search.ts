@@ -12,13 +12,17 @@ import {
   RuntimeContextMetadataSchema,
 } from "@opencorvus-ai/transport-protocol"
 
+type SearchTarget = {
+  sourceId?: string
+  filePartID?: string
+  structuredResponse?: true
+}
+
 export type ConversationSearchHit = Pick<
   ConversationSearchSnapshot["messages"][number],
   "id" | "role" | "author" | "created"
-> & {
+> & SearchTarget & {
   preview: { before: string; match: string; after: string }
-  sourceId?: string
-  structuredResponse?: true
 }
 
 function collapseSearchWhitespace(text: string): string {
@@ -38,7 +42,10 @@ export function createConversationSearch(
     .filter((message) => !isGoalControllerMessage(message) && !isHiddenTranscriptMessage({ info: message.info, parts: message.parts }))
     .map((message) => {
     const failure = assistantMessageFailure(message.info)
-    const segments = message.parts.flatMap((part): Array<{ text: string; sourceId?: string; structuredResponse?: true }> => {
+    const segments = message.parts.flatMap((part): Array<{ text: string; target?: SearchTarget }> => {
+      if (part.type === "file" && typeof part.filename === "string") {
+        return [{ text: part.filename, target: typeof part.id === "string" && part.id ? { filePartID: part.id } : undefined }]
+      }
       if (part.type === "text") {
         if (isHiddenControlTextPart(part)) return []
         const metadata = part.metadata as Record<string, unknown> | undefined
@@ -58,7 +65,7 @@ export function createConversationSearch(
       if (!isConversationSourcePart(part)) return []
       return [
         {
-          sourceId: part.sourceId,
+          target: { sourceId: part.sourceId },
           text: [part.title, part.filename, conversationSourceLocation(part), part.snippet, part.author, part.mediaType]
             .filter(Boolean)
             .join("\n"),
@@ -67,7 +74,7 @@ export function createConversationSearch(
     })
     if (failure) segments.push({ text: failure.reason })
     const structured = assistantStructuredResponseText(message.info)
-    if (structured !== undefined) segments.push({ text: structured, structuredResponse: true })
+    if (structured !== undefined) segments.push({ text: structured, target: { structuredResponse: true } })
     const visibleSegments = segments
       .map((segment) => ({ ...segment, text: collapseSearchWhitespace(segment.text) }))
       .filter((segment) => segment.text)
@@ -81,17 +88,15 @@ export function createConversationSearch(
     return documents.flatMap(({ message, visibleSegments, body, foldedBody, lengths }) => {
       const index = foldedBody.indexOf(needle)
       if (index < 0) return []
-      let offset = 0,
-        sourceId: string | undefined,
-        structuredResponse: true | undefined,
+    let target: SearchTarget = {}
+    let offset = 0,
         previewBody = body,
         previewIndex = index
       for (const [i, segment] of visibleSegments.entries()) {
         const segmentEnd = offset + lengths[i]
         if (index < segmentEnd) {
-          if ((segment.sourceId || segment.structuredResponse) && index + needle.length <= segmentEnd) {
-            sourceId = segment.sourceId
-            structuredResponse = segment.structuredResponse
+          if (segment.target && index + needle.length <= segmentEnd) {
+            target = segment.target
             previewBody = segment.text
             previewIndex = index - offset
           }
@@ -122,8 +127,7 @@ export function createConversationSearch(
             match: points.slice(matchStart, matchEnd).join(""),
             after: `${points.slice(matchEnd, end).join("")}${end < points.length ? "…" : ""}`,
           },
-          ...(sourceId ? { sourceId } : {}),
-          ...(structuredResponse ? { structuredResponse } : {}),
+          ...target,
         },
       ]
     })

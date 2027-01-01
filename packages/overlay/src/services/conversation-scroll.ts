@@ -5,6 +5,7 @@ const CONVERSATION_CARD_SCROLL_EVENT = "opencorvus:conversation-card-scroll"
 export interface ConversationCardScrollRequest {
   cardID: string
   messageID?: string
+  filePartID?: string
   artifactID?: string
   sourceIdentity?: string
   payloadIdentity?: string
