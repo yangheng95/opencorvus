@@ -29,12 +29,11 @@ export async function cancelWorkLedgerTask(row: WorkLedgerTaskRow): Promise<void
 
 export async function downloadWorkLedgerTask(row: WorkLedgerTaskRow): Promise<void> {
   const authority = captureApiAuthority()
-  const ok = await downloadTaskProjectArchive({ taskID: row.id, directory: row.directory })
-  if (!isApiAuthorityCurrent(authority)) return
-  if (!ok) throw new Error(t("task.download_project_failed", { error: row.id }))
+  const result = await downloadTaskProjectArchive({ taskID: row.id, directory: row.directory })
+  if (!isApiAuthorityCurrent(authority) || result === "cancelled") return
   reportSuccess({
     id: `task:download-project:${row.id}`,
-    title: t("task.download_project_started_title"),
+    title: result === "saved" ? t("work_ledger.action.project_saved") : t("task.download_project_started_title"),
     message: row.title || row.id,
   })
 }

@@ -175,13 +175,18 @@ export default function GeneralPanel() {
   const logExportFeedback = createMemo(() => {
     const notice = logExportOutcome()
     if (!notice || notice.status === "pending") return undefined
-    return notice.status === "complete"
-      ? { tone: "success" as const, message: t("settings.log_export_complete"), details: undefined }
-      : {
-          tone: "error" as const,
-          message: t("settings.log_export_failed", { error: formatErrorSummary(notice.error) }),
-          details: formatErrorDetails(notice.error),
-        }
+    if (notice.status === "failed") {
+      return {
+        tone: "error" as const,
+        message: t("settings.log_export_failed", { error: formatErrorSummary(notice.error) }),
+        details: formatErrorDetails(notice.error),
+      }
+    }
+    return {
+      tone: notice.status === "cancelled" ? "neutral" as const : "success" as const,
+      message: t(`settings.log_export_${notice.status}`),
+      details: undefined,
+    }
   })
   async function handleDesktopNotificationsChange(enabled: boolean) {
     const action = ++desktopNotificationAction

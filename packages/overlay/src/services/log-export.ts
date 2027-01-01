@@ -1,8 +1,9 @@
 import { batch, createSignal } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api-state"
+import type { DownloadBlobOutcome } from "./file-download"
 import { downloadZipArchive } from "./project-archive"
 
-type LogExportResult = { status: "complete" } | { status: "failed"; error: unknown }
+type LogExportResult = { status: DownloadBlobOutcome } | { status: "failed"; error: unknown }
 type LogExportOutcome = { status: "pending" } | LogExportResult
 
 const [logExport, setLogExport] = createSignal<{ authority: ApiAuthority; outcome: LogExportOutcome }>()
@@ -18,13 +19,12 @@ export async function startLogSupportBundleExport(): Promise<void> {
   const authority = captureApiAuthority()
   const download = batch(() => {
     setLogExport({ authority, outcome: { status: "pending" } })
-    return downloadZipArchive({ path: "log/export" })
+    return downloadZipArchive({ path: "log/export", authority })
   })
 
   let outcome: LogExportResult
   try {
-    await download
-    outcome = { status: "complete" }
+    outcome = { status: await download }
   } catch (error) {
     outcome = { status: "failed", error }
   }

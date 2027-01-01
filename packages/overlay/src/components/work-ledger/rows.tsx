@@ -18,7 +18,6 @@ import {
   type WorkLedgerTaskRow,
 } from "../../services/work-ledger"
 import { isWorkLedgerRowUnread } from "../../services/work-ledger-unread"
-import { getHostTransport } from "../../services/host-transport-runtime"
 import { composerDraftText, workspaceComposerDraftKey } from "../../services/composer-draft"
 import { detailStamp, relativeTime } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
@@ -191,7 +190,6 @@ export function WorkLedgerRowView(props: {
   const cancellationPending = () => row().kind === "task" && taskCancellationPending(row() as WorkLedgerTaskRow)
 
   const canDownload = () => row().kind !== "chat" && !!row().directory
-  const showDownloadActions = getHostTransport().kind !== "tauri"
   const hasActions = () => true
   const rowActions = useTaskRowActionsKeyboard(hasActions)
   const rowMenu = useDisclosure()
@@ -505,7 +503,7 @@ export function WorkLedgerRowView(props: {
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator />
                   </Show>
-                  <Show when={showDownloadActions && canDownload()}>
+                  <Show when={canDownload()}>
                     <DropdownMenu.Item
                       as="button"
                       type="button"

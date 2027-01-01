@@ -5770,6 +5770,13 @@ Headers retain the full outcome label. Compact sidebar rows show the same
 outcome through an icon badge with its complete accessible name and title,
 preserving title space while retaining the result identity.
 
+Work Ledger offers a project archive for a Task or Mission with a project
+directory on both desktop and web. The selected row supplies the directory
+and identity for the archive of current project files and execution records.
+The browser can confirm download initiation. Desktop confirms a save only
+after the host writes the file. Canceling the save leaves the action available
+for another attempt. The existing action error surface handles failures.
+
 Goal controller messages retain their real `goal-controller` author and complete
 original body in backend storage and conversation exports. Message-panel views
 (Main Conversation, Side Chat, Subagent Transcript, and in-conversation search)
@@ -9647,7 +9654,8 @@ The log export service owns pending status and the last outcome for the
 renderer and its current server connection. Switching Settings sections or
 reopening Settings projects the same operation, and the next explicit export
 replaces the previous outcome. A connection change retires its in-flight
-feedback. Success reports that the browser received the download handoff.
+feedback. The browser reports download initiation. Desktop reports a saved
+bundle after the host writes it and gives neutral feedback on cancellation.
 Above those groups, the active project's task list, metadata, and extension
 read failures each have one localized summary per resource. The disclosure
 keeps all original diagnostics for that resource. Configuration failures remain

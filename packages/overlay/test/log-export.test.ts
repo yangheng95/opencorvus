@@ -1,12 +1,55 @@
 import { expect, test } from "bun:test"
 import { ApiError, configure, getServerUrl } from "../src/services/api"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { logExportOutcome, startLogSupportBundleExport } from "../src/services/log-export"
+import { downloadMissionProjectArchive } from "../src/services/mission"
+import { createTauriTransport } from "../src/services/tauri-transport"
+import { downloadTaskProjectArchive } from "../src/services/task"
 
 const errorBody = { name: "UnknownError", data: { message: "Support log could not be read" } }
 
 function logExportError(requestID: string) {
   return Response.json(errorBody, { status: 500, headers: { "x-opencorvus-request-id": requestID } })
 }
+
+test("archive services retain native cancellation and the next successful save", async () => {
+  const originalServer = getServerUrl()
+  const bytes = new Uint8Array([80, 75, 5, 6, ...new Uint8Array(18)])
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response(bytes, { headers: { "Content-Disposition": 'attachment; filename="archive.zip"' } }),
+  })
+  let saved = false
+  const transport = createTauriTransport("tauri", {
+    native: {
+      async invoke(command, payload) {
+        expect(command).toBe("overlay_save_file")
+        expect(payload).toEqual(bytes)
+        return saved
+      },
+    },
+  })
+  const directory = "/project"
+  configure({ serverUrl: server.url.origin })
+  __setHostTransportForTest(transport)
+  try {
+    await startLogSupportBundleExport()
+    expect(logExportOutcome()).toEqual({ status: "cancelled" })
+    expect(await downloadMissionProjectArchive({ directory, missionID: "mis_one" })).toBe("cancelled")
+    expect(await downloadTaskProjectArchive({ directory, taskID: "tsk_one" })).toBe("cancelled")
+    saved = true
+    await startLogSupportBundleExport()
+    expect(logExportOutcome()).toEqual({ status: "saved" })
+    expect(await downloadMissionProjectArchive({ directory, missionID: "mis_one" })).toBe("saved")
+    expect(await downloadTaskProjectArchive({ directory, taskID: "tsk_one" })).toBe("saved")
+    await expect(downloadTaskProjectArchive({ directory, taskID: " " })).rejects.toThrow(TypeError)
+  } finally {
+    __setHostTransportForTest(undefined)
+    configure({ serverUrl: originalServer })
+    await server.stop(true)
+  }
+})
 
 test("a busy log export converges on the original server receipt", async () => {
   const originalServer = getServerUrl()

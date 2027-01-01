@@ -44,7 +44,8 @@ import { settingsStore, setSettingsStore, saveSettings, workspaceRestoreDirector
 import { taskScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { taskOwningDirectory } from "./task-directory"
-import { downloadProjectArchive } from "./project-archive"
+import type { DownloadBlobOutcome } from "./file-download"
+import { downloadZipArchive } from "./project-archive"
 import {
   applyDirectory,
   beginWorkspaceSelection,
@@ -551,10 +552,10 @@ export async function renameTask(target: TaskRecordTarget, title: string): Promi
  * Download a ZIP containing the task's project files plus its persisted
  * execution-flow projections.
  */
-export async function downloadTaskProjectArchive(input: { taskID: string; directory: string }): Promise<boolean> {
+export async function downloadTaskProjectArchive(input: { taskID: string; directory: string }): Promise<DownloadBlobOutcome> {
   const taskID = String(input.taskID || "").trim()
-  if (!taskID) return false
-  return downloadProjectArchive({
+  if (!taskID) throw new TypeError("downloadTaskProjectArchive: taskID is required")
+  return downloadZipArchive({
     path: taskScopedPath(taskID, input.directory, "/project-archive"),
   })
 }

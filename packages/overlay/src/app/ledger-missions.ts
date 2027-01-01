@@ -306,12 +306,11 @@ export async function abortWorkLedgerMission(row: WorkLedgerMissionRow): Promise
 
 export async function downloadWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
   const authority = captureApiAuthority()
-  const ok = await downloadMissionProjectArchive({ missionID: row.missionID, directory: row.directory })
-  if (!isApiAuthorityCurrent(authority)) return
-  if (!ok) throw new Error(t("work_ledger.action.mission_download_failed"))
+  const result = await downloadMissionProjectArchive({ missionID: row.missionID, directory: row.directory })
+  if (!isApiAuthorityCurrent(authority) || result === "cancelled") return
   reportSuccess({
     id: `mission:download-project:${row.missionID}`,
-    title: t("work_ledger.action.mission_download_started"),
+    title: result === "saved" ? t("work_ledger.action.project_saved") : t("work_ledger.action.mission_download_started"),
     message: row.title || row.missionID,
   })
 }

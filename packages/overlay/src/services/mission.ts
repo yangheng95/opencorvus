@@ -34,7 +34,8 @@ import { settleMutationReceipt } from "./mutation-receipt"
 import { loadWorkLedgerSelection, verifyWorkLedgerArchiveState } from "./work-ledger"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { composerSubmission } from "./composer-draft"
-import { downloadProjectArchive } from "./project-archive"
+import type { DownloadBlobOutcome } from "./file-download"
+import { downloadZipArchive } from "./project-archive"
 import type { BoardSource } from "../store/board"
 import type { WorkLedgerStreamEvent } from "./sse"
 import { randomUUID } from "../utils/random-id"
@@ -533,8 +534,8 @@ export async function setMissionArchived(
   })
 }
 
-export async function downloadMissionProjectArchive(target: MissionActionTarget): Promise<boolean> {
-  return downloadProjectArchive({
+export async function downloadMissionProjectArchive(target: MissionActionTarget): Promise<DownloadBlobOutcome> {
+  return downloadZipArchive({
     path: missionActionPath(target, "/project-archive"),
   })
 }
