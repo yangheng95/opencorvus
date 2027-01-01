@@ -1,5 +1,6 @@
 import { createSplitInteractions } from "./split-interactions"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api-state"
+import { captureApiAuthority } from "../../services/api-state"
+import { activeProjectDirectory } from "../../services/project-directory"
 import type { SaveBatchProgress } from "../../services/file-workbench"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
@@ -53,6 +54,8 @@ export function createRightDockController(props: RightDockProps) {
   })
 
   const SAVE_RESULT_DISMISS_MS = 4000
+  const directory = createMemo(activeProjectDirectory)
+  const saveScope = createMemo(() => ({ directory: directory(), authority: captureApiAuthority() }))
   const [saving, setSaving] = createSignal(false)
   const [progress, setProgress] = createSignal<SaveBatchProgress>()
   let progressClearTimer: ReturnType<typeof setTimeout> | undefined
@@ -69,15 +72,18 @@ export function createRightDockController(props: RightDockProps) {
     bodyFocusCleanup = undefined
   })
   createEffect(() => {
-    captureApiAuthority()
+    saveScope()
     clearProgressTimer()
     setProgress(undefined)
     setSaving(false)
   })
+  createEffect(() => {
+    if (!saving() && progress()?.failed && props.dirtyFileCount?.() === 0) setProgress(undefined)
+  })
   async function saveAll(trigger?: HTMLElement) {
     if (saving() || !props.onSaveAllDirty) return
-    const authority = captureApiAuthority()
-    const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const scope = saveScope()
+    const owns = () => !disposed && saveScope() === scope
     const originEditor = lastFocusedPaneEl?.isConnected ? lastFocusedPaneEl : null
     clearProgressTimer()
     setSaving(true)

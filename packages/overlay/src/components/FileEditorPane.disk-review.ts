@@ -167,7 +167,9 @@ export function createDiskReview(
   createEffect(on(snapshot, () => {
     setReviewError("")
   }))
-  const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !props.active() ||
+  // A batch close can present this file's unsaved decision over another tab.
+  const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() ||
+    (!props.active() && !leaveDialogOpen()) ||
     !ownsWritableProject() || !editorNavigation() || !snapshot() || snapshot()!.loadGeneration !== preview.refs.loadGeneration
   const restoreReviewDecisionFocus = (
     dialog: HTMLElement, opener: Element, decidedIndex: number, selectHunk: (index: number) => void,

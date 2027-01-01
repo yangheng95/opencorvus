@@ -2971,8 +2971,16 @@ operation. Cancelling or completing that nested copy leaves the original
 unsaved decision, draft and editing base in place; the copy does not approve
 leaving the file. Its recorded destination remains visible in either feedback.
 
+Save All progress, results and focus restoration belong to the originating
+project directory and connection. Switching either retires the batch display.
+A partial failure stays visible until the unsaved files are resolved or a new
+batch starts. A successful batch retains its timed confirmation.
+
 The same file owner offers a read-only disk comparison in its header and named
-save-conflict feedback, including its unsaved decision. One cancellable read of
+save-conflict feedback, including its unsaved decision. When a batch close or
+navigation presents that decision for a background file, the decision owns
+the comparison for that file. Block choices and disk base adoption remain
+available under the same checks as in the visible editor. One cancellable read of
 the existing file-content route owns the disk snapshot; the loaded baseline and
 authored draft remain in their existing signals. The comparison displays the
 snapshot target's complete project-scoped file path and allows it to wrap. The
