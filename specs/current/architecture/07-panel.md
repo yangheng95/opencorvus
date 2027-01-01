@@ -7614,6 +7614,13 @@ panels remain hidden through the shared selected-tab styling. Explicit tab
 closure and workspace reset dispose the same owner and perform its existing
 resource, controller and native-surface cleanup.
 
+Within one live document, the Elements inspector keeps unsent review comments
+by the inspected element's resolved selector, tag, and ID. Selecting another
+element or missing a lookup preserves pending comments. Sending a comment to
+the composer or clearing it removes only that element's draft. Changing the
+browser connection, browser tab, or document (including a reload at the same
+address) clears these in-memory drafts.
+
 Conversation HTTP(S) links dispatch one explicit navigation command to the
 already mounted fixed Browser panel and reveal that exact tab. The clicked URL
 is normalized and shown as the in-flight address immediately, then the native

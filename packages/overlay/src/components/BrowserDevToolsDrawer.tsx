@@ -1,5 +1,6 @@
 import { browserDevToolsHeight, currentUIScale } from "../utils/layout-tokens"
 import { batch, createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import {
   clearBrowserDevTools, getBrowserDevTools, inspectBrowserElement, type BrowserDevToolsSnapshot,
   type BrowserInspectInput, type BrowserInspectedElement, type BrowserTarget,
@@ -43,7 +44,11 @@ export function createBrowserDevTools(input: {
   const [elementNavigation, setElementNavigation] = createSignal<number | undefined>()
   const [observedNavigation, setObservedNavigation] = createSignal<number | undefined>()
   const [selector, setSelector] = createSignal("")
-  const [comment, setComment] = createSignal("")
+  // A lookup can miss or select a sibling without retiring the inspected document.
+  const [comments, setComments] = createStore<Record<string, string | undefined>>({})
+  const commentKey = (item: BrowserInspectedElement) => JSON.stringify([item.selector, item.tag, item.id])
+  const comment = (item: BrowserInspectedElement) => comments[commentKey(item)] ?? ""
+  const setComment = (item: BrowserInspectedElement, text: string) => setComments(commentKey(item), text || undefined)
   const [miss, setMiss] = createSignal(false)
   const [error, setError] = createSignal("")
   const [readError, setReadError] = createSignal("")
@@ -72,7 +77,7 @@ export function createBrowserDevTools(input: {
     setElementNavigation(undefined)
     setMiss(false)
     setSelector("")
-    setComment("")
+    setComments(reconcile({}))
     setEvaluations([])
     editExpression("")
   }
@@ -143,14 +148,10 @@ export function createBrowserDevTools(input: {
         return
       }
       const next = result.element
-      const previous = element()
       batch(() => {
         setMiss(!result.found)
         // A temporary polling miss hides the selection but keeps its draft for the next recheck.
         if (recheck && !next) return
-        if (next?.selector !== previous?.selector || next?.tag !== previous?.tag || next?.id !== previous?.id) {
-          setComment("")
-        }
         if (next && !recheck && selector() === initialSelector) setSelector(next.selector)
         setElement(next)
         setElementNavigation(next ? (result.navigation ?? observedNavigation()) : undefined)
@@ -466,11 +467,12 @@ function ElementPanel({ tools }: { tools: Tools }) {
     <Show when={tools.element()}>{(element) => (
       <div class="bd-tools bd-comment">
         <input data-ui="browser-devtools-element-comment" aria-label={t("browser_devtools.comment")} placeholder={t("browser_devtools.comment")}
-          value={comment()} onInput={(event) => setComment(event.currentTarget.value)} />
+          value={comment(element())} onInput={(event) => setComment(element(), event.currentTarget.value)} />
         <Button type="button" variant="solid" tone="neutral" size="sm" data-ui="browser-devtools-send-element"
           onClick={() => {
-            const evidence = formatBrowserElementForChat({ url: tools.scope()!.address, element: element(), comment: comment() })
-            if (tools.send(evidence)) setComment("")
+            const selected = element()
+            const evidence = formatBrowserElementForChat({ url: tools.scope()!.address, element: selected, comment: comment(selected) })
+            if (tools.send(evidence)) setComment(selected, "")
           }}>
           <Icon name="side-chat" size="compact" />{t("browser_preview.live.send")}
         </Button>
