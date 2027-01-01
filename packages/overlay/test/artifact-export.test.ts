@@ -10,8 +10,19 @@ import {
   SpreadsheetExportLimitError,
 } from "../src/services/artifact-export"
 import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
+import { formatArtifactSpaceQuoteForChat } from "../src/services/artifact-quote"
 
 const base = { schemaVersion: "1" as const, title: "Acceptance" }
+
+test("a diagram quote carries the published source and the exact producing artifact", () => {
+  const source = "flowchart TD\n  A[复核] -->|不通过| B[排版]\n  B --> A"
+  const locator = { kind: "interactive", sessionID: "ses_s", messageID: "msg_m", artifactID: "art_sheet", renderer: "diagram@1" } as const
+  const quote = formatArtifactSpaceQuoteForChat({
+    item: { title: base.title, locator },
+    published: { ...base, renderer: locator.renderer, source },
+  })
+  expect(quote).toBe("`Acceptance` [art_sheet]\n\n`Acceptance.mmd`\n```plaintext\n" + source + "\n```")
+})
 
 test.each([
   ["application/octet-stream", "source.py", "text"],
@@ -425,6 +436,11 @@ test("attachment exports retain their canonical bytes locator and name", () => {
   expect(artifactExports({ ...base, renderer: "file-preview@1", kind: "pdf", source })).toEqual([
     { filename: "report.pdf", mime: "application/pdf", url: source.url },
   ])
+  const locator = { kind: "interactive", sessionID: "ses_s", messageID: "msg_m", artifactID: "art_doc", renderer: "file-preview@1" } as const
+  expect(formatArtifactSpaceQuoteForChat({
+    item: { title: base.title, locator },
+    published: { ...base, renderer: locator.renderer, kind: "pdf", source },
+  })).toEqual({ filename: source.filename, url: source.url })
 })
 
 test("notebooks export a standard notebook with actual cells and outputs", () => {

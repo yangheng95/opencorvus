@@ -160,13 +160,20 @@ describe("Harness Slice CD overlay pure contracts", () => {
 
     const item = {
       title: "shipment-score.ts",
-      locator: { kind: "interactive" as const, sessionID: "ses_1", messageID: "msg_1", artifactID: "art_code_1" },
+      locator: { kind: "interactive" as const, sessionID: "ses_1", messageID: "msg_1", artifactID: "art_code_1", renderer: "code@1" },
       sourceDownload: null,
     }
-    expect(formatArtifactSpaceQuoteForChat({ item })).toBe("`shipment-score.ts` [art_code_1]")
+    const published = {
+      schemaVersion: "1", renderer: "code@1", language: "typescript", title: item.title,
+      filename: item.title, source: "export const score = 76",
+    } as const
+    expect(formatArtifactSpaceQuoteForChat({ item, published })).toBe(
+      "`shipment-score.ts` [art_code_1]\n\n`shipment-score.ts`\n```typescript\nexport const score = 76\n```",
+    )
 
     const withDraft = formatArtifactSpaceQuoteForChat({
       item,
+      published,
       localCodeDraft: {
         source: "export const score = 99\n// ```embedded```",
         language: "ts",

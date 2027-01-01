@@ -10724,8 +10724,15 @@ When identical artifact titles have owners whose names coincide in a supported
 locale, the server assigns searchable short identifiers before filtering or
 pagination. Cards, inspector headings and action names retain these identifiers
 across locale changes, including when only one match remains.
-Space prepares the visible quote before leaving the selected entry. For an
-interactive workbook the mounted reader supplies the same current worksheet
+Space prepares the visible quote before leaving the selected entry. A published
+interactive item uses the loaded reader for its session and artifact. The
+draft includes the title, artifact identifier and named text exports from
+the existing renderer under the file quote's snippet limit and truncation notice.
+Companion media stay referenced by name. A renderer whose primary source is
+a stored attachment passes that original through the composer attachment
+path. An app without exported content retains its identity reference. Local
+code edits take precedence over the published code. For an interactive
+workbook the mounted reader supplies the same current worksheet
 values as Download. The draft identifies the published artifact separately
 from these local values and includes each sheet in workbook order using the
 file quote's snippet limit and truncation notice. A workbook read error stays

@@ -1,5 +1,6 @@
 import { Match, Show, Switch, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
+import type { InteractiveArtifactPayload } from "../services/interactive-artifact"
 import type { ArtifactSpaceProps } from "./ArtifactSpace.gallery"
 import type { RightDockChatContext } from "../services/right-dock-chat-bridge"
 import {
@@ -234,12 +235,18 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const displayTitle = () =>
     props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title
   const actionSubject = createMemo(() => artifactSpaceActionSubject(props.item))
+  const [publishedReader, setPublishedReader] = createSignal<() => InteractiveArtifactPayload | undefined>()
+  const registerPublished = (read: () => InteractiveArtifactPayload | undefined) => {
+    setPublishedReader(() => read)
+    return () => setPublishedReader((current) => current === read ? undefined : current)
+  }
   const [workbookReader, setWorkbookReader] = createSignal<WorkbookQuoteReader>()
   const registerWorkbook = (read: WorkbookQuoteReader) => {
     setWorkbookReader(() => read)
     return () => setWorkbookReader((current) => current === read ? undefined : current)
   }
   const isWorkbook = () => props.item.locator.kind === "interactive" && props.item.locator.renderer === "spreadsheet@1"
+  const quoteReady = () => !interactivePart() || (isWorkbook() ? !!workbookReader() : !!publishedReader()?.())
   const quoteLabel = () => t(isWorkbook() ? "space.action.quote_workbook" : "space.action.quote_in_chat")
   const [quoteFailure, setQuoteFailure] = createSignal<{ cause: unknown }>()
 
@@ -248,7 +255,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   onCleanup(() => { disposed = true })
   async function quoteInChat() {
     const read = isWorkbook() ? workbookReader() : undefined
-    if (quoting() || props.item.archived !== null || (isWorkbook() && !read)) return
+    if (quoting() || props.item.archived !== null || !quoteReady()) return
     const owner = captureApiAuthority()
     const current = () => !disposed && props.active() && isApiAuthorityCurrent(owner) &&
       props.item.archived === null && (!read || read === workbookReader())
@@ -261,6 +268,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
       if (!current()) return
       formatted = formatArtifactSpaceQuoteForChat({
         item: props.item,
+        published: publishedReader()?.(),
         workbook: sheets ? { sheets, label: t("space.quote.workbook_values") } : undefined,
         localCodeDraft: code ? { ...code, modifiedLabel: t("artifact.code.modified") } : undefined,
       })
@@ -426,7 +434,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                 size="sm"
                 tone="neutral"
                 data-ui="space-inspector-quote"
-                disabled={isWorkbook() && !workbookReader()}
+                disabled={!quoteReady()}
                 aria-busy={quoting() || undefined}
                 aria-disabled={quoting() || undefined}
                 title={quoteLabel()}
@@ -490,7 +498,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <Match when={interactivePart()}>
                 {(part) => (
                   <div class="artifact-space-inspector__renderer">
-                    <ArtifactWorkspaceHostContext.Provider value={{ registerWorkbook }}>
+                    <ArtifactWorkspaceHostContext.Provider value={{ registerPublished, registerWorkbook }}>
                       <ArtifactExternalDownloadContext.Provider
                         value={() =>
                           canDownload() && props.item.sourceDownload?.kind === "attachment"

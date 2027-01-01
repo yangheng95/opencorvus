@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createEffect, createMemo, createResource, createUniqueId, lazy, onCleanup } from "solid-js"
+import { Match, Show, Switch, createEffect, createMemo, createResource, createUniqueId, lazy, onCleanup, useContext } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../services/api-state"
 import { activeProjectDirectory } from "../services/project-directory"
@@ -11,7 +11,7 @@ import {
   requestCloseRightDockArtifactTab,
 } from "../services/right-dock-artifact"
 import { rightDockOpen } from "../store/right-dock"
-import { InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
+import { ArtifactWorkspaceHostContext, InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { formatErrorDetails } from "../utils/error-details"
 import { Button } from "./ui/Button"
@@ -128,6 +128,15 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
   const [artifact, { refetch }] = createResource(source, (current) =>
     loadSessionInteractiveArtifact({ ...current, signal: subscription.replace() }),
   )
+  const workspace = useContext(ArtifactWorkspaceHostContext)
+  if (workspace) {
+    onCleanup(workspace.registerPublished(() => {
+      const current = source()
+      if (!current || artifact.state !== "ready") return
+      const record = artifact()
+      if (record?.id === current.artifactID && record.sessionID === current.sessionID) return record.payload
+    }))
+  }
   const readingStateKey = () => {
     const current = artifact()!
     const currentSource = source()

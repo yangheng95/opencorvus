@@ -1,6 +1,9 @@
 import type { ArtifactSpaceItem } from "./artifact-space"
+import { artifactExports } from "./artifact-export"
+import type { InteractiveArtifactPayload } from "./interactive-artifact"
 import { formatFileContextForChat, type RightDockChatContext } from "./right-dock-chat-bridge"
 import { markdownBacktickFence } from "../utils/markdown-fence"
+import { t } from "../utils/i18n"
 
 /**
  * Single authoritative reader state key shared between InteractiveArtifactPart
@@ -37,6 +40,7 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
 
 export function formatArtifactSpaceQuoteForChat(input: {
   item: Pick<ArtifactSpaceItem, "title" | "locator">
+  published?: InteractiveArtifactPayload
   workbook?: { label: string; sheets: WorkbookSheets }
   localCodeDraft?: {
     source: string
@@ -57,12 +61,23 @@ export function formatArtifactSpaceQuoteForChat(input: {
       )
       return [`${base} (${workbook.label})`, ...sheets].join("\n\n")
     }
-    if (!localCodeDraft) return base
-    const fence = markdownBacktickFence(localCodeDraft.source, 3)
-    const lang = localCodeDraft.language?.trim() ?? ""
-    const label = localCodeDraft.modifiedLabel.trim()
-    const heading = label ? `${base} (${label})` : base
-    return `${heading}\n${fence}${lang}\n${localCodeDraft.source}\n${fence}`
+    if (localCodeDraft) {
+      const fence = markdownBacktickFence(localCodeDraft.source, 3)
+      const lang = localCodeDraft.language?.trim() ?? ""
+      const label = localCodeDraft.modifiedLabel.trim()
+      const heading = label ? `${base} (${label})` : base
+      return `${heading}\n${fence}${lang}\n${localCodeDraft.source}\n${fence}`
+    }
+    const { published } = input
+    if (!published || published.renderer !== item.locator.renderer) throw new Error(t("artifact.load_failed"))
+    // Quote the renderer's content, not a separate download supplied alongside it.
+    const files = artifactExports(published)
+    const primary = files[0]
+    if (primary && "url" in primary) return { url: primary.url, filename: primary.filename }
+    const quotes = files.flatMap(file => "text" in file
+      ? [formatFileContextForChat({ path: file.filename, selectedText: file.text })]
+      : [])
+    return [base, ...quotes].join("\n\n")
   }
   const path = item.locator.path
   return item.title && item.title !== path

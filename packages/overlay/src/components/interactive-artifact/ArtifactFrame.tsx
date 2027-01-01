@@ -28,6 +28,7 @@ export interface InteractiveArtifactDockControl {
 export const InteractiveArtifactDockContext = createContext<InteractiveArtifactDockControl>()
 export const ArtifactExternalDownloadContext = createContext<() => string | undefined>()
 export const ArtifactWorkspaceHostContext = createContext<{
+  registerPublished: (read: () => InteractiveArtifactPayload | undefined) => () => void
   registerWorkbook: (read: WorkbookQuoteReader) => () => void
 }>()
 
