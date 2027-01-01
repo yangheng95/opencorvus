@@ -200,7 +200,7 @@ export function createComposerSubmission(
     const key = props.draftKey
     if (!owner || !value || !key || elements.textareaRef.value || !focused()) return false
     prediction.dismiss()
-    void acceptComposerPrediction(key, value, () => owner === prediction.current() && !elements.textareaRef.value)
+    void acceptComposerPrediction(key, value, () => owner === prediction.current() && !elements.textareaRef.value, props.composerIntent)
       .then((accepted) => {
         if (!accepted || props.draftKey !== key || text() !== value || !elements.textareaRef?.isConnected) return
         elements.textareaRef.setSelectionRange(value.length, value.length)

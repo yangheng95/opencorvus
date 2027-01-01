@@ -639,6 +639,10 @@
   "chat.attachment.duplicate_label": "{{position}} · {{name}}",
   "chat.attachment_loader.file_title": "添加支持的文件",
   "chat.draft_move_here": "移入其他草稿",
+  "chat.draft_attachments_stay": {
+    "one": "{{count}} 个附件将留在原页面",
+    "other": "{{count}} 个附件将留在原页面"
+  },
   "chat.draft_move_changed": "草稿或当前输入已变化，请核对内容后重新选择。",
   "chat.reference.problem": "{{source}}：{{message}}",
   "chat.reference.source.load": "引用目录",

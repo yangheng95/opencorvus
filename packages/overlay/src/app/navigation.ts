@@ -34,9 +34,9 @@ import { productPillarFromConversationExperience, type ComposerIntent } from "@o
 import { bumpWorkspaceEpoch, settingsStore } from "../store/settings"
 import { selectConversationSession } from "../services/conversation-session"
 import { type AutomationRunSession } from "../services/automations"
-import { composerDraftText, setComposerDraft } from "../services/composer-draft"
+import { composerDraftText, setComposerDraft, setComposerDraftIntent } from "../services/composer-draft"
 import { runMainAsync, runUserNavigation } from "./diagnostics"
-import { projectComposerIntent, rememberProjectComposerIntent } from "../services/project-composer-preferences"
+import { projectLauncherIntent, rememberProjectComposerIntent } from "../services/project-composer-preferences"
 import {
   composerWorkspaceLocation,
   pushWorkspaceLocation,
@@ -101,7 +101,7 @@ export async function selectWorkLedgerProject(
   await dismissSettings(admission.epoch)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
-  const intent = projectComposerIntent(settingsStore.serverUrl, projectDirectory)
+  const intent = projectLauncherIntent(settingsStore.serverUrl, projectDirectory)
   setComposerIntent(intent)
   resetCenterWorkbenchToPrimaryPanel(
     intent.conversationTarget === "mission" ? "mission" : "chat",
@@ -330,7 +330,8 @@ async function applyComposerIntent(
   const currentDraftKey = panelComposerDraftKey()
   const launcherDraftKey = newRequestComposerDraftKey()
   const currentDraft = composerDraftText(currentDraftKey)
-  if (currentDraftKey !== launcherDraftKey && currentDraft) setComposerDraft(launcherDraftKey, currentDraft)
+  if (currentDraftKey !== launcherDraftKey && currentDraft) setComposerDraft(launcherDraftKey, currentDraft, intent)
+  else setComposerDraftIntent(launcherDraftKey, intent)
   setComposerIntent(intent)
   runMainAsync("composer.remember-project-intent", () => rememberProjectComposerIntent(activeDirectory(), intent))
   resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat", retainProjectFiles)

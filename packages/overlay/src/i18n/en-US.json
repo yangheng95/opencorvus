@@ -639,6 +639,10 @@
   "chat.attachment.duplicate_label": "{{position}} · {{name}}",
   "chat.attachment_loader.file_title": "Add supported files",
   "chat.draft_move_here": "Move a draft here",
+  "chat.draft_attachments_stay": {
+    "one": "{{count}} attachment stays on the original page",
+    "other": "{{count}} attachments stay on the original page"
+  },
   "chat.draft_move_changed": "The draft or destination has changed. Review the current text and choose again.",
   "chat.reference.problem": "{{source}}: {{message}}",
   "chat.reference.source.load": "reference catalog",

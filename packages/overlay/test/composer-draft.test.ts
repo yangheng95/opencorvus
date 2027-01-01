@@ -1,4 +1,6 @@
 import { transferForkDraft } from "../src/services/composer-draft-records"
+import { projectLauncherIntent } from "../src/services/project-composer-preferences"
+import { setSettingsStore, settingsStore } from "../src/store/settings"
 import { turnForkDraft } from "../src/services/session-fork"
 import { formatQuotation } from "../src/services/quotation"
 import { useDraftRecord } from "./fixtures/draft-record"
@@ -12,6 +14,7 @@ import {
   composerSubmission,
   forgetComposerSubmission,
   migrateLauncherDrafts,
+  migrateComposerDraftRevisions,
   migrateProjectComposerDrafts,
   moveComposerDraft,
   nextComposerDraftRecords,
@@ -19,7 +22,11 @@ import {
   parseComposerDraftRecords,
   pruneComposerDraftRecords,
   relocateProjectLauncherDrafts,
+  retryDraftPersistence,
   setComposerDraft,
+  setComposerDraftAttachments,
+  setComposerDraftIntent,
+  settleAcceptedComposerDraft,
   sameComposerDraftRevision,
   takeLauncherDraft,
   workspaceComposerDraftKey,
@@ -29,6 +36,60 @@ const seedDrafts = useDraftRecord()
 
 
 describe("composer draft records", () => {
+  test("a project draft restores its own launch mode until its submitted revision is accepted", async () => {
+    const directory = "/screening"
+    const serverUrl = "https://local.test"
+    const key = workspaceComposerDraftKey("", "", directory)
+    const chat = { productPillar: "work", conversationTarget: "chat" } as const
+    const mission = { productPillar: "code", conversationTarget: "mission" } as const
+    const previous = settingsStore.projectComposerIntents.map(entry => ({ ...entry }))
+    try {
+      setSettingsStore("projectComposerIntents", [{ serverUrl, directory, ...mission }])
+      setComposerDraft(key, "Inventory", chat)
+      const identity = await composerSubmission(key, "Inventory")
+      const saved = captureComposerDraftRevision(key)!.entry
+      seedDrafts(parseComposerDraftRecords(JSON.stringify({ [key]: saved })))
+      expect(projectLauncherIntent(serverUrl, directory)).toEqual(chat)
+      expect(await composerSubmission(key, "Inventory")).toEqual(identity)
+      await settleAcceptedComposerDraft(captureComposerDraftRevision(key)!)
+      expect(projectLauncherIntent(serverUrl, directory)).toEqual(mission)
+    } finally {
+      setSettingsStore("projectComposerIntents", previous)
+    }
+  })
+
+  test("moving instructions to a Mission leaves the files in the author's chosen Chat mode", async () => {
+    const source = workspaceComposerDraftKey("", "", "/venue", "first")
+    const target = workspaceComposerDraftKey("", "", "/venue", "second")
+    const chat = { productPillar: "work", conversationTarget: "chat" } as const
+    const mission = { productPillar: "work", conversationTarget: "mission" } as const
+    const file = { url: "/attachment/screens.tsv", filename: "screens.tsv", mime: "text/plain", kind: "file" as const }
+    setComposerDraftAttachments(source, [file], undefined, chat)
+    await retryDraftPersistence()
+    expect(captureComposerDraftRevision(source)!.entry.intent).toEqual(chat)
+    setComposerDraft(source, "Count screens", chat)
+    const draft = captureComposerDraftRevision(source)!
+    expect(await takeLauncherDraft(draft, target, mission)).toBe(true)
+    expect(captureComposerDraftRevision(source)!.entry).toMatchObject({ intent: chat, attachments: [file] })
+    expect(captureComposerDraftRevision(target)!.entry).toMatchObject({ intent: mission, text: "Count screens" })
+    setComposerDraftIntent(target, chat)
+    await retryDraftPersistence()
+    expect(captureComposerDraftRevision(target)!.entry).toMatchObject({ intent: chat, text: "Count screens" })
+  })
+
+  test("an existing project request retains authored identities and original attachments during upgrade", () => {
+    const key = workspaceComposerDraftKey("", "", "/venue", "first")
+    const entry = {
+      text: "Count screens", draftEpoch: "original", updated: 5,
+      submission: { messageID: "msg_existing", text: "Count screens" },
+      attachments: [{
+        url: "/attachment/screens.tsv", filename: "screens.tsv", mime: "text/plain",
+        kind: "file" as const, attachmentRevision: "file_1",
+      }],
+    }
+    expect(migrateComposerDraftRevisions({ [key]: entry }, "second")[key]).toEqual(entry)
+  })
+
   test("editing a command transfers its full invocation, manual uploads and separate quote as one draft", async () => {
     seedDrafts({})
     const literalText = `/dispatch b "第 2 场" ${"校对".repeat(150)}`

@@ -1,4 +1,5 @@
 import { type Quotation } from "./quotation"
+import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { ApiError } from "./api-request"
 import { randomUUID } from "../utils/random-id"
 import { composerMentionDirectiveRanges, setComposerMentionDirectiveSelected } from "./composer-mention"
@@ -6,7 +7,7 @@ import {
   type ComposerDraftAttachment, type ComposerDraftEntry, type ComposerDraftRecords,
   normalizeComposerDraftKey, workspaceComposerDraftKey, pruneComposerDraftRecords, nextComposerDraftRecords,
   reportDraftFailure, type ComposerDraftRevision, sameDraftAttachments, sameComposerDraftRevision,
-  launcherDraftTransfer, composerDraftStore, mutateComposerDrafts, MAX_COMPOSER_DRAFTS, launcherPrefix,
+  launcherDraftTransfer, composerDraftStore, mutateComposerDrafts, MAX_COMPOSER_DRAFTS, launcherPrefix, isProjectLauncher,
 } from "./composer-draft-records"
 
 export {
@@ -81,14 +82,17 @@ export function retireStagedDraftModel(keepKey?: string) {
 function mutateDraftContent(
   key: string,
   change: (records: ComposerDraftRecords) => ComposerDraftRecords,
+  intent?: ComposerIntent,
   optimistic = true,
 ): Promise<boolean> {
+  const choice = intent && isProjectLauncher(key) ? { ...intent } : undefined
   const stage = stagedModel?.key === key && stagedModel.current() ? stagedModel : undefined
   const transaction = mutateComposerDrafts(key, records => {
     const next = change(records)
     if (next === records) return { records, value: false }
     const entry = next[key]
     if (stage && entry && !records[key]) next[key] = { ...entry, ...stage.selection }
+    if (choice && entry) next[key] = { ...next[key]!, intent: choice }
     return { records: next, value: !!entry }
   }, optimistic ? true : undefined)
   const consume = (authored: boolean) => {
@@ -161,6 +165,7 @@ export function setComposerDraftAttachments(
   key: string | null | undefined,
   attachments: readonly ComposerDraftAttachment[],
   edit?: { removedIndex?: number; previousCount: number },
+  intent?: ComposerIntent,
 ): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
@@ -189,28 +194,39 @@ export function setComposerDraftAttachments(
     if (remaining.length) next.attachments = remaining
     else delete next.attachments
     return pruneComposerDraftRecords({ ...records, [normalized]: next })
-  }).catch(reportDraftFailure)
+  }, intent).catch(reportDraftFailure)
 }
 
 /** Accept into a still-empty draft under the same transaction that observes other tabs' writes. */
-export function acceptComposerPrediction(key: string, text: string, current: () => boolean): Promise<boolean> {
+export function acceptComposerPrediction(key: string, text: string, current: () => boolean, intent?: ComposerIntent): Promise<boolean> {
   const normalized = normalizeComposerDraftKey(key)
   const updated = Date.now()
   const draftEpoch = randomUUID()
   return mutateDraftContent(normalized, records => {
     if (!normalized || records[normalized] || !current()) return records
     return nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch })
-  }, false)
+  }, intent, false)
 }
 
-export function setComposerDraft(key: string | null | undefined, text: string): void {
+export function setComposerDraft(key: string | null | undefined, text: string, intent?: ComposerIntent): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
   const updated = Date.now()
   const draftEpoch = randomUUID()
   void mutateDraftContent(normalized, records =>
     nextComposerDraftRecords({ records, key: normalized, text, updated, draftEpoch }),
+    intent,
   ).catch(reportDraftFailure)
+}
+
+export function setComposerDraftIntent(key: string, intent: ComposerIntent): void {
+  if (!isProjectLauncher(key) || !composerDraftStore.drafts[key]) return
+  const updated = Date.now()
+  void mutateDraftContent(key, records => {
+    const entry = records[key]
+    if (!entry) return records
+    return { ...records, [key]: { ...entry, updated } }
+  }, intent).catch(reportDraftFailure)
 }
 
 /** A conversion changes the project's directory, not the authors or their requests. */
@@ -278,6 +294,7 @@ export function captureComposerDraftRevision(key: string | null | undefined): Co
     key: normalized,
     entry: {
       ...entry,
+      ...(entry.intent ? { intent: { ...entry.intent } } : {}),
       ...(entry.quotation ? { quotation: { ...entry.quotation } } : {}),
       ...(entry.attachments ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
       ...(entry.submission ? { submission: { ...entry.submission } } : {}),
@@ -299,9 +316,10 @@ export function otherLauncherDrafts(target: string): ComposerDraftRevision[] {
     .sort((a, b) => b.entry.updated - a.entry.updated)
 }
 
-export function takeLauncherDraft(source: ComposerDraftRevision, target: string): Promise<boolean> {
+export function takeLauncherDraft(source: ComposerDraftRevision, target: string, intent?: ComposerIntent): Promise<boolean> {
   const prefix = launcherPrefix(target)
   if (!prefix || launcherPrefix(source.key) !== prefix) return Promise.resolve(false)
+  const choice = intent && isProjectLauncher(target) ? { ...intent } : undefined
   return mutateComposerDrafts(source.key, (records) => {
     const current = records[source.key]
     if (records[target] || !current || !sameComposerDraftRevision(source, { key: source.key, entry: current })) {
@@ -309,7 +327,10 @@ export function takeLauncherDraft(source: ComposerDraftRevision, target: string)
     }
     const { movable, retained } = launcherDraftTransfer(current)
     if (!movable) return { records, value: false }
-    const next: ComposerDraftRecords = { ...records, [target]: movable }
+    const next: ComposerDraftRecords = {
+      ...records,
+      [target]: choice && !movable.submission ? { ...movable, intent: choice } : movable,
+    }
     if (retained) next[source.key] = retained
     else delete next[source.key]
     return { records: next, value: true }
@@ -401,7 +422,7 @@ export function composerQuotation(key: string | null | undefined): Quotation | u
   return composerDraftStore.drafts[normalizeComposerDraftKey(key)]?.quotation
 }
 
-export function setComposerQuotation(key: string | null | undefined, quotation: Quotation | undefined): void {
+export function setComposerQuotation(key: string | null | undefined, quotation: Quotation | undefined, intent?: ComposerIntent): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return
   const updated = Date.now()
@@ -418,5 +439,5 @@ export function setComposerQuotation(key: string | null | undefined, quotation: 
       delete next.quotationEpoch
     }
     return pruneComposerDraftRecords({ ...records, [normalized]: next })
-  }).catch(reportDraftFailure)
+  }, intent).catch(reportDraftFailure)
 }

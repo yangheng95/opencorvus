@@ -22,7 +22,7 @@ import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
   setBrowserPreviewTabUrls, browserPreviewTabUrls, browserPreviewTabModes, setBrowserPreviewTabModes, primaryWorkspaceSurface, refreshWorkLedgerViews,
-  panelComposerDraftKey, setSelectedForkSourceSessionID, launcherHomeActive,
+  composerIntent, panelComposerDraftKey, setSelectedForkSourceSessionID, launcherHomeActive,
 } from "./composer-runtime"
 import { openNewTerminalTab, presentRightDockPanel } from "./dock"
 import {
@@ -646,7 +646,7 @@ export function createSelectionState() {
       if (!writableComposer()) return false
       if (typeof context === "string") {
         const key = panelComposerDraftKey()
-        setComposerDraft(key, appendToDraftText(composerDraftText(key), context))
+        setComposerDraft(key, appendToDraftText(composerDraftText(key), context), composerIntent())
       } else if (!acceptStoredAttachment(context)) return false
       const openWorkspaces = Array.from(
         document.querySelectorAll<HTMLElement>("[data-artifact-workspace]:popover-open"),

@@ -1,5 +1,6 @@
 import { createSignal, createEffect, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
+import type { ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { TextField } from "./ui/TextField"
 import { isFormSubmitShortcut } from "../utils/keyboard"
@@ -14,6 +15,7 @@ import { showComposerMessage, SUPPORTED_COMPOSER_FILE_ACCEPT } from "./ChatCompo
 
 interface ComposerAttachmentLoadersProps {
   draftTarget?: string
+  intent: ComposerIntent
   disabled: boolean
   attachmentsDisabled: boolean
   goalDisabled?: boolean
@@ -59,7 +61,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
   async function takeDraft(draft: ComposerDraftRevision) {
     const target = props.draftTarget
     try {
-      if (target && await takeLauncherDraft(draft, target)) return
+      if (target && await takeLauncherDraft(draft, target, props.intent)) return
     } catch (cause) {
       showComposerMessage("draft-storage", t("chat.draft_storage_failed"), { kind: "warning", details: formatErrorDetails(cause) })
       return
@@ -220,6 +222,9 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                           <DropdownMenu.Item class="composer-draft-menu-item" disabled={!transfer.movable}
                             onSelect={() => void takeDraft(draft)}>
                             <span>{transfer.preview || tc("queue.attachments_count", transfer.attachmentCount)}</span>
+                            <Show when={transfer.movable && transfer.retained}>
+                              <small>{tc("chat.draft_attachments_stay", transfer.attachmentCount)}</small>
+                            </Show>
                             <time>{new Date(draft.entry.updated).toLocaleString(localeTag(), {
                               dateStyle: "medium",
                               timeStyle: "short",

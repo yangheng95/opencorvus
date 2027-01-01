@@ -49,7 +49,7 @@ export function sideChatSource() {
 
 export function quoteInMain(quotation: Quotation) {
   if (fileEditorReserved()) return
-  setComposerQuotation(panelComposerDraftKey(), quotation)
+  setComposerQuotation(panelComposerDraftKey(), quotation, composerIntent())
   const openWorkspaces = Array.from(
     document.querySelectorAll<HTMLElement>("[data-artifact-workspace]:popover-open"),
   )

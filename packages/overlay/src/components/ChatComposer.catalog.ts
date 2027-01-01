@@ -377,7 +377,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   function writeDraftText(next: string): void {
     if (fileEditorReserved()) return
     const key = normalizeComposerDraftKey(props.draftKey)
-    if (key) setComposerDraft(key, next)
+    if (key) setComposerDraft(key, next, props.composerIntent)
     writeText(next)
   }
 

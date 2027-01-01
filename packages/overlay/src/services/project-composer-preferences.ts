@@ -6,6 +6,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { projectComposerIntentKey, replaceProjectComposerIntent } from "./persisted-overlay-settings"
+import { composerDraftStore, workspaceComposerDraftKey } from "./composer-draft-records"
 
 const LAST_COMPOSER_INTENT_STORAGE_PREFIX = "opencorvus.overlay.lastComposerIntent.v1:"
 
@@ -136,6 +137,12 @@ export function projectComposerIntent(serverUrl: string, directory: string): Com
     }
   }
   return readCachedComposerIntent(serverUrl) ?? { ...DEFAULT_COMPOSER_INTENT }
+}
+
+/** An authored request owns its route. A new page still follows the project preference. */
+export function projectLauncherIntent(serverUrl: string, directory: string): ComposerIntent {
+  const intent = directory.trim() && composerDraftStore.drafts[workspaceComposerDraftKey("", "", directory)]?.intent
+  return intent ? { ...intent } : projectComposerIntent(serverUrl, directory)
 }
 
 export async function rememberProjectComposerIntent(directory: string, intent: ComposerIntent): Promise<void> {

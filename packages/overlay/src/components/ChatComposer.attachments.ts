@@ -54,7 +54,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     const nextValue =
       typeof next === "function" ? (next as (prev: ChatAttachment[]) => ChatAttachment[])(attachments()) : next
     if (!sameAttachmentReferences(nextValue, attachments())) {
-      setComposerDraftAttachments(props.draftKey, nextValue, { removedIndex, previousCount: attachments().length })
+      setComposerDraftAttachments(props.draftKey, nextValue, { removedIndex, previousCount: attachments().length }, props.composerIntent)
     }
     setChatAttachments(nextValue)
   }

@@ -154,6 +154,7 @@ export function ChatComposerToolbar(input: {
       <div class="chat-compose-meta-left">
         <ComposerAttachmentLoaders
           draftTarget={!busy() && !attachments().length && !text() ? props.draftKey : undefined}
+          intent={props.composerIntent}
           disabled={!props.conversationActive && !composerEnabled()}
           attachmentsDisabled={!canAcceptComposerAttachment() || uploadingCount() > 0}
           goalDisabled={!composerEnabled()}

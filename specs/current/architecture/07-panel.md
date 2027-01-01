@@ -80,7 +80,9 @@ lifecycle. A global Composer launcher records its product pillar and conversatio
 target, so a refresh preserves explicit creation intent over an older saved Task.
 Explicit Project Home navigation uses `surface=project` and `directory`. Refresh and
 browser history reopen that directory through the ordinary Project selector and
-load the Project's current Composer preference. Opening an existing folder
+restore that page's authored launch mode when it has a Project draft.
+Empty launchers and drafts predating mode capture use the Project's current
+Composer preference. Opening an existing folder
 explicitly navigates to that Project Home after directory admission, including
 from Missions and Space. A Settings folder selection keeps the underlying
 surface. A composer underneath Settings gets the selected Project Home
@@ -4146,12 +4148,18 @@ Work Ledger projections follows its new directory through normal Project
 selection. This requires the same connection, Project ID and creation time.
 It does not select a launcher over a conversation or a pending departure.
 On reload, the page resumes its identity from session storage. IndexedDB holds
-the draft itself. From an empty launcher the author can explicitly move an
+the draft itself. Version 5 records the Project draft's product pillar and
+Chat or Mission target with authored content. A mode change updates an existing
+draft. The upgrade preserves authored parts and receipt identities, leaving the
+mode unspecified for older drafts. A Project preference change on another
+page can guide a new request but cannot retarget an existing draft.
+From an empty launcher the author can explicitly move an
 unchanged draft from another page of the same Project, or between two global
 launchers. A single transaction checks both drafts and moves the prose and
 quotation. An unchanged complete draft keeps its retry identity. If attachments
-are present, they remain on the original page and the split text starts with
-a new request identity on submission. Attachment-only drafts appear in the
+are present, the menu reports how many will stay on the original page. The
+split text uses the receiving launcher's mode and starts with a new request
+identity on submission. Attachment-only drafts appear in the
 list with their attachment count and cannot be moved between pages. Once a
 Session or Task owns the draft, every page viewing that owner shares the same
 draft again.

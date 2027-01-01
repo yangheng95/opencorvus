@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
+import { ComposerIntentSchema, type ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { parseQuotation, quotedPrompt, type Quotation } from "./quotation"
 import { randomUUID } from "../utils/random-id"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -19,6 +20,8 @@ export interface ComposerDraftAttachment {
 
 export interface ComposerDraftEntry {
   text: string
+  /** Project launcher only. Older drafts have no recorded choice. */
+  intent?: ComposerIntent
   draftEpoch?: string
   quotationEpoch?: string
   quotation?: Quotation
@@ -162,8 +165,10 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
       typeof submitted.text === "string"
         ? { messageID: submitted.messageID, text: submitted.text }
         : undefined
-    const { draftEpoch, quotationEpoch, model, variant } = value as ComposerDraftEntry
+    const { draftEpoch, quotationEpoch, model, variant, intent } = value as ComposerDraftEntry
+    const choice = ComposerIntentSchema.safeParse(intent)
     records[key] = {
+      ...(choice.success && isProjectLauncher(key) ? { intent: choice.data } : {}),
       ...(typeof draftEpoch === "string" ? { draftEpoch } : {}),
       ...(typeof quotationEpoch === "string" ? { quotationEpoch } : {}),
       text,
@@ -282,7 +287,9 @@ function openDraftRecord() {
     store: "drafts",
     key: "records",
     initialValue: () => ({}),
-    upgrade: { version: 4, migrate: records => migrateComposerDraftRevisions(records, launcherPageID) },
+    // V5 adds an optional launch intent. The idempotent revision upgrade
+    // preserves existing IDs. Never infer a past choice from today's default.
+    upgrade: { version: 5, migrate: records => migrateComposerDraftRevisions(records, launcherPageID) },
   })
 }
 
@@ -416,7 +423,9 @@ export function sameDraftAttachments(
 
 /** Match complete author revisions, including their scope and retained request identity. */
 export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerDraftRevision): boolean {
-  return a.entry.draftEpoch === b.entry.draftEpoch && a.entry.quotationEpoch === b.entry.quotationEpoch &&
+  return a.entry.intent?.productPillar === b.entry.intent?.productPillar &&
+    a.entry.intent?.conversationTarget === b.entry.intent?.conversationTarget &&
+    a.entry.draftEpoch === b.entry.draftEpoch && a.entry.quotationEpoch === b.entry.quotationEpoch &&
     (a.entry.attachments ?? []).every((item, i) => item.attachmentRevision === b.entry.attachments?.[i]?.attachmentRevision) &&
     a.key === b.key && a.entry.updated === b.entry.updated && a.entry.text === b.entry.text &&
     a.entry.quotation?.text === b.entry.quotation?.text &&
@@ -433,6 +442,11 @@ export function launcherPrefix(key: string): string | undefined {
   return key.startsWith("launcher:new:") ? key.slice(0, key.lastIndexOf(":") + 1) : undefined
 }
 
+export function isProjectLauncher(key: string): boolean {
+  const prefix = launcherPrefix(key)
+  return !!prefix && prefix !== workspaceComposerDraftKey("", "", "", "")
+}
+
 /** Only unchanged, complete payloads keep their retry identity. A split
  * leaves local attachments with their author and moves just prose and quote. */
 export function launcherDraftTransfer(entry: ComposerDraftEntry) {
@@ -444,7 +458,7 @@ export function launcherDraftTransfer(entry: ComposerDraftEntry) {
       : entry
     : undefined
   const retained = attachmentCount
-    ? { text: "", attachments: entry.attachments, updated: entry.updated }
+    ? { text: "", attachments: entry.attachments, updated: entry.updated, ...(entry.intent ? { intent: entry.intent } : {}) }
     : undefined
   return { preview, movable, retained, attachmentCount }
 }
