@@ -1,6 +1,5 @@
 import { localeTag, t } from "../utils/i18n"
 import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
-import { createTwoFilesPatch } from "diff"
 import { documentName, graphemePrefix, spreadsheetCellValueState, type DocumentSelection } from "../utils/document-selection"
 import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
@@ -30,11 +29,9 @@ export interface TerminalChatContextInput {
 export interface DiffChatContextInput {
   patch?: string
   path: string
-  status?: FileChange["status"]
+  status?: FileChange["status"] | "renamed"
   additions?: number | null
   deletions?: number | null
-  before?: string
-  after?: string
 }
 
 export interface DiffLineCommentChatInput {
@@ -321,21 +318,8 @@ export function formatDiffContextForChat(input: DiffChatContextInput): string {
   }
   const heading = metaParts.length > 0 ? `\`${normalizedPath}\` (${metaParts.join(", ")})` : `\`${normalizedPath}\``
 
-  if (input.patch || typeof input.before === "string" && typeof input.after === "string" && input.before !== input.after) {
-    const patch = input.patch ?? createTwoFilesPatch(
-      `a/${normalizedPath}`,
-      `b/${normalizedPath}`,
-      input.before,
-      input.after,
-      "",
-      "",
-      { context: 3 },
-    )
-    const trimmedPatch = patch
-      .replace(/^=+\r?\n/, "")
-      .replace(/^Index:.*\r?\n/, "")
-      .trim()
-    const { text: body } = truncateText(trimmedPatch)
+  if (input.patch) {
+    const { text: body } = truncateText(input.patch.replace(/\n$/, ""))
     const fence = chooseFence(body)
     return `${heading}\n${fence}diff\n${body}\n${fence}`
   }

@@ -1,4 +1,5 @@
 import { parseFileReference } from "../src/utils/file-reference"
+import { reviewPatch } from "../src/services/diff"
 import { setLocale } from "../src/utils/i18n"
 await setLocale("en-US")
 import { describe, expect, test } from "bun:test"
@@ -174,8 +175,12 @@ describe("right dock chat bridge", () => {
       status: "modified",
       additions: 1,
       deletions: 1,
-      before: "export const add = (a: number, b: number) => a - b\n",
-      after: "export const add = (a: number, b: number) => a + b\n",
+      patch: reviewPatch({
+        file: "src/math.ts", openPath: "src/math.ts", status: "modified",
+        isText: true, additions: 1, deletions: 1, evidence: { kind: "complete", receipts: [] },
+        before: "export const add = (a: number, b: number) => a - b\n",
+        after: "export const add = (a: number, b: number) => a + b\n",
+      }, "/workspace"),
     })
     expect(formatted).toContain("`src/math.ts` (modified, +1 -1)")
     expect(formatted).toContain("```diff")

@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test"
-import { resolveDiff, vcsDiffToChangeGroups } from "../src/services/diff"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { resolveDiff, reviewPatch, vcsDiffToChangeGroups } from "../src/services/diff"
 import { parseUnifiedHunks, buildSingleHunkPatch } from "../src/utils/git-hunk-patch"
 
 test("extracts independent Git hunks with exact coordinates and newline markers", () => {
@@ -30,7 +34,35 @@ test("resolves the selected index and worktree patches independently for a share
   ]
   for (const group of groups) {
     const change = await resolveDiff({ filePath: file.file, groupID: group.id }, groups)
+    expect(reviewPatch(change, "/repo")).toBe(group.gitScope === "staged" ? patch : working)
     const [hunk] = parseUnifiedHunks(change!.gitPatch!)
     expect(buildSingleHunkPatch(file.file, hunk!)).toBe(group.gitScope === "staged" ? patch : working)
+  }
+})
+
+test("applies exported move receipts to another directory with and without a content edit", () => {
+  const before = "sheet 42\n20:54\n"
+  for (const after of ["sheet 42\n20:27\n", before]) {
+    const directory = mkdtempSync(join(tmpdir(), "review-move-"))
+    try {
+      writeFileSync(join(directory, "初排 42.md"), before)
+      const patch = reviewPatch({
+        file: "初排 42.md -> 归档/签发 42.md",
+        previousPath: "C:\\workspace\\初排 42.md",
+        openPath: "C:\\workspace\\归档\\签发 42.md",
+        status: "modified",
+        isText: true,
+        evidence: { kind: "complete", receipts: [] },
+        additions: before === after ? 0 : 1,
+        deletions: before === after ? 0 : 1,
+        before,
+        after,
+      }, "C:/workspace")
+      execFileSync("git", ["-c", "core.autocrlf=false", "apply", "-"], { cwd: directory, input: patch })
+      expect(readdirSync(directory)).toEqual(["归档"])
+      expect(readFileSync(join(directory, "归档", "签发 42.md"), "utf8")).toBe(after)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   }
 })

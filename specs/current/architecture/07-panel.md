@@ -5897,6 +5897,13 @@ an explicit live collection is also sufficient resolution scope for an ordinary
 Chat without a Task identity. Standalone Task diff views without an inventory
 require Task scope and use the canonical current persisted collection directly.
 
+Copy patch and Ask AI share the selected comparison's export in `reviewPatch`.
+The conversation bridge frames that patch within the existing excerpt budget.
+For a recorded Tool move, `previousPath` and `openPath` identify the source and
+destination relative to the owning project. The export uses Git rename headers
+even for a move with unchanged content. The combined `file` label is for display.
+An original Git patch stays authoritative for hunk staging.
+
 The Agent transcript panel is opened only from a child-session progress card.
 Every child session for the selected source is aggregated under one top-level
 `Squad agents` Dock tab. Its list/detail navigation and shared SelectControl

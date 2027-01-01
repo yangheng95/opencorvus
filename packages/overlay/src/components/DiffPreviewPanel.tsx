@@ -4,7 +4,6 @@
 // (which lazy-loads from the acceptance API when necessary) and renders it
 // through the shared DiffView component.
 
-import { createTwoFilesPatch } from "diff"
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { diffVersionRequestKey } from "./diff-version-source"
@@ -13,6 +12,7 @@ import {
   changeGroupsRevisionKey,
   hasDiffBody,
   isKnownTextDiff,
+  reviewPatch,
   loadHistoricalFileSides,
   resolveDiff,
   type ChangeGroup,
@@ -185,25 +185,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     }),
   )
 
-  const canCopyPatch = createMemo(() => {
-    const current = item()
-    return Boolean(current && hasDiffBody(current) && isKnownTextDiff(current))
-  })
-
-  const patchText = createMemo(() => {
-    const current = item()
-    if (!current || !hasDiffBody(current) || !isKnownTextDiff(current)) return ""
-    const beforeName = current.previousPath || current.file
-    const afterName = current.file
-    return current.gitPatch ?? createTwoFilesPatch(
-      `a/${beforeName}`,
-      `b/${afterName}`,
-      current.before ?? "",
-      current.after ?? "",
-      "",
-      "",
-    )
-  })
+  const patchText = createMemo(() => reviewPatch(item(), props.directory))
 
   const patchClipboard = createClipboardCopy({
     text: patchText,
@@ -380,12 +362,12 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             tone={patchClipboard.copied() ? "accent" : "neutral"}
             data-ui="diff-preview-copy-patch"
             data-copied={patchClipboard.copied() ? "true" : undefined}
-            disabled={!canCopyPatch()}
+            disabled={!patchText()}
             aria-disabled={patchClipboard.pending() || undefined}
             aria-busy={patchClipboard.pending() || undefined}
             title={patchClipboard.copied() ? t("diff.patch_copied") : t("diff.copy_patch_hint")}
             onClick={() => {
-              if (canCopyPatch() && !patchClipboard.pending()) void patchClipboard.copy()
+              if (patchText() && !patchClipboard.pending()) void patchClipboard.copy()
             }}
           >
             <Icon name={patchClipboard.copied() ? "check" : "copy"} size="compact" />
@@ -426,13 +408,11 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
               const current = item()
               if (!current) return
               const text = formatDiffContextForChat({
-                path: current.openPath || current.file,
-                status: current.status,
+                path: shortRelativePath(current.openPath ?? current.file, props.directory),
+                status: current.previousPath ? "renamed" : current.status,
                 additions: current.additions,
                 deletions: current.deletions,
-                patch: current.gitPatch,
-                before: current.before,
-                after: current.after,
+                patch: patchText(),
               })
               if (text) setChatUnavailable(!sendContextToChat(text))
             }}

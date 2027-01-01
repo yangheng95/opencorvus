@@ -1,5 +1,8 @@
 // Observed comparison evidence and immutable content authority.
 import type { VcsDiffData, VcsDiffResponse, VcsReviewResponse, VcsStageData } from "@opencorvus-ai/sdk"
+import { isCanonicalProjectRelativePath } from "@opencorvus-ai/util/project-path"
+import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff"
+import { shortRelativePath } from "../utils/tool.values"
 import { boardStore, type TaskBoard } from "../store/board"
 import type { ReviewedFile } from "./meta"
 import type { FileChange, FileChangeReceipt } from "../utils/file-change"
@@ -310,6 +313,34 @@ export function hasDiffBody(change: FileChange | null | undefined): boolean {
 }
 export function isKnownTextDiff(change: FileChange | null | undefined): boolean {
   return change?.evidence.kind === "complete" && change.isText === true
+}
+
+/** Export the selected comparison for both the clipboard and the conversation.
+ * Only the original Git patch can authorize staging individual hunks. */
+export function reviewPatch(change: FileChange | null, directory: string): string {
+  if (!change || !hasDiffBody(change) || !isKnownTextDiff(change)) return ""
+  if (change.gitPatch !== undefined) return change.gitPatch
+
+  // On a move, file is a presentation label containing both paths.
+  const target = shortRelativePath(change.openPath ?? change.file, directory)
+  const source = change.previousPath ? shortRelativePath(change.previousPath, directory) : target
+  if (!isCanonicalProjectRelativePath(source) || !isCanonicalProjectRelativePath(target)) return ""
+
+  const from = JSON.stringify(`a/${source}`)
+  const to = JSON.stringify(`b/${target}`)
+  const rename = change.previousPath
+    ? `diff --git ${from} ${to}\nrename from ${JSON.stringify(source)}\nrename to ${JSON.stringify(target)}\n`
+    : ""
+  if (rename && change.before === change.after) return rename
+  return rename + createTwoFilesPatch(
+    change.status === "added" ? "/dev/null" : from,
+    change.status === "deleted" ? "/dev/null" : to,
+    change.before!,
+    change.after!,
+    "",
+    "",
+    { context: 3, headerOptions: FILE_HEADERS_ONLY },
+  )
 }
 class DiffSelectionError extends Error {
   constructor(readonly reason: "ambiguous_group" | "ambiguous_path") {
