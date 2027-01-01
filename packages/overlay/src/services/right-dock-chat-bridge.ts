@@ -6,7 +6,7 @@ import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
-import type { StoredAttachmentInput } from "./attachment-reference"
+import type { ComposerAttachmentInput } from "./composer-attachment-acceptance"
 
 const MAX_SNIPPET_CHARS = 8_000
 const MAX_TERMINAL_LINES = 60
@@ -73,7 +73,7 @@ export interface GoalChatContextInput {
   acceptanceSummary?: string
 }
 
-export type RightDockChatContext = string | StoredAttachmentInput
+export type RightDockChatContext = string | ComposerAttachmentInput
 export type RightDockChatComposerHandler = (context: RightDockChatContext) => unknown
 
 let composer: { handler: RightDockChatComposerHandler; target?: () => string } | undefined

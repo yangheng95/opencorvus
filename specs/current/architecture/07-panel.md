@@ -4956,7 +4956,10 @@ Referencing an entire stored attachment from the file reader stages its
 original in the active composer. Quoting a session file from Artifact Space
 stages it in the owning conversation after navigation. Both pass the stored
 attachment address and original filename to the existing project-verified
-attachment flow. Equal filenames retain their individual files and selection
+attachment flow. A task resource quoted from Artifact Space uses the same
+project and task scoped snapshot read as Download. It stages the selected
+file's original bytes in the owning task composer. An unreadable snapshot
+reports the error in the inspector. Equal filenames retain their individual files and selection
 order. Quoting a text selection still inserts the excerpt. Project files
 retain their workspace path and line references.
 

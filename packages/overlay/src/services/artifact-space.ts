@@ -506,12 +506,27 @@ export function artifactSpaceSubtitle(item: ArtifactSpaceItem): string {
   return [item.subtitle, ...(item.subtitleMetrics ?? []).map(metricLabel)].filter(Boolean).join(" · ")
 }
 
-export function taskResourceLocator(item: ArtifactSpaceItem, taskID: string, locator: ArtifactSpaceTaskResourceLocatorPayload) {
+type TaskResourceOwner = Pick<ArtifactSpaceItem, "projectID" | "taskID" | "directory">
+
+export function taskResourceLocator(item: TaskResourceOwner, taskID: string, locator: ArtifactSpaceTaskResourceLocatorPayload) {
   const payload = ArtifactSpaceTaskResourceLocatorPayload.parse(locator)
   const snapshot = payload.ref.snapshot
   if (snapshot.project_id !== item.projectID || snapshot.task_id !== taskID || taskID !== item.taskID)
     throw new TypeError("Artifact Space task resource owner mismatch")
   return payload
+}
+
+export async function loadArtifactSpaceTaskFile(
+  item: TaskResourceOwner,
+  target: { taskID: string; locator: ArtifactSpaceTaskResourceLocatorPayload },
+  options?: { authority?: ApiAuthority; signal?: AbortSignal },
+): Promise<File> {
+  const locator = taskResourceLocator(item, target.taskID, target.locator)
+  const content = await loadConversationArtifactContent({
+    taskID: target.taskID, locator, directory: item.directory, ...options,
+  })
+  options?.signal?.throwIfAborted()
+  return new File([new Uint8Array(content.bytes).buffer], locator.ref.path.split("/").at(-1)!, { type: content.mediaType })
 }
 
 function downloadTarget(item: ArtifactSpaceItem): ArtifactSpaceDownloadTarget | undefined {
@@ -538,11 +553,7 @@ export async function downloadArtifactSpaceItem(
       throw new TypeError("Artifact Space attachment owner mismatch")
     blob = await fetchResourceAsBlob(target.url, { authority, signal })
   } else {
-    const content = await loadConversationArtifactContent({
-      taskID: target.taskID, locator: taskResourceLocator(item, target.taskID, target.locator),
-      directory: item.directory, authority, signal,
-    })
-    blob = new Blob([new Uint8Array(content.bytes).buffer], { type: content.mediaType })
+    blob = await loadArtifactSpaceTaskFile(item, target, { authority, signal })
   }
   signal?.throwIfAborted()
   assertApiAuthorityCurrent(authority)

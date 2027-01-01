@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { loadConversationArtifactContent } from "../src/services/conversation-artifact"
+import { loadArtifactSpaceTaskFile } from "../src/services/artifact-space"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest } from "../src/services/host-transport"
 import { createTauriTransport } from "../src/services/tauri-transport"
@@ -83,4 +84,50 @@ test("a lazy document read uses its accepted directory after another project is 
     filename: "diagram.png",
   })
   expect(requests.map((request) => request.query)).toEqual([{ directory: "D:/delivery" }])
+})
+
+test("a task file for the composer keeps the selected snapshot, its original bytes and filename", async () => {
+  const directory = "D:/delivery"
+  const owner = { directory, projectID: "prj_tour", taskID: "tsk_packing" }
+  const bytes = new Uint8Array([0, 255, 10, 45, 13, 150])
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  const locator = {
+    source: "task_artifact_resource" as const,
+    ref: {
+      snapshot: {
+        schema_version: 2 as const,
+        project_id: owner.projectID,
+        task_id: owner.taskID,
+        snapshot_id: "625627dd-88c2-48a6-9564-297c21388974",
+        manifest_sha256: "b".repeat(64),
+      },
+      tree: "result",
+      path: "发货/交接 129.bin",
+      media_type: "application/octet-stream",
+      bytes: bytes.length,
+      sha256,
+    },
+  }
+  const requests: TransportRequest[] = []
+  __setHostTransportForTest({
+    ...createTauriTransport("browser"),
+    async request(request) {
+      requests.push(request)
+      return {
+        ok: true, status: 200,
+        headers: {
+          "content-type": locator.ref.media_type,
+          "content-disposition": "attachment; filename*=UTF-8''%E4%BA%A4%E6%8E%A5%20129.bin",
+          etag: `"sha256:${sha256}"`,
+          "content-range": "bytes 0-5/6",
+        },
+        body: bytes,
+      }
+    },
+  } as HostTransport)
+  const file = await loadArtifactSpaceTaskFile(owner, { taskID: owner.taskID, locator })
+  expect(requests[0]).toMatchObject({ query: { directory }, body: { kind: "json", value: { locator } } })
+  expect([file.name, file.type, new Uint8Array(await file.arrayBuffer())]).toEqual(["交接 129.bin", locator.ref.media_type, bytes])
+  await expect(loadArtifactSpaceTaskFile({ ...owner, projectID: "prj_other" }, { taskID: owner.taskID, locator }))
+    .rejects.toThrow("Artifact Space task resource owner mismatch")
 })

@@ -8,6 +8,7 @@ import {
   artifactSpaceActionSubject,
   artifactSpaceForkCopyLabel,
   artifactSpaceSubtitle,
+  loadArtifactSpaceTaskFile,
   taskResourceLocator,
   artifactSpaceCategoryLabelKey,
   artifactSpaceFormatBadge,
@@ -251,34 +252,41 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const [quoteFailure, setQuoteFailure] = createSignal<{ cause: unknown }>()
 
   const [quoting, setQuoting] = createSignal(false)
-  let disposed = false
-  onCleanup(() => { disposed = true })
+  const quoteLifetime = new AbortController()
+  onCleanup(() => quoteLifetime.abort())
   async function quoteInChat() {
     const read = isWorkbook() ? workbookReader() : undefined
-    if (quoting() || props.item.archived !== null || !quoteReady()) return
+    const item = props.item
+    if (quoting() || item.archived !== null || !quoteReady()) return
     const owner = captureApiAuthority()
-    const current = () => !disposed && props.active() && isApiAuthorityCurrent(owner) &&
+    const current = () => !quoteLifetime.signal.aborted && props.active() && isApiAuthorityCurrent(owner) &&
+      props.item.id === item.id &&
       props.item.archived === null && (!read || read === workbookReader())
     const code = localCodeDraft()
     setQuoteFailure(undefined)
     setQuoting(true)
     let formatted: RightDockChatContext
     try {
-      const sheets = read ? await read() : undefined
+      if (item.locator.kind === "task_resource") {
+        formatted = await loadArtifactSpaceTaskFile(item, item.locator, { authority: owner, signal: quoteLifetime.signal })
+      } else {
+        const sheets = read ? await read() : undefined
+        if (!current()) return
+        formatted = formatArtifactSpaceQuoteForChat({
+          item: { title: item.title, locator: item.locator },
+          published: publishedReader()?.(),
+          workbook: sheets ? { sheets, label: t("space.quote.workbook_values") } : undefined,
+          localCodeDraft: code ? { ...code, modifiedLabel: t("artifact.code.modified") } : undefined,
+        })
+      }
       if (!current()) return
-      formatted = formatArtifactSpaceQuoteForChat({
-        item: props.item,
-        published: publishedReader()?.(),
-        workbook: sheets ? { sheets, label: t("space.quote.workbook_values") } : undefined,
-        localCodeDraft: code ? { ...code, modifiedLabel: t("artifact.code.modified") } : undefined,
-      })
     } catch (cause) {
       if (current()) setQuoteFailure({ cause })
       return
     } finally {
       setQuoting(false)
     }
-    props.onQuoteInChat(props.item, formatted)
+    props.onQuoteInChat(item, formatted)
   }
 
   return (

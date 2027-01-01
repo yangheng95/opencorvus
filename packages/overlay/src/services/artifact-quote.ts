@@ -39,7 +39,7 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
 }
 
 export function formatArtifactSpaceQuoteForChat(input: {
-  item: Pick<ArtifactSpaceItem, "title" | "locator">
+  item: { title: string; locator: Exclude<ArtifactSpaceItem["locator"], { kind: "task_resource" }> }
   published?: InteractiveArtifactPayload
   workbook?: { label: string; sheets: WorkbookSheets }
   localCodeDraft?: {
@@ -53,34 +53,28 @@ export function formatArtifactSpaceQuoteForChat(input: {
     const { url, filename } = item.locator
     return { url, filename }
   }
-  if (item.locator.kind === "interactive") {
-    const base = `${formatFileContextForChat({ path: item.title })} [${item.locator.artifactID}]`
-    if (workbook) {
-      const sheets = workbook.sheets.map(({ filename, text }) =>
-        formatFileContextForChat({ path: filename, selectedText: text }),
-      )
-      return [`${base} (${workbook.label})`, ...sheets].join("\n\n")
-    }
-    if (localCodeDraft) {
-      const fence = markdownBacktickFence(localCodeDraft.source, 3)
-      const lang = localCodeDraft.language?.trim() ?? ""
-      const label = localCodeDraft.modifiedLabel.trim()
-      const heading = label ? `${base} (${label})` : base
-      return `${heading}\n${fence}${lang}\n${localCodeDraft.source}\n${fence}`
-    }
-    const { published } = input
-    if (!published || published.renderer !== item.locator.renderer) throw new Error(t("artifact.load_failed"))
-    // Quote the renderer's content, not a separate download supplied alongside it.
-    const files = artifactExports(published)
-    const primary = files[0]
-    if (primary && "url" in primary) return { url: primary.url, filename: primary.filename }
-    const quotes = files.flatMap(file => "text" in file
-      ? [formatFileContextForChat({ path: file.filename, selectedText: file.text })]
-      : [])
-    return [base, ...quotes].join("\n\n")
+  const base = `${formatFileContextForChat({ path: item.title })} [${item.locator.artifactID}]`
+  if (workbook) {
+    const sheets = workbook.sheets.map(({ filename, text }) =>
+      formatFileContextForChat({ path: filename, selectedText: text }),
+    )
+    return [`${base} (${workbook.label})`, ...sheets].join("\n\n")
   }
-  const path = item.locator.path
-  return item.title && item.title !== path
-    ? `${formatFileContextForChat({ path })} (${item.title})`
-    : formatFileContextForChat({ path })
+  if (localCodeDraft) {
+    const fence = markdownBacktickFence(localCodeDraft.source, 3)
+    const lang = localCodeDraft.language?.trim() ?? ""
+    const label = localCodeDraft.modifiedLabel.trim()
+    const heading = label ? `${base} (${label})` : base
+    return `${heading}\n${fence}${lang}\n${localCodeDraft.source}\n${fence}`
+  }
+  const { published } = input
+  if (!published || published.renderer !== item.locator.renderer) throw new Error(t("artifact.load_failed"))
+  // Quote the renderer's content, not a separate download supplied alongside it.
+  const files = artifactExports(published)
+  const primary = files[0]
+  if (primary && "url" in primary) return { url: primary.url, filename: primary.filename }
+  const quotes = files.flatMap(file => "text" in file
+    ? [formatFileContextForChat({ path: file.filename, selectedText: file.text })]
+    : [])
+  return [base, ...quotes].join("\n\n")
 }

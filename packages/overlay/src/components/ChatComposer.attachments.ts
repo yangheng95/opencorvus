@@ -6,9 +6,9 @@ import { boardStore } from "../store/board"
 import { createComposerUploadLifetime, type ComposerUploadToken } from "../services/composer-upload-lifetime"
 import { ownsWorkspaceSelection, pickDirectory } from "../services/workspace"
 import {
-  canAcceptComposerAttachment, registerComposerAttachmentInput,
+  canAcceptComposerAttachment, registerComposerAttachmentInput, type ComposerAttachmentInput,
 } from "../services/composer-attachment-acceptance"
-import { resolveComposerAttachment, type StoredAttachmentInput } from "../services/attachment-reference"
+import { resolveComposerAttachment } from "../services/attachment-reference"
 import {
   captureComposerFile, uploadComposerBytes, uploadComposerDirectoryReference,
 } from "../services/attachment-upload"
@@ -86,7 +86,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
 
   // ── Attachment handling ──
 
-  async function addAttachment(file: File | StoredAttachmentInput) {
+  async function addAttachment(file: ComposerAttachmentInput) {
     const authority = captureApiAuthority()
     if (fileEditorReserved()) return
     if (!canAcceptComposerAttachment()) return
