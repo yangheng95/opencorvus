@@ -178,8 +178,6 @@ export function extractFileReference(text: string): { display: string; reference
   if (!s) return null
   // Reject URLs and protocol-ish strings.
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return null
-  // Reject whitespace (multi-word commands) and shell flags.
-  if (/\s/.test(s)) return null
   if (s.startsWith("-")) return null
   // Split the cited location off; the guards below judge the path half.
   const reference = parseFileReference(s)
@@ -188,11 +186,14 @@ export function extractFileReference(text: string): { display: string; reference
   // protocol or a cited location. The remaining path uses the same token
   // grammar as relative and Unix paths. Preserve letters, numbers and combining
   // marks from every script without normalizing the authored filename.
-  if (!/^(?:[A-Za-z]:[\\/])?[\p{L}\p{N}\p{M}_./\\@~-]+$/u.test(pathPart)) return null
+  if (!/^(?:[A-Za-z]:[\\/])?[\p{L}\p{N}\p{M}_./\\@~ -]+$/u.test(pathPart)) return null
   // Separators alone have no file component to identify; retain literal code.
   if (/^[\\/]+$/.test(pathPart)) return null
   const hasSlash = /[\/\\]/.test(pathPart)
   const hasFileExt = FILE_EXT_RE.test(pathPart)
+  // Multiword code needs both a known filename suffix and an explicit
+  // location. Preserve spaces inside the filename, including repeated ones.
+  if (pathPart.includes(" ") && (!hasFileExt || reference.line === undefined)) return null
   // Rooted words also spell commands/routes. A single leading backslash can
   // introduce multiple literal escapes; extra separators do not identify a file.
   // Require an extension or cited location for these ambiguous forms, while

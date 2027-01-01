@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { fileReferenceRange, fileReferenceReveal, parseFileReference } from "../src/utils/file-reference"
 import { markdownProjectFileReference } from "../src/utils/markdown"
+import { extractFileReference } from "../src/utils/markdown.links"
 import { resolveDocumentFilePath } from "../src/utils/server-path"
 import { citedFileTargets } from "../src/utils/conversation-source"
 
@@ -153,6 +154,16 @@ test("document paths decode separately from encoded Markdown headings", () => {
     path: "../保留 %23.MDX",
     markdownSection: "%E9%AA%8C%E6%94%B6%E7%BB%93%E6%9E%9C",
   })
+})
+
+test.each([
+  ["替换票 126.csv:2-3", "替换票 126.csv", { startLine: 2, endLine: 3 }],
+  ["./场次 资料/西站  核对.md#L6-L9", "./场次 资料/西站  核对.md", { startLine: 6, endLine: 9 }],
+  ["C:\\Gate Logs\\当日 记录.jsonl:7:5", "C:\\Gate Logs\\当日 记录.jsonl", { startLine: 7, endLine: 7, startColumn: 5 }],
+] as const)("a located path with spaces keeps its exact filename and range: %s", (text, path, range) => {
+  const result = extractFileReference(text)
+  expect(result?.reference.path).toBe(path)
+  expect(fileReferenceReveal(result!.reference)).toEqual(range)
 })
 
 test("a cited location is split off the path it qualifies", () => {

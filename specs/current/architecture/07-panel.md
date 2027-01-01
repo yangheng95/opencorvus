@@ -1053,6 +1053,9 @@ Completed renders and worker blocks distinguish human input from formatted
 replies and documents, even for identical source text.
 Automatic code-span file links retain separator-only tokens as literal code:
 slashes and backslashes without any path component do not identify a file.
+File citations with a recognized extension and a valid line, column or range
+retain ordinary spaces inside the path, including repeated spaces. Other
+multiword code spans remain literal.
 They also retain a single slash/backslash-rooted word, and any multi-component
 token beginning with exactly one backslash, as literal code unless a recognized
 file extension or explicit cited line identifies a file. More separators in a
