@@ -1135,3 +1135,18 @@
 - 校刊 M91（UsXhoF）通过文件选择器以正演、试演顺序手动上传两份源清单。展开过程，批量读取 2 项和完成多步任务均成功。试演 162+5，正演 189+5，限载 20 箱时正演 180+14、多留 9。标题及列表均已完成。上述关键截图随实际操作逐张人工复核。仅核实当前项目命令协议，未验证第三方插件改变模板结构、接口中断或所有外部客户端生成的命令。已经提交的原历史不回写。
 
 - 工作区直接跑 bun run docs:check 时，既有未提交 experimental.ts 的 WorktreeDirtyError 和 vcs.ts 的 StageInput、409 与仓库两份接口文档不一致。差异已核对，未改动并行任务接口或替其重生成文档。以实际提交树的推送钩子重跑。
+
+## 第 92 轮 · 质检把已提供的清单当成没有依据
+
+### Recall
+
+- 延续广度优先的可见桌面验收，模型仍限定 openai/gpt-6.1-sol。上一轮 e95fe68be 已本地提交，和本轮共同检查并推送。未再委托。实测 #3 的首答准确，但质检卡展开是「本轮工具记录为空，用户正文仅提供最终留下5套的引用，未提供背景架86套、支架43套、幕布38套」，强制返工再读同一个文件。实际已接纳 d6923e 含文件上下文和引文，sku0aV 401 字、无工具，7VRyTg 回到 right-sidebar 后重读，b6RSjf 正常结束。用户可见虚假拦截、重复读取和等待。
+- 读 project-memory 质检、03-control、06-provider、前第 73 轮定时输入与 90 轮修正来源，搜 HABIT_GUARD_SYSTEM_PROMPT、collectHabitGuardEvidence、evaluateHabitDeliveryGuard、reviewAdmittedDelivery、parts-files、MessageStore.textParts、acceptedTurn、resolveRecoveredDeliveryLineage、isOriginalUserMessage、isUserTextPart、LocalFileContextMetadataSchema、sanitizeMemoryText 和相关后端检查。19:32:32 用真实数据库中的这两个回复各自调用 collectHabitGuardEvidence，首次入参无文件内容，零项工具，第二次只有重读后才有工具证据。质检过滤只接收用户文本，捕获件由宿主标为 system/context，带有结构化 local_file_context 来源，是模型当时收到的原文。调度任务指令、历史问题和连续目标各有事实来源，但均未承载这种材料。全局放松用户原话过滤会污染历史和偏好。
+- 在同一个证据采集循环仅提取当前已接纳输入中通过类型校验的宿主文件或目录正文，保持与用户请求、调度指令、工具分离，复用脱敏与总字数覆盖信息。告知质检其证据边界，不能当指令、模型工具调用或当前磁盘状态。沿用原有采纳顺序和已恢复来源，跳过历史副本、无关运行时文本和其他会话。初始和返工、Session、Task、Mission 在同一交付点判定，不改唤醒、并行度、终态、审批、存储结构、判定资格或最大次数。使用持久化后端正向测试和实际旧轮回放、新可见任务复核。不对已提交结果改判，不写入测试以外的项目。
+
+### 修复后的真实回放和新任务
+
+- packages/opencorvus 下 `bun test ./test/session/habit-guard.test.ts -t "reviewer receives captured"` 改前 1 失败，改后 1 通过。全文件 13 项 75 断言通过，服务类型检查通过。19:34:01 使用旧 d6923e 的实际数据库调用 collectHabitGuardEvidence，初次 sku0aV 和返工 b6RSjf 均得到完整的 386 字符证据，含原第 1 行 86、43、38，工具数各为 0 和 1。复核仅专用实例的合成数据。
+- 确认五处空闲、三处驻留无活跃输入及无未完回复，只重启专用服务。21875、59956、main-QsueJdol.js，19:35:27 和 19:35:32 两项目凭据、配置、投影及实际流式连接均是指定 Sol，命令服务显示北站 dispatch92 已可用。北站新会话 VeySw1，/dis Tab 补全提交四馆调拨，手工展开捕获的 courier92.txt 共 6 行。代码块含表头、站点及 3 至 6 行，14、22、13、10 箱，759 册发出、124 册留库共 883。tohhdG 终态 stop，一次实际工作回复。核实此会话的 work 和 memory 使用记录均为 openai/gpt-6.1-sol。
+- 点击「复制代码」反馈已复制，剪贴板与实际 Ctrl+V 均为表头加四行。切换校刊通用多步任务，在表格前加上 55 箱上限和各站最低 9 箱约束。M92（5invpw）答莲灯减 3、青园减 1，损失 47 册，发出 712 留 171，逐行和总数加回成立。截图实查表格、推理、列表、标题和展开后的读取状态、查看任务、完成多步任务三项成功。yXluqw 终态 stop。
+- 首次额外独立调用质检入口缺少项目运行绑定，在载入正式 application/composition 后重跑。19:39:16 对 d6923e 的原首答 sku0aV 直接运行 evaluateHabitDeliveryGuard，无测试 reviewer，原 401 字、工具数 0、已捕获 386 字符，真实流式结果 action=pass，服务商记账新增 memory 4623 词元、openai/gpt-6.1-sol。此为同一历史输入的重新评估，原消息与原拦截事实不回写。不以单次通过保证以后所有判断；未实测超长截断时模型判断、非文本媒体识别或所有唤醒场景。

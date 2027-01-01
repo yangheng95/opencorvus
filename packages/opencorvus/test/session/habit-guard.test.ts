@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { LOCAL_FILE_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
@@ -344,6 +345,47 @@ function recoveries(sessionID: string) {
       AND kind IN ('verifier_rejection_recovery','unresolved_quality') ORDER BY rowid`))
     .map(row => ({ kind: row.kind, ...JSON.parse(row.evidence) }))
 }
+
+test("reviewer receives captured file evidence separately from instructions and tool actions on delivery and repair", async () => {
+  await withSession(async session => {
+    const source: Message.User = {
+      sessionID: session.id, role: "user", author: "user", id: Identifier.ascending("message"),
+      agent: "chat", model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() },
+    }
+    const owner = { sessionID: session.id, messageID: source.id, type: "text" as const }
+    const context = { ...owner, kind: "context" as const, source: "system" as const }
+    const metadata = { [LOCAL_FILE_CONTEXT_METADATA_KEY]: { version: 1, captureID: "load", kind: "file" } }
+    await Session.persistMessage({
+      info: source,
+      parts: [
+        { ...owner, id: Identifier.ascending("part"), text: "Count the boxes." },
+        { ...context, id: Identifier.ascending("part"), text: "Runtime instructions." },
+        { ...context, id: Identifier.ascending("part"), metadata, text: "manifest.txt" },
+        { ...context, id: Identifier.ascending("part"), metadata, text: "1: 86 + 43 + 38. token=example" },
+      ],
+    })
+    const first = await draft(source)
+    let sent: unknown
+    const result = await evaluateHabitDeliveryGuard({
+      ...delivery(session, source, first),
+      reviewStream: async request => {
+        sent = JSON.parse(request.user)
+        return flagged()
+      },
+    })
+    const evidence = {
+      userRequest: "Count the boxes.", summary: { totalTools: 0 },
+      capturedFileContext: { text: "manifest.txt\n\n1: 86 + 43 + 38. token=<redacted>", coverage: { complete: true } },
+    }
+    expect(sent).toMatchObject(evidence)
+    if (result.action !== "intercept") throw new Error("Expected a repair request")
+    const continuation = await block(first, 1, result.review)
+    const repair = await draft(continuation)
+    expect(collectHabitGuardEvidence(delivery(session, continuation, repair))).toMatchObject({
+      ...evidence, priorHabitBlocks: 1,
+    })
+  })
+}, 30_000)
 
 test("reviewer receives the scheduled instruction on delivery and repair, separate from operator steering", async () => {
   await withSession(async session => {
