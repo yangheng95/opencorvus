@@ -1,11 +1,21 @@
 import { createSignal } from "solid-js"
+import type { StoredAttachmentInput } from "./attachment-reference"
 
-const [attachmentInputEnabled, setAttachmentInputEnabled] = createSignal(false)
+type AttachmentInput = (source: StoredAttachmentInput) => Promise<void>
+const [attachmentInput, setAttachmentInput] = createSignal<AttachmentInput>()
 
-export function setComposerAttachmentInputEnabled(enabled: boolean): void {
-  setAttachmentInputEnabled(enabled)
+export function registerComposerAttachmentInput(input: AttachmentInput): () => void {
+  setAttachmentInput(() => input)
+  return () => setAttachmentInput(current => current === input ? undefined : current)
 }
 
 export function canAcceptComposerAttachment(): boolean {
-  return attachmentInputEnabled()
+  return Boolean(attachmentInput())
+}
+
+export function acceptStoredAttachment(source: StoredAttachmentInput): boolean {
+  const input = attachmentInput()
+  if (!input) return false
+  void input(source)
+  return true
 }

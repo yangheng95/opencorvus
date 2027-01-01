@@ -6268,7 +6268,7 @@
   "quote.more": "{{count}} more matches",
   "quote.search": "Workspace search for `{{query}}` ({{matches}} matches across {{files}} files):",
   "quote.search_single": "Workspace search for `{{query}}` ({{matches}} matches across {{files}} file):",
-  "quote.screenshot": "Screenshot",
+  "chat.attach_stored_failed": "Could not add {{name}} to this conversation. {{error}}",
   "quote.requirement": "Requirement",
   "quote.goal": "Goal",
   "quote.objective": "Objective",

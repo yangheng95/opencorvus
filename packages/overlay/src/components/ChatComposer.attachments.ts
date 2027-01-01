@@ -6,8 +6,9 @@ import { boardStore } from "../store/board"
 import { createComposerUploadLifetime, type ComposerUploadToken } from "../services/composer-upload-lifetime"
 import { ownsWorkspaceSelection, pickDirectory } from "../services/workspace"
 import {
-  canAcceptComposerAttachment, setComposerAttachmentInputEnabled,
+  canAcceptComposerAttachment, registerComposerAttachmentInput,
 } from "../services/composer-attachment-acceptance"
+import { resolveComposerAttachment, type StoredAttachmentInput } from "../services/attachment-reference"
 import {
   captureComposerFile, uploadComposerBytes, uploadComposerDirectoryReference,
 } from "../services/attachment-upload"
@@ -80,13 +81,12 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   const attachmentCounts = createMemo(() => composerAttachmentCounts(attachments()))
 
   createEffect(() => {
-    setComposerAttachmentInputEnabled(composerEnabled())
+    if (composerEnabled()) onCleanup(registerComposerAttachmentInput(addAttachment))
   })
-  onCleanup(() => setComposerAttachmentInputEnabled(false))
 
   // ── Attachment handling ──
 
-  async function addAttachment(file: File, displayName?: string) {
+  async function addAttachment(file: File | StoredAttachmentInput) {
     const authority = captureApiAuthority()
     if (fileEditorReserved()) return
     if (!canAcceptComposerAttachment()) return
@@ -102,19 +102,22 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
       )
       return
     }
-    const sourceName = displayName || file.name
-    const mime = file.type || "application/octet-stream"
-    const filename = chooseAttachmentFilename(sourceName, mime)
+    const stored = "url" in file
+    const filename = stored
+      ? file.filename ?? t("screenshots.title")
+      : chooseAttachmentFilename(file.name, file.type || "application/octet-stream")
     let token: ComposerUploadToken | undefined
     try {
       const originEpoch = boardStore.selectEpoch
-      const capturedInput = captureComposerFile(file)
+      const capturedInput = stored ? file : captureComposerFile(file)
       const operation = props.resolveAttachmentDirectory(originEpoch, authority)
       token = uploads.register(operation, authority)
       const [captured, resolution] = await Promise.all([capturedInput, operation.promise])
       if (!uploads.isCurrent(token)) throw new DOMException("Attachment input superseded", "AbortError")
       const { directory } = resolution
-      const reference = await uploadComposerBytes({ ...captured, filename, directory, authority })
+      const reference = "url" in captured
+        ? await resolveComposerAttachment(captured, directory, authority)
+        : await uploadComposerBytes({ ...captured, filename, directory, authority })
       await uploads.waitForEarlierUploads(token)
       if (!uploads.isCurrent(token)) return
       if (composerAttachmentCapacity(attachments(), "file") === 0) {
@@ -133,19 +136,19 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
       if (!isApiAuthorityCurrent(authority)) return
       if (err instanceof DOMException && err.name === "AbortError") return
       if (token && (!uploads.has(token) || !ownsWorkspaceSelection(token.operation.selectionEpoch()))) return
-      console.warn("[ChatComposer] attachment upload failed for", sourceName, err)
+      console.warn("[ChatComposer] attachment input failed for", filename, err)
       const isLocalReadFailure =
         err instanceof DOMException ||
         (err instanceof Error &&
           (err.name === "NotFoundError" || err.name === "NotReadableError" || err.name === "SecurityError"))
       showComposerMessage(
         "attachment-upload-failed",
-        t(isLocalReadFailure ? "chat.attach_local_read_failed" : "chat.attach_upload_failed", {
-          name: sourceName,
+        t(stored ? "chat.attach_stored_failed" : isLocalReadFailure ? "chat.attach_local_read_failed" : "chat.attach_upload_failed", {
+          name: filename,
           error: composerDialogErrorMessage(err),
         }),
         {
-          title: t("chat.attach_upload_failed_title"),
+          title: t(stored ? "common.error" : "chat.attach_upload_failed_title"),
           kind: "error",
           details: formatErrorDetails(err),
         },

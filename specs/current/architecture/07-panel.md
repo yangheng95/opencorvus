@@ -7569,6 +7569,15 @@ tab remains the only panel title; owner-group headers separate agent, date and
 image count. Each card keeps its title and short time, with the full timestamp
 available on hover.
 
+Quoting a screenshot stages the selected original as a file in the current
+composer. The attachment service checks its canonical reference against the
+active project. The original message filename is kept when available, including
+duplicate names. User images, tool results and browser evidence use the same
+attachment capacity, publication order, selection lifetime and draft ownership
+as local files. The operator can review or remove the staged file before sending.
+Filtering includes the displayed owner name and label as well as the owner ID,
+so a user can find the same group by its localized heading.
+
 The Explorer tool's empty chooser, add menu, tab and overflow titles, and
 applicable Environment shortcut resolve the same `explorer.title` as the panel
 body. The File viewing/editing tool retains its separate `file.title`, so both

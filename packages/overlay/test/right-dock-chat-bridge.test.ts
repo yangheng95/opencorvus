@@ -15,12 +15,12 @@ import {
   formatFileLineReference,
   formatProblemDiagnosticForChat,
   formatProblemsSummaryForChat,
-  formatScreenshotContextForChat,
   formatTerminalCommandBlockForChat,
   formatTerminalContextForChat,
   formatWorkspaceSearchResultsForChat,
   registerRightDockChatComposerBridge,
   sendContextToChat,
+  type RightDockChatContext,
 } from "../src/services/right-dock-chat-bridge"
 
 describe("right dock chat bridge", () => {
@@ -57,7 +57,7 @@ describe("right dock chat bridge", () => {
   test("addresses the current draft and appends exactly once after an unavailable target recovers", () => {
     let ready = false, draft = "prior"
     const unregister = registerRightDockChatComposerBridge(text => {
-      if (!ready) return false
+      if (!ready || typeof text !== "string") return false
       draft = appendToDraftText(draft, text)
       return true
     }, () => "second")
@@ -188,7 +188,7 @@ describe("right dock chat bridge", () => {
     expect(appendToDraftText("Please review:", "`src/a.ts`")).toBe("Please review:\n\n`src/a.ts`\n")
     expect(appendToDraftText("Line 1\n", "`src/a.ts`")).toBe("Line 1\n\n`src/a.ts`\n")
 
-    const received: string[] = []
+    const received: RightDockChatContext[] = []
     const unregister = registerRightDockChatComposerBridge((text) => received.push(text))
     try {
       expect(sendContextToChat("  `src/a.ts`  ")).toBe(true)
@@ -235,14 +235,24 @@ describe("right dock chat bridge", () => {
     expect(rows[1]).toContain("`a\\b:1`")
   })
 
-  test("formats exact file line references, screenshot references, and cleaned terminal output", () => {
+  test("routes same-name screenshot originals in the selected order to the active draft", () => {
+    const received: RightDockChatContext[] = []
+    const unregister = registerRightDockChatComposerBridge(item => received.push(item), () => "active")
+    try {
+      const second = { url: "/attachment/prj_flowers/second.png", filename: "inventory.png" }
+      const first = { url: "/attachment/prj_flowers/first.png", filename: "inventory.png" }
+      sendContextToChat(second, "active")
+      sendContextToChat(first, "active")
+      expect(received).toEqual([second, first])
+    } finally {
+      unregister()
+    }
+  })
+
+  test("formats exact file line references and cleaned terminal output", () => {
     expect(formatFileLineReference({ path: "src\\main.tsx", line: 42 })).toBe("src/main.tsx:L42")
     expect(formatFileLineReference({ path: "src/main.tsx", startLine: 10, endLine: 18 })).toBe("src/main.tsx:L10-L18")
     expect(formatFileLineReference({ path: "README.md" })).toBe("README.md")
-
-    expect(
-      formatScreenshotContextForChat({ title: "checkout.png", ownerLabel: "qa-agent", sourceLabel: "browser" }),
-    ).toContain("`checkout.png` (qa-agent · browser)")
 
     expect(cleanTerminalOutputForCopy("\n\u001b[32mPASS\u001b[0m line1  \r\nline2\nline3\n\n", 2)).toBe("line2\nline3")
   })

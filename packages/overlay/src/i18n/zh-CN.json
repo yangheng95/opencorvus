@@ -6268,7 +6268,7 @@
   "quote.more": "另有 {{count}} 处匹配",
   "quote.search": "工作区搜索 `{{query}}`（{{files}} 个文件，共 {{matches}} 处匹配）",
   "quote.search_single": "工作区搜索 `{{query}}`（{{files}} 个文件，共 {{matches}} 处匹配）",
-  "quote.screenshot": "截图",
+  "chat.attach_stored_failed": "无法将 {{name}} 添加到当前对话。{{error}}",
   "quote.requirement": "需求",
   "quote.goal": "目标",
   "quote.objective": "目的",

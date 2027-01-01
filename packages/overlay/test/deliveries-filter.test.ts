@@ -20,14 +20,16 @@ describe("deliveries-filter", () => {
 
   test("filters screenshots across title, owner, label, and source", () => {
     const screenshots = [
-      { title: "checkout-mobile.png", ownerID: "ui-agent", label: "QA pass", source: "browser" },
-      { title: "terminal-error.png", ownerID: "coder-1", label: "Build step", source: "desktop" },
+      { title: "checkout-mobile.png", ownerID: "ui-agent", ownerRole: "assistant", ownerLabel: "QA pass", source: "browser" },
+      { title: "terminal-error.png", ownerID: "coder-1", ownerRole: "assistant", ownerLabel: "Build step", source: "desktop" },
+      { title: "checkout-mobile.png", ownerID: "user", ownerRole: "user", ownerLabel: "North", source: "file" },
     ]
-    expect(filterScreenshotItems(screenshots, "")).toHaveLength(2)
-    expect(filterScreenshotItems(screenshots, "ui-agent mobile").map((item) => item.title)).toEqual([
+    expect(filterScreenshotItems(screenshots, "", "用户")).toHaveLength(3)
+    expect(filterScreenshotItems(screenshots, "用户 north mobile", "用户")).toEqual([screenshots[2]])
+    expect(filterScreenshotItems(screenshots, "ui-agent mobile", "用户").map((item) => item.title)).toEqual([
       "checkout-mobile.png",
     ])
-    expect(filterScreenshotItems(screenshots, "desktop build").map((item) => item.title)).toEqual([
+    expect(filterScreenshotItems(screenshots, "desktop build", "用户").map((item) => item.title)).toEqual([
       "terminal-error.png",
     ])
   })

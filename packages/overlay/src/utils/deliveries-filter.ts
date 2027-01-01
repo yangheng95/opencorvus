@@ -10,7 +10,8 @@ export interface FilterableDelivery {
 export interface FilterableScreenshot {
   title: string
   ownerID: string
-  label?: string
+  ownerRole: string
+  ownerLabel: string
   source?: string
   filename?: string
 }
@@ -39,14 +40,20 @@ export function filterDeliveries<T extends FilterableDelivery>(
   })
 }
 
+export function screenshotOwnerDisplay(ownerID: string, role: string, userLabel: string): string {
+  return role === "user" && ownerID === "user" ? userLabel : ownerID
+}
+
 export function filterScreenshotItems<T extends FilterableScreenshot>(
   items: readonly T[],
   query: string,
+  userLabel: string,
 ): T[] {
   const tokens = normalizeQueryTokens(query)
   if (tokens.length === 0) return [...items]
   return items.filter((item) => {
-    const haystack = [item.title, item.ownerID, item.label ?? "", item.source ?? "", item.filename ?? ""]
+    const owner = screenshotOwnerDisplay(item.ownerID, item.ownerRole, userLabel)
+    const haystack = [item.title, item.ownerID, owner, item.ownerLabel, item.source, item.filename]
       .join(" ")
       .replace(/\\/g, "/")
       .toLowerCase()

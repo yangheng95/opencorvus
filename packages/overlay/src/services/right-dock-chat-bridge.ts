@@ -7,6 +7,7 @@ import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
+import type { StoredAttachmentInput } from "./attachment-reference"
 
 const MAX_SNIPPET_CHARS = 8_000
 const MAX_TERMINAL_LINES = 60
@@ -62,12 +63,6 @@ interface FileLineReferenceInput {
   endLine?: number
 }
 
-export interface ScreenshotChatContextInput {
-  title: string
-  ownerLabel?: string
-  sourceLabel?: string
-}
-
 export interface RequirementChatContextInput {
   index: number
   id?: string
@@ -81,7 +76,8 @@ export interface GoalChatContextInput {
   acceptanceSummary?: string
 }
 
-export type RightDockChatComposerHandler = (formattedContext: string) => unknown
+export type RightDockChatContext = string | StoredAttachmentInput
+export type RightDockChatComposerHandler = (context: RightDockChatContext) => unknown
 
 let composer: { handler: RightDockChatComposerHandler; target?: () => string } | undefined
 
@@ -97,10 +93,10 @@ export function documentChatTarget() {
   return composer?.target?.()
 }
 
-export function sendContextToChat(formattedContext: string, target?: string): boolean {
-  const trimmed = formattedContext.trim()
-  if (!trimmed || !composer || (target !== undefined && target !== documentChatTarget())) return false
-  return composer.handler(trimmed) !== false
+export function sendContextToChat(input: RightDockChatContext, target?: string): boolean {
+  const context = typeof input === "string" ? input.trim() : input
+  if (!context || !composer || (target !== undefined && target !== documentChatTarget())) return false
+  return composer.handler(context) !== false
 }
 
 function chooseFence(content: string): string {
@@ -462,13 +458,6 @@ export function formatBrowserElementForChat(input: { url: string; element: Brows
 
 export function formatBrowserPerfForChat(input: BrowserUrlChatInput & { perf: BrowserPerfMetrics }) {
   return browserEvidence("performance", input)
-}
-
-export function formatScreenshotContextForChat(input: ScreenshotChatContextInput): string {
-  const title = input.title.trim()
-  if (!title) return ""
-  const meta = [input.ownerLabel?.trim(), input.sourceLabel?.trim()].filter(Boolean)
-  return meta.length > 0 ? `${t("quote.screenshot")} \`${title}\` (${meta.join(" · ")})` : `${t("quote.screenshot")} \`${title}\``
 }
 
 function parseQualifiedRequirementID(id: string | undefined): { setID?: string; localID: string } {

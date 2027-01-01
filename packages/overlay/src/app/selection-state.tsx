@@ -71,6 +71,7 @@ import { abortMission } from "../services/mission"
 import { archivedWorkCopyKeys } from "../utils/work-item-copy"
 import { t } from "../utils/i18n"
 import { registerRightDockChatComposerBridge, appendToDraftText } from "../services/right-dock-chat-bridge"
+import { acceptStoredAttachment } from "../services/composer-attachment-acceptance"
 import { rightDockArtifactByTabID, restoreInteractiveArtifactInRightDock } from "../services/right-dock-artifact"
 import { workspaceLocationFromSearch } from "../services/workspace-location"
 import { setComposerDraft, composerDraftText } from "../services/composer-draft"
@@ -627,11 +628,13 @@ export function createSelectionState() {
     return input?.isConnected && !input.disabled && !input.readOnly ? input : undefined
   }
   onCleanup(
-    registerRightDockChatComposerBridge((formatted) => {
+    registerRightDockChatComposerBridge((context) => {
       const target = chatTarget()
       if (!writableComposer()) return false
-      const key = panelComposerDraftKey()
-      setComposerDraft(key, appendToDraftText(composerDraftText(key), formatted))
+      if (typeof context === "string") {
+        const key = panelComposerDraftKey()
+        setComposerDraft(key, appendToDraftText(composerDraftText(key), context))
+      } else if (!acceptStoredAttachment(context)) return false
       const openWorkspaces = Array.from(
         document.querySelectorAll<HTMLElement>("[data-artifact-workspace]:popover-open"),
       )

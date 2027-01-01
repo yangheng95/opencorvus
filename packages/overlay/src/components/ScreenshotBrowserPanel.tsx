@@ -21,8 +21,9 @@ import { fullStampWithRelative, compactDetailStamp, shortStamp } from "../utils/
 import { useNowTick } from "../services/clock"
 import { t } from "../utils/i18n"
 import { roleLabel } from "../utils/message"
-import { filterScreenshotItems } from "../utils/deliveries-filter"
-import { formatScreenshotContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { filterScreenshotItems, screenshotOwnerDisplay } from "../utils/deliveries-filter"
+import { sendContextToChat } from "../services/right-dock-chat-bridge"
+import { canAcceptComposerAttachment } from "../services/composer-attachment-acceptance"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
@@ -211,7 +212,7 @@ function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns
   const now = useNowTick(15_000)
   if (props.row.kind === "group") {
     const row = props.row
-    const ownerDisplay = () => (row.role === "user" && row.ownerID === "user" ? roleLabel(row.role) : row.ownerID)
+    const ownerDisplay = () => screenshotOwnerDisplay(row.ownerID, row.role, roleLabel("user"))
     const ownerLabel = () => (row.label ? `${ownerDisplay()} · ${row.label}` : ownerDisplay())
     const ownerTitle = () =>
       row.label ? `${row.ownerID} · ${row.label} · ${roleLabel(row.role)}` : `${row.ownerID} · ${roleLabel(row.role)}`
@@ -266,16 +267,10 @@ function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns
                 tone="neutral"
                 class="screenshot-browser-card__quote"
                 data-ui="screenshot-quote-chat"
+                disabled={!canAcceptComposerAttachment()}
                 title={t("explorer.reference_in_chat")}
                 aria-label={`${t("explorer.reference_in_chat")}: ${item.title}`}
-                onClick={() => {
-                  const formatted = formatScreenshotContextForChat({
-                    title: item.title,
-                    ownerLabel: item.ownerID,
-                    sourceLabel: item.source,
-                  })
-                  if (formatted) sendContextToChat(formatted)
-                }}
+                onClick={() => sendContextToChat({ url: item.src, filename: item.filename })}
               >
                 <Icon name="quotation" size="compact" />
               </Button>
@@ -307,7 +302,7 @@ export function ScreenshotBrowserPanel(props: { active: () => boolean }) {
     if (!active()) return []
     return cardTreeStore.screenshotItems
   })
-  const filteredItems = createMemo(() => filterScreenshotItems(sourceItems(), query()))
+  const filteredItems = createMemo(() => filterScreenshotItems(sourceItems(), query(), roleLabel("user")))
   const groups = createMemo(() => groupScreenshotBrowserItems(filteredItems()))
   const columnCount = createMemo(() => {
     const scale = uiScale()
