@@ -465,7 +465,7 @@ function commitUserActivity(messages: readonly MaterializedUserMessage[]) {
   if (taskID) appendTaskRewindClearedInTransaction(taskID, Date.now(), "engine.clearRewindCursor")
   for (const { info, parts } of messages) {
     if (info.author !== "user") continue
-    if (setSessionTitleFromFirstUserMessage({ sessionID, messageID: info.id, parts })) return
+    if (setSessionTitleFromFirstUserMessage({ sessionID, messageID: info.id, parts, extra: info.extra })) return
   }
   Database.use(db => Session.touchInTransaction(db, sessionID))
 }

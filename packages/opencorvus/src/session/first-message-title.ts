@@ -3,6 +3,7 @@ import type { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { attachmentIndexText } from "./attachment-index"
 import { deriveFileTitle, deriveTitle } from "@/title/derive"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { SessionTable } from "./session.sql"
 import {
@@ -26,7 +27,10 @@ function isMissionControl(session: Session.Info): boolean {
   return session.kind === "mission" && session.title === MISSION_CONTROL_DEFAULT_TITLE
 }
 
-function openingTitle(parts: Message.Part[]): string | undefined {
+function openingTitle(parts: Message.Part[], extra: Message.User["extra"]): string | undefined {
+  // The parts of a slash command contain the expanded template, shared by all invocations.
+  const input = UserInputProvenance.read(extra)
+  if (input?.surface === "session.command") return deriveTitle(input.literalText)
   const text = parts.find(
     (part): part is Message.TextPart =>
       part.type === "text" && part.kind !== "context" && Boolean(part.text.trim()),
@@ -58,8 +62,9 @@ export function setSessionTitleFromFirstUserMessage(input: {
   sessionID: string
   messageID: string
   parts: Message.Part[]
+  extra?: Message.User["extra"]
 }): Session.Info | undefined {
-  const title = openingTitle(input.parts)
+  const title = openingTitle(input.parts, input.extra)
   if (!title) return undefined
 
   const session = Database.use(db => Session.readLiveInTransaction(db, input))

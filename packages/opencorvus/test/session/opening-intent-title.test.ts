@@ -10,6 +10,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
 import { ensureTitle } from "@/session/prompt/title"
+import { SessionPrompt } from "@/session/prompt"
 import type { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
@@ -50,6 +51,28 @@ test.each(["chat", "work", "mission"] as const)(
     })
   },
 )
+
+test("the opening command names the conversation while its expanded instructions reach the session", async () => {
+  await using project = await memoryProject("opening-command-title")
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    const model = { providerID: "local-title", modelID: "session-prompt-owner-model" }
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await createRightSidebarConversationSession("chat")
+      const args = "核对往返费用\n只算整车优惠"
+      await SessionPrompt.command({ sessionID: session.id, command: "review", arguments: args })
+      const [opening] = await Session.messages({ sessionID: session.id })
+      expect(opening).toMatchObject({ info: { role: "user", author: "user" } })
+      expect(opening!.parts).toContainEqual(expect.objectContaining({
+        type: "text", text: expect.stringContaining("Input: " + args),
+      }))
+      expect((await Session.get(session.id)).title).toBe("/review 核对往返费用")
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 90_000)
 
 test("a Goal title uses the outcome while its structured objective keeps the references", async () => {
   await using project = await memoryProject("opening-reference-goal")
