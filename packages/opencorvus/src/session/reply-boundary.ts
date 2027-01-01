@@ -29,7 +29,7 @@ export function hasAssistantDeliveryEvidence(
 }
 
 export function isEmptyProviderStop(
-  message: Pick<Message.Assistant, "finish" | "error" | "summary" | "author" | "structured">,
+  message: Pick<Message.Assistant, "id" | "finish" | "error" | "summary" | "author" | "structured">,
   parts: readonly Message.Part[],
 ): boolean {
   if (
@@ -44,7 +44,48 @@ export function isEmptyProviderStop(
     return false
   }
   const hasStepFinish = parts.some((part) => part.type === "step-finish")
-  return hasStepFinish && !hasAssistantDeliveryEvidence(message, parts)
+  return hasStepFinish && !hasAssistantDeliveryEvidence(message, parts) && !hasPrecedingPublication(message)
+}
+
+// A tool step may publish the entire answer before the provider stops silently
+// in a separate message. Select the preceding assistant *before* checking the
+// publication, so a retry cannot reach past an intervening failure.
+function precedingPublicationSql(messageID: SQL): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM message AS final_step
+    JOIN message AS publisher ON publisher.id = (
+      SELECT prior.id FROM message AS prior
+      WHERE prior.session_id = final_step.session_id
+        AND (prior.time_created, prior.id) < (final_step.time_created, final_step.id)
+        AND json_extract(prior.data, '$.role') = 'assistant'
+      ORDER BY prior.time_created DESC, prior.id DESC LIMIT 1
+    )
+    JOIN part AS publication ON publication.message_id = publisher.id
+    JOIN interactive_artifact AS artifact ON artifact.message_id = publisher.id
+      AND artifact.id = json_extract(publication.data, '$.artifactID')
+    JOIN tool_part_request AS request ON request.message_id = publisher.id
+      AND request.id = json_extract(publication.data, '$.toolPartID')
+    JOIN tool_part_outcome AS outcome ON outcome.request_part_id = request.id
+    WHERE final_step.id = ${messageID}
+      AND json_extract(publisher.data, '$.parentID') = json_extract(final_step.data, '$.parentID')
+      AND json_extract(publisher.data, '$.acceptedInputMessageIDs') IS json_extract(final_step.data, '$.acceptedInputMessageIDs')
+      AND json_extract(publisher.data, '$.activationID') IS json_extract(final_step.data, '$.activationID')
+      AND json_extract(publisher.data, '$.author') = json_extract(final_step.data, '$.author')
+      AND json_extract(publisher.data, '$.agent') = json_extract(final_step.data, '$.agent')
+      AND json_extract(publisher.data, '$.finish') = 'tool-calls'
+      AND json_extract(publisher.data, '$.time.completed') IS NOT NULL
+      AND json_type(publisher.data, '$.error') IS NULL
+      AND coalesce(json_extract(publisher.data, '$.summary'), 0) <> 1
+      AND json_extract(publication.data, '$.type') = 'interactive-artifact'
+      AND json_extract(outcome.data, '$.outcome') = 'completed'
+  )`
+}
+
+function hasPrecedingPublication(message: Pick<Message.Assistant, "id" | "finish">): boolean {
+  if (message.finish !== "stop") return false
+  return Database.use(db =>
+    db.get<{ found: number }>(sql`SELECT ${precedingPublicationSql(sql`${message.id}`)} AS found`)?.found === 1,
+  )
 }
 
 function deliveryEvidencePartExistsSql(messageID: SQL): SQL {
@@ -70,13 +111,13 @@ function deliveryEvidencePartExistsSql(messageID: SQL): SQL {
 }
 
 export function hasPersistedAssistantDeliveryEvidence(
-  message: Pick<Message.Assistant, "id" | "structured">,
+  message: Pick<Message.Assistant, "id" | "structured" | "finish">,
 ): boolean {
   if (message.structured !== undefined) return true
   const row = Database.use((db) =>
     db.get<{ found: number }>(sql`SELECT ${deliveryEvidencePartExistsSql(sql`${message.id}`)} AS found`),
   )
-  return row?.found === 1
+  return row?.found === 1 || hasPrecedingPublication(message)
 }
 
 function emptyProviderStopSql(input: { data: SQL; messageID: SQL }): SQL {
@@ -88,6 +129,7 @@ function emptyProviderStopSql(input: { data: SQL; messageID: SQL }): SQL {
         AND json_extract(reply_step_part.data, '$.type') = 'step-finish'
     )
     AND NOT ${deliveryEvidencePartExistsSql(input.messageID)}
+    AND NOT (json_extract(${input.data}, '$.finish') = 'stop' AND ${precedingPublicationSql(input.messageID)})
   )`
 }
 
