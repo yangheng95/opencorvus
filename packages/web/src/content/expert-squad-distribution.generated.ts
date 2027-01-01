@@ -4,8 +4,8 @@ export const generatedExpertSquadDistribution = {
   "total": 122,
   "embeddedAlreadyAvailable": 5,
   "bundledMarketImportable": 117,
-  "catalogSha256": "c0475e8a00aa9f7acff19d956a2758fc10a0eb46c0787274a6cdfc5eb515371f",
-  "catalogPath": "/expert-squads/catalogs/c0475e8a00aa9f7acff19d956a2758fc10a0eb46c0787274a6cdfc5eb515371f.json",
+  "catalogSha256": "df843a823a4cd2f04d5da290f580348abbe5e3c2e460e560cb33a6d6a4243b4e",
+  "catalogPath": "/expert-squads/catalogs/df843a823a4cd2f04d5da290f580348abbe5e3c2e460e560cb33a6d6a4243b4e.json",
   "catalogBytes": 78478,
   "trustedKeys": []
 } as const
