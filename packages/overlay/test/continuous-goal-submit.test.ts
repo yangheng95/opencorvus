@@ -1,10 +1,32 @@
 import { expect, test } from "bun:test"
 import {
+  goalCreationDraftScope,
+  reconcileGoalCreationDraft,
+  updateGoalCreationDraft,
+} from "../src/components/goal-editor-draft"
+import {
   canSubmitContinuousGoal,
   parseContinuousGoalBudget,
   resolveContinuousGoalBudgetEscape,
   validateContinuousGoalBudget,
 } from "../src/utils/continuous-goal-submit"
+
+test("an independently authored goal survives another goal finishing for the same owner", () => {
+  const owner = { authorityRevision: 7, selectionEpoch: 3, sourceKey: "chat:a", composerDraftKey: "chat:a" }
+  const initial = reconcileGoalCreationDraft({
+    current: undefined, scope: goalCreationDraftScope(owner), composerText: "Original note",
+  })
+  const authored = { objective: "Plan the extra bus", turns: "3", tokens: "50000", budgetOptionsOpen: true }
+  const draft = updateGoalCreationDraft(initial, authored)
+  const completed = { ...owner, currentGoalID: "other-window-goal" }
+  expect(reconcileGoalCreationDraft({
+    current: draft, scope: goalCreationDraftScope(completed), composerText: "New note",
+  })).toMatchObject({ ...authored, objectiveEdited: true })
+  const switched = { ...completed, selectionEpoch: 4, sourceKey: "mission:b", composerDraftKey: "mission:b" }
+  expect(reconcileGoalCreationDraft({
+    current: draft, scope: goalCreationDraftScope(switched), composerText: "Other project",
+  })).toMatchObject({ objective: "Other project", tokens: "", turns: "", budgetOptionsOpen: false })
+})
 
 test("create and complete modes require non-whitespace objective or evidence", () => {
   expect(

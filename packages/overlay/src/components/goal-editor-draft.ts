@@ -14,14 +14,12 @@ export function goalCreationDraftScope(input: {
   authorityRevision: number
   selectionEpoch?: number
   sourceKey?: string
-  currentGoalID?: string
   composerDraftKey?: string
 }): string {
   return JSON.stringify([
     input.authorityRevision,
     input.selectionEpoch,
     input.sourceKey,
-    input.currentGoalID,
     input.composerDraftKey,
   ])
 }

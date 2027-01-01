@@ -164,6 +164,10 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     !!source() && !projection.error && projection()?.owner !== source()
   )
   const editorConflict = createMemo(() => {
+    if (creating() && !busy() && !projection.error && !initialLoading()) {
+      const current = goal()
+      if (current && current.status !== "complete") return { kind: "occupied" as const }
+    }
     const reviewed = editing()
     if (reviewed && mode() && !creating() && !projection.error && !initialLoading()) {
       const conflict = goalEditorConflict(reviewed, goal())
@@ -299,7 +303,6 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
           authorityRevision: captureApiAuthority().revision,
           selectionEpoch: props.selectionEpoch,
           sourceKey: source()?.key,
-          currentGoalID: current?.id,
           composerDraftKey: key,
         })
         setEditing(undefined)
@@ -523,7 +526,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     goal()?.status !== "complete"
 
   function reviewCurrentRevision() {
-    if (editorConflict()?.kind === "replaced" || goal()?.status === "complete") {
+    if (creating() || editorConflict()?.kind === "replaced" || goal()?.status === "complete") {
       open("details")
       return
     }

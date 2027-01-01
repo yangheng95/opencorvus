@@ -210,6 +210,14 @@ input's original selection and spends no additional automatic turn. Delivery res
 under the initialized Project; the hint carries no execution or mutation authority.
 Each continuation derives exact Message/Part/control identities and commits its receipt with the real,
 visible goal-controller Message. That participant never impersonates a human.
+When a user update activated the admitted revision, the controller includes
+that decision from the same owner's exact goal event. It remains historical
+evidence even if admission exhausts the budget. The live projection still
+governs new admissions. For Chat and Mission wakes, the delivery reviewer
+receives the same decision and a bounded, redacted excerpt of original user
+inputs between goal creation and that controller input. Session event order
+separates inputs before and after the decision, including equal timestamps.
+The review identifies omitted history. Newer corrections take precedence.
 Overlay preserves the persisted author separately from transport role. The shared
 conversation display projection presents goal-controller inputs as independent
 participants in both main and native Chat/Mission channels. Localized headers retain
@@ -332,8 +340,9 @@ contracts. Their panel points to continuous execution controls in the conversati
 
 Opening the form waits for an initial projection matching the selected owner.
 The form's creation draft binds the API revision, selection epoch, owner,
-composer key and initial text. SideChat supplies its own key. A different
-scope or composer text initializes a new draft. Closing the form retains its
+and composer key. SideChat supplies its own key. A different scope initializes
+a new draft. Changes to composer text update an untouched objective only.
+Closing the form retains its
 unsubmitted objective, budgets and disclosure state without changing the
 composer. Successful creation retires the creation draft and consumes only
 unchanged plain text without pending quotation or attachments. Pending
@@ -425,9 +434,10 @@ The creation form owns one transient draft of its objective, budgets and budget
 disclosure state. Reading a completed goal's details or its guide preserves that
 draft, so reopening through Details or the composer restores the same values.
 Saved goal details read their existing projection; editing their budgets owns
-separate values. Creation scope includes the current goal identity and original
-composer text alongside the existing authority, selection and owner scope. A new
-scope initializes from its own composer, and successful creation retires its draft.
+separate values. If another window starts a goal for this owner, the open
+creation form blocks submission and offers to view the current goal.
+After completion the user can return to the independent creation draft
+and explicitly submit it with the objective and limits they entered.
 Objective, budget and completion-evidence fields retain native constraint validation.
 Their invalid events report the existing localized goal error, and editing clears
 the custom validity and the prior local submission summary before updating the

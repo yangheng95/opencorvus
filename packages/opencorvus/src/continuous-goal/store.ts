@@ -27,7 +27,7 @@ export {
   type GoalOwner, resolveGoalOwner, goalOwnerForAgent, latestGoalInput, goalScope, type GoalScope,
   goalScopeSessionIDs, goalScopeCandidates, goalOwnerBoundary, type GoalExecutionState,
   readGoalExecutionState, readContinuousGoal, nextGoalDirectory, goalRecoveryHints, projectGoalOwners,
-  goalReplyBoundary, type GoalContinuation,
+  goalReplyBoundary, goalDecisionBoundary, userGoalActivation, type GoalContinuation,
 } from "./projection"
 
 export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalCreate>, author: string) {
@@ -794,21 +794,22 @@ export function resolveGoalTurnRecoveryMessageID(
   return undefined
 }
 
-/** Only an exact controller input can be retired by an explicit completion in its original Session. */
 /** Bind a controller turn to its own receipt, even after a successor goal is created. */
-export function controllerInputGoal(input: Message.Info): ContinuousGoalView | undefined {
+export function controllerInputGoal(input: Message.Info) {
   if (input.copySources) return
   const reason = controllerInputReason(input)
   if (!reason) return
   return Database.readSnapshot(db => {
     const owner = goalOwnerForAgent(input.sessionID)
     const prior = project(db, owner, reason.goalID)
-    if (prior?.previous && matchesGoalInput(reason, prior.previous)) return prior.goal
+    if (prior?.previous && matchesGoalInput(reason, prior.previous))
+      return { goal: prior.goal, revision: prior.previous.revision }
   })
 }
 
+/** Only an exact controller input can be retired by an explicit completion in its original Session. */
 export function completedControllerFrontier(input: Message.Info): string | undefined {
-  const goal = controllerInputGoal(input)
+  const goal = controllerInputGoal(input)?.goal
   return goal?.status === "complete" ? goal.revision : undefined
 }
 

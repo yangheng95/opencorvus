@@ -25,6 +25,12 @@ export function createFormRenderer(
     editorConflict, staticDisabled, disabled, pendingComposerContext, hasForm, open, changeStatus,
     save, error, canReviewCurrentRevision,
   } = editor
+  function conflictTitle() {
+    const conflict = editorConflict()
+    if (!conflict) return errorSummary(error())
+    if (conflict.kind === "occupied") return t("continuous_goal.error.conflict")
+    return t(conflict.kind === "replaced" ? "continuous_goal.replaced" : "continuous_goal.revised")
+  }
   function submitFromTextarea(event: KeyboardEvent) {
     if (!isFormSubmitShortcut(event, true)) return
     event.preventDefault()
@@ -174,9 +180,7 @@ export function createFormRenderer(
               ref={(element) => { refs.errorFeedback = element }}
               tabIndex={-1}
               tone={editorConflict() ? "warning" : "error"}
-              title={editorConflict()
-                ? t(editorConflict()?.kind === "replaced" ? "continuous_goal.replaced" : "continuous_goal.revised")
-                : errorSummary(error())}
+              title={conflictTitle()}
               details={editorConflict() ? undefined : formatErrorDetails(error())}
               actions={
                 <Show when={(editorConflict() || canReviewCurrentRevision()) && goal()}>
@@ -191,7 +195,7 @@ export function createFormRenderer(
                       if (!busy() && !projection.loading) reviewCurrentRevision()
                     }}
                   >
-                    {t("continuous_goal.review_current")}
+                    {t(editorConflict()?.kind === "occupied" ? "continuous_goal.view" : "continuous_goal.review_current")}
                   </Button>
                 </Show>
               }

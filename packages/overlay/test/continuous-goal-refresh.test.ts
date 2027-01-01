@@ -95,6 +95,7 @@ test("a SideChat transport settlement reaches its independently scoped Goal read
     target = { sessionID: "ses-side-current", directory: "D:/Side Project", authority }
   let handlers!: StreamHandlers, opened!: StreamOpenRequest
   __setHostTransportForTest({
+    request: async () => ({ status: 200, ok: true, headers: {}, body: {} }),
     openStream(request: StreamOpenRequest, callbacks: StreamHandlers) {
       opened = request
       handlers = callbacks
@@ -117,6 +118,19 @@ test("a SideChat transport settlement reaches its independently scoped Goal read
     },
   })
   try {
+    handlers.onEvent(JSON.stringify({
+      type: "session.connected",
+      payload: {
+        sessionID: target.sessionID,
+        conversationSnapshot: {
+          changes: [], transcript: [],
+          view: { topLevelSessionIDs: [], messages: [], sessions: [] },
+          agentView: { topLevelExecutionIDs: [], messages: [], sessions: [] },
+          history: { oldestTimestamp: null, oldestOrderKey: null, oldestMessageID: null, hasMore: false, limit: 80 },
+          pendingQuestions: [], pendingPermissions: [], resolvedQuestions: [],
+        },
+      },
+    }))
     handlers.onEvent(
       JSON.stringify({
         type: "agent.execution.lifecycle",
@@ -129,7 +143,7 @@ test("a SideChat transport settlement reaches its independently scoped Goal read
       directory: target.directory,
       authority,
     })
-    expect(reasons).toEqual(["settled"])
+    expect(reasons).toEqual(["connected", "settled"])
   } finally {
     close()
     stop()

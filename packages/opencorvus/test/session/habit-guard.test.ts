@@ -594,7 +594,15 @@ test("a fork reviews its own answers and the admitted objective even after repla
     await Session.updateMessage({ ...local, finish: "stop", time: { ...local.time, completed: Date.now() } })
 
     const owner = goalOwnerForAgent(side.id)
-    const goal = createContinuousGoal(owner, { requestID: "pack", objective: "Pack seven per carton. token=example" }, "user")
+    const initial = createContinuousGoal(owner, { requestID: "pack", objective: "Pack seven per carton. token=example" }, "user")
+    const paused = updateContinuousGoal(owner, {
+      requestID: "pause", goalID: initial.id, expectedRevision: initial.revision, status: "paused", reason: "user_paused",
+    }, "user")
+    await user(side.id, "101 bags. Wait for my resume. token=example")
+    const goal = updateContinuousGoal(owner, {
+      requestID: "resume", goalID: initial.id, expectedRevision: paused.revision, status: "active",
+      turnBudget: 1, reason: "budget_updated_and_resumed",
+    }, "user")
     const request = requestGoalContinuation(owner, goal, "start")
     const { messageID, textPartID } = goalContinuationIdentity(request)
     const wake: Message.User = {
@@ -616,6 +624,10 @@ test("a fork reviews its own answers and the admitted objective even after repla
     expect(evidence.userRequest).toBe("Show the remainder.")
     expect(evidence.continuousGoal).toMatchObject({
       goalID: goal.id, text: "Pack seven per carton. token=<redacted>", coverage: { complete: true },
+      activation: { author: "user", status: "active", reason: "budget_updated_and_resumed" },
+      priorUserInputs: {
+        beforeDecision: { text: "101 bags. Wait for my resume. token=<redacted>", coverage: { complete: true } },
+      },
     })
     expect(evidence.priorAnsweredQuestions).toEqual([{ messageID: local.id, questions: ["Warehouse?"], answer: "West" }])
   })

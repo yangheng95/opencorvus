@@ -36,7 +36,7 @@ import {
   type GoalScope,
   readGoalExecutionState,
   type GoalExecutionState,
-  planGoalContinuation, updateContinuousGoal,
+  planGoalContinuation, updateContinuousGoal, userGoalActivation,
   type GoalOwner,
   type GoalContinuation
 } from "./store"
@@ -54,8 +54,10 @@ export {
 } from "./admission"
 
 function goalPrompt(goal: ContinuousGoalView, request: GoalContinuation) {
+  const activation = userGoalActivation(goal, request.revision)
   return [
     `The goal controller requested automatic turn ${request.number} for goal ${goal.id} after ${request.frontier}.`,
+    ...(activation ? [`User decision that activated this revision before this turn was admitted: ${JSON.stringify(activation)}`] : []),
     goal.objective,
     "Continue this user-authorized objective from the accumulated evidence within the original permissions and constraints.",
     "Report completion evidence or the specific blocker and remaining work.",

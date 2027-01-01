@@ -167,7 +167,7 @@ export function goalScopeCandidates(scope: GoalScope, background: ReadonlySet<st
   `))
 }
 
-function ownedEvents(owner: GoalOwner) {
+function ownedEvents(owner: ContinuousGoalOwner) {
   return and(
     eq(ProtocolEventTable.aggregate_type, owner.kind === "task" ? "task" : "session"),
     eq(ProtocolEventTable.aggregate_id, owner.id),
@@ -254,6 +254,17 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
 }
 
 export type GoalExecutionState = { goal: ContinuousGoalView; previous?: GoalContinuation }
+
+/** The effective reason can already be a budget limit when the accepted turn runs. */
+export function userGoalActivation(goal: ContinuousGoalView, revision: string) {
+  if (revision === goal.id) return
+  const e = ProtocolEventTable
+  const event = Database.use(db => db.select({ payload: e.payload }).from(e)
+    .where(and(ownedEvents(goal.owner), eq(e.id, revision), eq(e.type, UPDATED))).get())
+  if (event?.payload?.author !== "user" || event.payload.goal_id !== goal.id) return
+  const decision = ContinuousGoalUpdate.parse(event.payload.input)
+  if (decision.status === "active") return { author: "user", status: decision.status, reason: decision.reason }
+}
 
 export function project(db: Database.TxOrDb, owner: GoalOwner, goalID?: string): GoalExecutionState | undefined {
   const e = ProtocolEventTable
@@ -459,14 +470,18 @@ export function recordReplyBoundary(db: Database.TxOrDb, owner: GoalOwner, revis
   })
 }
 
-export function goalReplyBoundary(sessionID: string, revision: string) {
+export function goalDecisionBoundary(sessionID: string, revision: string) {
   const [event] = SessionEventLog.list(sessionID, {
     kinds: ["session_control"], refID: revision, controlKind: REPLY_BOUNDARY, limit: 1,
   })
   const seq = event?.payload.through_seq
   if (!event || typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || seq >= event.seq)
     throw new Error(`Invalid reply boundary for goal revision ${revision} in Session ${sessionID}`)
-  return seq
+  return { decisionSeq: event.seq, throughReplySeq: seq }
+}
+
+export function goalReplyBoundary(sessionID: string, revision: string) {
+  return goalDecisionBoundary(sessionID, revision).throughReplySeq
 }
 
 export type GoalContinuation = { id: string; goalID: string; revision: string; frontier: string; number: number }
