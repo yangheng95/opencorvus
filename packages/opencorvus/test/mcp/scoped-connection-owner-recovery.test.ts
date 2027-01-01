@@ -143,10 +143,12 @@ describe("scoped MCP connection owner recovery", () => {
           })
           await Config.updateProjectPatch({ mcp: config.mcp })
           try {
+            await MCP.connect("remote_probe")
             await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["remote_probe"])
             const turn1 = HostSessionMcpRuntime.catalogSnapshots(sessionID)[0]!
             expect(turn1.tool_ids).toEqual(["remote_probe_ping"])
             expect(turn1.owner.entries[0]?.status).toEqual({ status: "connected" })
+            expect((await MCP.status()).remote_probe).toEqual({ status: "connected" })
 
             await server!.stop(true)
             server = undefined
@@ -157,12 +159,15 @@ describe("scoped MCP connection owner recovery", () => {
             expect(turn2.owner.entries[0]?.status).toEqual(
               expect.objectContaining({ status: "failed", error: expect.any(String) }),
             )
+            expect((await MCP.status()).remote_probe).toEqual({ status: "disconnected" })
 
             server = startRemoteMcp(port)
             await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["remote_probe"])
             const turn3 = HostSessionMcpRuntime.catalogSnapshots(sessionID)[0]!
             expect(turn3.tool_ids).toEqual(["remote_probe_ping"])
             expect(turn3.owner.entries[0]?.status).toEqual({ status: "connected" })
+            expect((await MCP.status()).remote_probe).toEqual({ status: "connected" })
+            expect((await MCP.discoveredTools()).remote_probe?.map(tool => tool.name)).toEqual(["ping"])
           } finally {
             await HostSessionMcpRuntime.dispose(sessionID)
           }

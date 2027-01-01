@@ -1,5 +1,5 @@
 import "./assembly"
-import { withRuntimeControl, projectCatalogBinding } from "./project-connections"
+import { exactConnectedRuntime, projectCatalogBinding, verifyProjectConnection, withRuntimeControl } from "./project-connections"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
@@ -14,6 +14,7 @@ import {
   type CatalogMetadataBinding,
   CatalogBindingStaleError,
   HostSessionMcpCatalogPreparationError,
+  effectiveTimeout,
   hostProcessAuthority,
   mcpRequestOptions,
 } from "./contracts"
@@ -377,11 +378,32 @@ export namespace HostSessionMcpRuntime {
         prepare: true,
       })
       if (!runtime) return
+      const configured = cfg.mcp?.[serverName]
+      const observed = runtime.assertCurrent && configured && "type" in configured && configured.type === "remote"
+        ? exactConnectedRuntime(project, serverName, configured)
+        : undefined
       try {
         await inspectScopedCapabilitySnapshot(runtime.scope)
       } catch (error) {
         runtime.assertCurrent?.()
         const status = runtime.owner.catalogSnapshot().entries.find((entry) => entry.server_id === serverName)?.status
+        // The session and project use separate transports. Only retire the project
+        // inventory if its own connection is still current and also unreachable.
+        const assertCurrent = runtime.assertCurrent
+        if (status?.status === "failed" && observed && assertCurrent) {
+          await withRuntimeControl(project, serverName, async () => {
+            assertCurrent()
+            if (exactConnectedRuntime(project, serverName, configured)?.connection !== observed.connection) return
+            await verifyProjectConnection(
+              project,
+              serverName,
+              observed.connection,
+              effectiveTimeout(observed.mcp, cfg.experimental?.mcp_timeout),
+              assertCurrent,
+            )
+            assertCurrent()
+          })
+        }
         if (
           status?.status === "failed" ||
           status?.status === "needs_auth" ||

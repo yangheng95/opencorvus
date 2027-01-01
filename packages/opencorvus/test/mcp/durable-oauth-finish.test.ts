@@ -275,7 +275,8 @@ describe("MCP OAuth finish from durable facts", () => {
     }
   }, 30_000)
 
-  test.each([" protected review ", ""])("a protected project reports the exact authorization requirement for %j", async (serverName) => {
+  test("a protected project reports the exact authorization requirement for a name with internal spaces", async () => {
+    const serverName = "protected review"
     await using project = await memoryProject()
     const { server } = startOAuthMcpServer({ requireAuthentication: true })
     try {
@@ -324,7 +325,7 @@ describe("MCP OAuth finish from durable facts", () => {
     }
   }, 30_000)
 
-  test("project connection requests preserve empty and dot names in their bodies", async () => {
+  test("project connection requests preserve dot names and validate noncanonical names", async () => {
     await using project = await memoryProject()
     const { server } = startOAuthMcpServer()
     try {
@@ -333,7 +334,7 @@ describe("MCP OAuth finish from durable facts", () => {
       } as const
       await Instance.provide({
         directory: project.path,
-        fn: () => Config.updateProjectPatch({ mcp: { "": remote, ".": remote, "..": remote } }),
+        fn: () => Config.updateProjectPatch({ mcp: { ".": remote, "..": remote } }),
       })
       const app = Server.App()
       const headers = { "x-opencorvus-directory": project.path, "Content-Type": "application/json" }
@@ -344,7 +345,7 @@ describe("MCP OAuth finish from durable facts", () => {
         expect(response.status).toBe(200)
         return await response.json() as Record<string, MCP.Status>
       }
-      for (const name of ["", ".", ".."]) {
+      for (const name of [".", ".."]) {
         const connected = await request("/mcp/connect", { name })
         expect(connected.status).toBe(200)
         expect(await connected.json()).toBe(true)
@@ -360,15 +361,17 @@ describe("MCP OAuth finish from durable facts", () => {
       expect(await unsupported.json()).toMatchObject({
         data: { message: 'MCP server ".." does not support OAuth' },
       })
-      const cleared = await request("/mcp/auth", { name: "" }, "DELETE")
+      const cleared = await request("/mcp/auth", { name: "." }, "DELETE")
       expect(cleared.status).toBe(200)
       expect(await cleared.json()).toEqual({ success: true })
 
-      const missing = await request("/mcp/connect", {})
-      expect(missing.status).toBe(400)
-      expect(await missing.json()).toMatchObject({
-        success: false, error: [{ code: "invalid_type", path: ["name"] }],
-      })
+      for (const [body, code] of [[{}, "invalid_type"], [{ name: "" }, "too_small"], [{ name: " protected review " }, "custom"]] as const) {
+        const invalid = await request("/mcp/connect", body)
+        expect(invalid.status).toBe(400)
+        expect(await invalid.json()).toMatchObject({
+          success: false, error: [{ code, path: ["name"] }],
+        })
+      }
     } finally {
       Server.resetProjectRoutesAppForTest()
       await Instance.disposeAll()
@@ -806,7 +809,7 @@ describe("MCP OAuth finish from durable facts", () => {
             status: result.status[SERVER],
             refresh: tokenRequests.find((request) => request.grant_type === "refresh_token"),
           }).toEqual({
-            status: { status: "failed", error: "MCP OAuth connection failed" },
+            status: { status: "failed", error: "MCP OAuth connection failed", failureCategory: "auth", httpStatus: 400 },
             refresh: expect.objectContaining({ refresh_token: secret }),
           })
         },
@@ -1767,7 +1770,7 @@ describe("MCP OAuth finish from durable facts", () => {
         rejectedRetirements: 3,
         projectRegistry: "committed",
         beforeRecovery: "credential-awaiting-durable-retirement",
-        blockedAdmission: "ProjectDirectoryAdmissionClosedError",
+        blockedAdmission: "ProjectDeletionCleanupAdmissionClosedError",
         recovery: "settled",
         afterRecovery: "retired",
         recreatedProject: setup.project.id,

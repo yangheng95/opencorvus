@@ -486,6 +486,33 @@ export async function settledProjectConnection(name: string) {
   })
 }
 
+/** The caller holds the project's per-server control and owns the observed connection. */
+export async function verifyProjectConnection(
+  s: McpState,
+  name: string,
+  existing: McpConnection,
+  timeout: number,
+  assertCurrent: (stage: string) => void | Promise<void>,
+) {
+  try {
+    await existing.client.ping(mcpRequestOptions(timeout))
+  } catch (error) {
+    // A MethodNotFound response still proves that the transport reached the server.
+    if (error instanceof McpError && error.code === ErrorCode.MethodNotFound) return
+    await assertCurrent("while verifying the active connection")
+    if (s.connections[name] !== existing || s.durableGeneration[name] !== existing.ownerGeneration) return
+    log.warn("MCP liveness check failed; retiring unreachable connection", {
+      name,
+      type: existing.type,
+      error: errorMessage(error),
+    })
+    s.status[name] = { status: "disconnected" }
+    s.statusIdentity[name] = existing.configIdentity
+    queueConnectionCleanup(s, name, existing)
+    await settleConnectionCleanup(s, name, existing)
+  }
+}
+
 export async function connect(name: string) {
   return runInOwningProject(async (cwd) => {
     const { cfg, s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
@@ -548,32 +575,8 @@ export async function connect(name: string) {
         s.status[name]?.status === "connected" &&
         s.statusIdentity[name] === identity
       ) {
-        // Explicit connect must verify live transport reachability before confirming success.
-        const livenessTimeout = effectiveTimeout(enabledMcp, cfg.experimental?.mcp_timeout)
-        let alive = true
-        try {
-          await existing.client.ping(mcpRequestOptions(livenessTimeout))
-        } catch (probeError) {
-          // JSON-RPC MethodNotFound proves the remote server responded over the live transport.
-          alive = probeError instanceof McpError && probeError.code === ErrorCode.MethodNotFound
-          if (!alive) {
-            log.warn("MCP explicit connect liveness check failed; retiring connection before reconnect", {
-              name,
-              type: existing.type,
-              error: errorMessage(probeError),
-            })
-          }
-        }
+        await verifyProjectConnection(s, name, existing, effectiveTimeout(enabledMcp, cfg.experimental?.mcp_timeout), assertCurrent)
         await assertCurrent("while verifying the active connection")
-        if (!alive && s.connections[name] === existing && s.durableGeneration[name] === ownerGeneration) {
-          delete s.connections[name]
-          if (s.clients[name] === existing.client) delete s.clients[name]
-          s.status[name] = { status: "disconnected" }
-          s.statusIdentity[name] = identity
-          queueConnectionCleanup(s, name, existing)
-          await settleConnectionCleanup(s, name, existing)
-          await assertCurrent("while retiring an unreachable connection")
-        }
       }
       s.runtimeConnectionOverrides[name] = {
         ownerIdentity,
