@@ -2,11 +2,15 @@ import { BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE } from "@/engine/artifact-catalo
 import { BrowserPreviewCaptureToolID } from "@/tool/browser-preview-tool-ids"
 import { officeDeliverySource } from "@/work-artifact/office-delivery"
 import {
-  attachmentNameFromUrl, ATTACHMENT_WRITE_URL_PATTERN, sanitizeAttachmentDownloadFilename,
+  attachmentNameFromUrl, ATTACHMENT_ROUTE_PREFIX, ATTACHMENT_WRITE_URL_PATTERN, sanitizeAttachmentDownloadFilename,
+  attachmentDownloadUrl, parseAttachmentResourceUrl, recordedAttachmentEndpoint,
   type ArtifactSpaceDownloadTarget, type ArtifactSpaceLocator, type ArtifactSpaceOwnerKind,
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { and, eq, sql } from "drizzle-orm"
+import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
+import { acceptedInputMessageIDs, isOrdinaryAssistantInfo, type Info } from "@/session/message-schema"
+import { localReadDownload } from "@/session/read-receipt"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import type { Database } from "@/storage/db"
 import fs from "node:fs"
@@ -414,6 +418,62 @@ export function syncToolOutcomeAttachmentsInTransaction(
       partID: input.toolPartID, messageID: input.messageID, toolName: input.toolName,
       timeCreated: time, timeUpdated: time, attachment,
       knownAttachmentSizes: input.knownAttachmentSizes,
+    }, write)
+  }
+}
+
+const markdown = createMarkdownParser()
+export const linkedTextCandidate = sql`json_extract(data,'$.type')='text'
+  AND instr(json_extract(data,'$.text'),${ATTACHMENT_ROUTE_PREFIX})>0`
+
+/** A snapshot read alone is a tool fact. Bind it to the reply that actually shared the original. */
+export function syncDeliveredSnapshotsInTransaction(db: Database.TxOrDb, messageID: string, write: Write) {
+  const parts = db.all<{ text: string }>(sql`
+    SELECT json_extract(data,'$.text') text FROM part WHERE message_id=${messageID} AND ${linkedTextCandidate}`)
+  if (!parts.length) return
+  const message = db.get<{ sessionID: string; data: string }>(sql`
+    SELECT session_id sessionID, data FROM message WHERE id=${messageID}`)
+  if (!message) return
+  const { sessionID } = message
+  const info: Info = { ...JSON.parse(message.data), id: messageID, sessionID }
+  if (!isOrdinaryAssistantInfo(info) || info.finish !== "stop" || info.error || info.time.completed === undefined) return
+  const receipts = db.all<{ id: string; source: string; downloadUrl: string }>(sql`
+    SELECT r.id, json_extract(o.data,'$.metadata.source') source,
+      json_extract(o.data,'$.metadata.downloadUrl') downloadUrl
+    FROM message m JOIN tool_part_request r ON r.message_id=m.id
+    JOIN tool_part_outcome o ON o.request_part_id=r.id
+    WHERE m.session_id=${sessionID} AND (m.time_created,m.id) <= (${info.time.created},${messageID})
+      AND json_extract(m.data,'$.parentID') IN (SELECT value FROM json_each(${JSON.stringify(acceptedInputMessageIDs(info))}))
+      AND json_extract(r.data,'$.tool')='read' AND json_extract(r.data,'$.input.asAttachment')=1
+      AND json_extract(o.data,'$.outcome')='completed' AND json_type(o.data,'$.metadata.source')='object'
+    ORDER BY m.time_created DESC,m.id DESC,r.time_created DESC,r.id DESC`)
+  if (!receipts.length) return
+  const links = new Set<string>()
+  for (const { text } of parts) {
+    markdown.walkTokens(markdown.lexer(text), token => {
+      if ((token.type === "link" || token.type === "image") && typeof token.href === "string") {
+        const resource = parseAttachmentResourceUrl(token.href)
+        if (resource) links.add(resource.downloadFilename
+          ? attachmentDownloadUrl({ url: resource.url, filename: resource.downloadFilename })
+          : resource.url)
+      }
+    })
+  }
+  if (!links.size) return
+  const ctx = resolveSessionOwnerContextInTransaction(db, sessionID, messageID)
+  if (!ctx) return
+  for (const receipt of receipts) {
+    const source = JSON.parse(receipt.source)
+    const file = recordedAttachmentEndpoint(source)
+    if (!file?.filename || file.projectID !== ctx.projectID || typeof source.mime !== "string") continue
+    const download = localReadDownload({ source, downloadUrl: receipt.downloadUrl })
+    if (!download) continue
+    const named = links.delete(download)
+    const canonical = links.delete(file.url)
+    if (!named && !canonical) continue
+    projectFile(db, ctx, {
+      partID: receipt.id, messageID, timeCreated: info.time.completed, timeUpdated: info.time.completed,
+      attachment: { url: file.url, filename: file.filename, mime: source.mime, size: file.bytes },
     }, write)
   }
 }

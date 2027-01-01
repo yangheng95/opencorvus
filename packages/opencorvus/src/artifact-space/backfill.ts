@@ -2,6 +2,7 @@ import type { Database as SQLite } from "bun:sqlite"
 import { getTableColumns, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { memoryIndexTextV1 } from "@/memory/search-text"
+import { linkedTextCandidate } from "./session-projection"
 import { ApplicationSchema } from "@/storage/schema"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { ArtifactSpaceEntryTable } from "./artifact-space.sql"
@@ -22,6 +23,8 @@ function scanAuthoritativeArtifactSpaceSqlite(
       SELECT m.rowid key, m.id FROM message m WHERE
         EXISTS (SELECT 1 FROM interactive_artifact WHERE message_id=m.id)
         OR EXISTS (SELECT 1 FROM part WHERE message_id=m.id AND json_extract(data,'$.type')='file')
+        OR (json_extract(m.data,'$.role')='assistant' AND EXISTS (
+          SELECT 1 FROM part WHERE message_id=m.id AND ${linkedTextCandidate}))
         OR EXISTS (SELECT 1 FROM tool_part_request r JOIN tool_part_outcome o ON o.request_part_id=r.id
           WHERE r.message_id=m.id AND json_array_length(o.data,'$.attachments')>0)`)) {
     projectMessage(db, id, visit)

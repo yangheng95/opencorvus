@@ -300,6 +300,7 @@ export function upsertMessageRow(
         interrupted: !!options.interruption,
       })
       settleCompletedReply(db,persistedMessage)
+      if (persistedMessage.finish === "stop") ArtifactSpace.syncDeliveredSnapshotsInTransaction(db, id)
       PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
     }
     if (options.publishCreated && !existing) {

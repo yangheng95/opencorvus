@@ -24,6 +24,7 @@ import { createMissionDraft } from "../src/mission/session"
 import { Instance } from "../src/project/instance"
 import { ProtocolEventTable } from "../src/protocol/protocol.sql"
 import { Session } from "../src/session"
+import { savedReceipt } from "../src/session/read-receipt"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { Database, NotFoundError, sql } from "../src/storage/db"
 import { inspectDatabaseHealth, repairDatabase } from "../src/storage/db-doctor"
@@ -82,6 +83,64 @@ async function createAssistantTurn(directory: string, input: { title: string; ex
     },
   })
 }
+
+test("Artifact Space indexes named and canonical links to delivered snapshots on completion and rebuild", async () => {
+  await using project = await memoryProject("space-reply-snapshots")
+  const turn = await createAssistantTurn(project.path, { title: "Transfer" })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const sessionID = turn.session.id
+      const { orderKey: _order, ...base } = turn.assistant
+      const open = async () => {
+        const step = await Session.updateMessage({
+          ...base, id: Identifier.ascending("message"), time: { created: Date.now() },
+        })
+        if (step.role !== "assistant") throw new Error("Expected an assistant step")
+        return step
+      }
+      const snapshot = async (filename: string) => {
+        const source = await AttachmentStore.write(turn.projectID, Buffer.from(filename), "text/csv", filename)
+        const receipt = savedReceipt(source, undefined, true)
+        const step = await open()
+        const id = Identifier.ascending("part")
+        const part = { type: "tool" as const, tool: "read", messageID: step.id, sessionID, id, callID: id }
+        const input = { filePath: filename, asAttachment: true }
+        const start = Date.now()
+        await Session.updatePart({ ...part, state: { status: "running", input, time: { start } } })
+        await Session.updatePart({ ...part, state: {
+          status: "completed", input, title: filename, output: receipt.output,
+          metadata: receipt.facts, time: { start, end: Date.now() },
+        } })
+        await Session.updateMessage({ ...step, finish: "tool-calls", time: { ...step.time, completed: Date.now() } })
+        return receipt.facts
+      }
+      const first = await snapshot("Transfer 青.csv")
+      const second = await snapshot("Transfer 黄.csv")
+      const example = await snapshot("Transfer sample.csv")
+      const reply = await open()
+      const text = [
+        `[青](${first.source.url}) [青](${first.downloadUrl})`,
+        "[黄][handover]", "", `[handover]: ${second.downloadUrl}`, "",
+        `\`[示例](${example.source.url})\``,
+      ].join("\n")
+      await Session.updatePart({ id: Identifier.ascending("part"), messageID: reply.id, sessionID, type: "text", text })
+      await Session.updateMessage({ ...reply, finish: "stop", time: { ...reply.time, completed: Date.now() } })
+      const deliveries = () => ArtifactSpace.list({ search: "Transfer" }).items.map(entry => ({
+        messageID: entry.messageID, kind: entry.sourceKind, name: entry.title, bytes: entry.byteSize,
+      })).sort((a, b) => a.name.localeCompare(b.name))
+      const expected = [first.source, second.source].map(file => ({
+        messageID: reply.id, kind: "session_file", name: file.filename!, bytes: file.size,
+      })).sort((a, b) => a.name.localeCompare(b.name))
+      expect(deliveries()).toEqual(expected)
+      const sqlite = (Database.Client() as unknown as { $client: SQLite }).$client
+      Database.immediateTransaction(() => {
+        reconcileDerivedIndexesInTransaction(sqlite, { forceNames: new Set(["artifact_space_fts"]) })
+      })
+      expect(deliveries()).toEqual(expected)
+    },
+  })
+}, 30_000)
 
 test("Artifact Space keeps localized owner collisions searchable across pages and detail", async () => {
   await using project = await memoryProject("space-localized-owners")
@@ -496,14 +555,13 @@ test("Soft-deleted tasks/sessions, engine artifact patching, rename search, arch
   expect(ArtifactSpace.list({ search: "100%" }).items.map((item) => item.id)).toEqual([docEntryID])
   expect(ArtifactSpace.list({ search: "2026-12-26" }).items.map((item) => item.id)).toEqual([docEntryID])
 
-  const archiveTime = Date.now()
-  await Instance.provide({
+  const archived = await Instance.provide({
     directory: first.path,
-    fn: () => Session.setArchived({ sessionID: turn.session.id, time: archiveTime }),
+    fn: () => Session.setArchived({ sessionID: turn.session.id, time: Date.now() }),
   })
   const archivedList = ArtifactSpace.list({ includeArchived: true })
   expect(archivedList.items.map((item) => item.id)).toEqual([docEntryID])
-  expect(archivedList.items[0]!.archived).toBe(archiveTime)
+  expect(archivedList.items[0]!.archived).toBe(archived.time.archived!)
 
   await Instance.provide({
     directory: first.path,
@@ -855,14 +913,14 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
     const display = Database.use(db => db.get<{ id: string }>(sql`
       SELECT id FROM part WHERE message_id=${original.messageID} AND json_extract(data,'$.type')='interactive-artifact'`))!
     const owner = { sessionID: original.sessionID!, messageID: original.messageID! }
-    await Session.removePart({ ...owner, partID: display.id })
+    await expect(Session.removePart({ ...owner, partID: display.id })).rejects.toMatchObject({ code: "immutable_part" })
+    await expect(Session.removeMessage(owner)).rejects.toMatchObject({ code: "immutable_message" })
     expect(ArtifactSpace.get(original.id)).toMatchObject({
-      sourceKind: "interactive", pinned: true, sourceDownload: { mime: "application/pdf" },
+      sourceKind: "work_office", pinned: true, sourceDownload: { filename: "Policy-Memo.docx" },
     })
-    await Session.removeMessage(owner)
   } })
-  expect(Database.allFinalized("SELECT entry_id FROM artifact_space_pin")).toEqual([{ entry_id: forkEntry.id }])
-  expect(ArtifactSpace.list({ includeForkCopies: true }).items.map(item => item.id)).toEqual([forkEntry.id])
+  expect(ArtifactSpace.list({ includeForkCopies: true, pinnedOnly: true }).items.map(item => item.id).sort())
+    .toEqual([original.id, forkEntry.id].sort())
 })
 
 test("Subagent and side-chat artifacts resolve canonical root owner, obey root lifecycle, and rebuild prunes orphaned pins", async () => {
@@ -1286,7 +1344,8 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
       )
 
     // 4. Legacy Engine Task + Engine Artifact
-    const taskID = "task_legacy_1"
+    const taskID = Identifier.ascending("task")
+    const deletedTaskID = Identifier.ascending("task")
     sqlite
       .query(
         `INSERT INTO engine_task (id, project_id, session_id, product_pillar, title, request, time_created)
@@ -1306,9 +1365,9 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
       }), now, now)
     }
     sqlite.query(`INSERT INTO engine_task (id,project_id,session_id,product_pillar,title,request,time_created)
-      VALUES ('deleted_task',?,?,'work','Removed','retained',?)`).run(projID, removedRoot, now)
+      VALUES (?,?,?,'work','Removed','retained',?)`).run(deletedTaskID, projID, removedRoot, now)
     sqlite.query(`INSERT INTO protocol_event (id,kind,aggregate_type,aggregate_id,project_id,type,source,seq,emitted_at,payload)
-      VALUES ('deleted_event','fact','task','deleted_task',?,'task.deleted','legacy-test',1,?,'{}')`).run(projID, now + 30)
+      VALUES ('deleted_event','fact','task',?,?,'task.deleted','legacy-test',1,?,'{}')`).run(deletedTaskID, projID, now + 30)
     const csvSha = createHash("sha256").update("k,v\n1,2\n").digest("hex")
     const manifestSha = createHash("sha256").update("manifest-legacy").digest("hex")
     const legacyPayload = {
@@ -1406,7 +1465,7 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
     expect(receipt.to).toBe(DATABASE_MIGRATIONS.length)
     expect(sqlite.query("PRAGMA foreign_key_check").all()).toEqual([])
 
-    const rows = sqlite
+    const entries = sqlite
       .query(
         `SELECT id, owner_kind, owner_id, source_kind, category, title, cover_url, source_download_json
          FROM artifact_space_entry
@@ -1422,6 +1481,12 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
       cover_url: string | null
       source_download_json: string | null
     }>
+    // A retained side chat owns its original publication after the source Task is removed.
+    const [side, ...rows] = entries
+    expect(side).toMatchObject({
+      id: interactiveSpaceEntryID("ses_removed_side", "art_ses_removed_side"),
+      owner_kind: "chat", owner_id: "ses_removed_side", source_kind: "interactive", title: "Tombstoned",
+    })
     expect(rows.map((row) => [row.source_kind, row.title])).toEqual([
       ["work_office", "Legacy Q4 Board Presentation"],
       ["interactive", "Legacy Topology Diagram"],
@@ -1471,7 +1536,7 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
       .all() as Array<{ entry_id: string }>
     expect(ftsHits).toHaveLength(4)
     sqlite.transaction(() => reconcileDerivedIndexesInTransaction(sqlite, { forceNames: new Set(["artifact_space_fts"]) }))()
-    expect(sqlite.query("SELECT id FROM artifact_space_entry ORDER BY time_created").all()).toEqual(rows.map(({ id }) => ({ id })))
+    expect(sqlite.query("SELECT id FROM artifact_space_entry ORDER BY time_created").all()).toEqual(entries.map(({ id }) => ({ id })))
   } finally {
     sqlite.close()
   }
@@ -1524,9 +1589,9 @@ test("Unicode non-ASCII sort=name pagination and non-ASCII substring search main
 
   expect(paginatedIDs).toEqual(full.items.map((item) => item.id))
 
-  // Non-ASCII uppercase substring search matches SQLite lower() without losing exact case.
+  // Unicode search folds case and preserves each original title.
   const accentHits = ArtifactSpace.list({ search: "Éval" })
-  expect(accentHits.items.map((item) => item.title)).toEqual(["Évaluation Q4"])
+  expect(accentHits.items.map((item) => item.title).sort()).toEqual(["Évaluation Q4", "évaluation q3"])
 })
 
 test("Mission root and subagent lineage, removePart/removeMessage cleanup, and rolled-back transactions stay consistent", async () => {
@@ -1604,7 +1669,7 @@ test("Mission root and subagent lineage, removePart/removeMessage cleanup, and r
           sessionID: subagent.id,
           role: "assistant",
           author: "subagent",
-          time: { created: Date.now(), completed: Date.now() + 1 },
+          time: { created: Date.now() },
           parentID: subUser.id,
           modelID: "test",
           providerID: "test",
@@ -1812,14 +1877,17 @@ test("Space revisions survive clock ties, rollback and reopen, and doctor repair
       ArtifactSpace.setPin({ ...pin, pinned: false })
       throw new Error("rollback pin")
     })).toThrow("rollback pin")
+    expect(ArtifactSpace.get(entryID)).toMatchObject({ pinned: true, pinnedAt: time })
+    ArtifactSpace.setPin({ ...pin, pinned: false })
     ArtifactSpace.setPin({ ...pin, pinned: true })
   }
   const changes = Database.allFinalized<{ revision: number; action: string }>(
     "SELECT revision, action FROM artifact_space_change ORDER BY revision",
   )
-  expect(changes.map(row => row.action)).toEqual(["upserted", "pinned", "pinned"])
+  expect(changes.map(row => row.action)).toEqual(["upserted", "pinned", "pinned", "pinned"])
   expect(changes[1]!.revision).toBeGreaterThan(changes[0]!.revision)
   expect(changes[2]!.revision).toBeGreaterThan(changes[1]!.revision)
+  expect(changes[3]!.revision).toBeGreaterThan(changes[2]!.revision)
   await Instance.disposeAll()
   await Database.awaitEffectIdle(10_000)
   Database.close()

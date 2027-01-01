@@ -25,11 +25,11 @@ import {
 } from "./classify"
 import {
   asRecord, type SpaceEntry, type Write, ownerSearchText, syncInteractiveArtifactInTransaction,
-  syncToolOutcomeAttachmentsInTransaction, syncAssistantFilePartInTransaction,
+  syncToolOutcomeAttachmentsInTransaction, syncAssistantFilePartInTransaction, syncDeliveredSnapshotsInTransaction,
 } from "./session-projection"
 export {
   type SpaceEntry, ownerSearchText, type ToolAttachmentInput, syncInteractiveArtifactInTransaction,
-  syncToolOutcomeAttachmentsInTransaction, syncAssistantFilePartInTransaction,
+  syncToolOutcomeAttachmentsInTransaction, syncAssistantFilePartInTransaction, syncDeliveredSnapshotsInTransaction,
 } from "./session-projection"
 
 // Patch retirement needs the old locator identities only. Admission to
@@ -369,6 +369,7 @@ export function projectMessage(db: Database.TxOrDb, messageID: string, write: Wr
     .from(MessageTable).where(eq(MessageTable.id, messageID)).get()
   if (!message) return
   const { sessionID, role } = message
+  if (role === "assistant") syncDeliveredSnapshotsInTransaction(db, messageID, write)
   for (const id of spaceKeys(db, sql`SELECT rowid key, id FROM interactive_artifact WHERE message_id=${messageID}`)) {
     const row = db.select().from(InteractiveArtifactTable).where(eq(InteractiveArtifactTable.id, id)).get()!
     syncInteractiveArtifactInTransaction(db, {

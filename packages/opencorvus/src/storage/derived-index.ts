@@ -388,7 +388,7 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
   }),
   Object.freeze({
     name: "artifact_space_fts",
-    definitionVersion: "artifact_space_fts@v2-task-catalog-snapshots",
+    definitionVersion: "artifact_space_fts@v3-delivered-snapshots",
     ddl: ARTIFACT_SPACE_FTS_DDL,
     populate: populateArtifactSpaceFtsSqlite,
     inspectConsistency: inspectArtifactSpaceFtsConsistency,

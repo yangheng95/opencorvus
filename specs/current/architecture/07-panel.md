@@ -10770,6 +10770,16 @@ The response keeps `subtitle` separate from structured `subtitleMetrics`
 entries. The client formats each `{ kind, count }` with the current locale's
 `space.metric.<kind>` plural rules and joins the labels with the subtitle.
 
+An assistant can deliver a file through a Markdown link to an explicit
+`read(asAttachment: true)` snapshot. When the reply finishes normally, Space
+matches canonical links and named downloads against completed snapshot receipts
+from the same Session and accepted inputs. Each linked original becomes a
+`session_file` of the delivery Message, using the receipt's project, name,
+media type and size. Repeated links to the same original share one card.
+The gallery reads the saved bytes even if the working file changes later.
+An ordinary preview, an unlinked snapshot or a code example stays outside this
+projection. Live indexing and derived-index rebuilds use the same reader.
+
 Gallery cards lazy-load cover thumbnails via `IntersectionObserver` and
 `AttachmentStore` `?variant=screenshot-browser-thumbnail` URLs (derived from
 the published `coverUrl` via `SCREENSHOT_BROWSER_THUMBNAIL_VARIANT`) while keeping heavy renderers

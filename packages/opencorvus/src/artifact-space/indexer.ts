@@ -65,6 +65,10 @@ export function syncAssistantFilePartInTransaction(
   projection.syncAssistantFilePartInTransaction(db, input, liveWriter(db))
 }
 
+export function syncDeliveredSnapshotsInTransaction(db: Database.TxOrDb, messageID: string) {
+  projection.syncDeliveredSnapshotsInTransaction(db, messageID, liveWriter(db))
+}
+
 export function syncMessageInTransaction(db: Database.TxOrDb, messageID: string) {
   projection.projectMessage(db, messageID, liveWriter(db))
 }
