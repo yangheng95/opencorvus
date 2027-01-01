@@ -7395,33 +7395,30 @@ canonical `read` acknowledgement used by Open Task; the blue avatar dot and
 strong subject therefore disappear after the refreshed backend projection
 confirms that read fact. A yellow leading highlight projects the independent
 backend `attention` fact and does not disappear merely because a message was
-read. The left-sidebar surface projects the active Inbox only and represents
-it with a text heading and compact count sourced from the backend `activeCount`;
-the unread/selection summary is plain secondary text. The title and exact active
-count share the heading row with Search. Bulk actions occupy their own row
-while loaded messages are visible. The same selection count, visible-message
-checkbox and delete-selected action remain available during search; they are
-not replaced by the search field. The mark-all-read action is explicitly labeled
-as applying to the entire Inbox, including when a filtered selection is present.
-The surface exposes no Archived
-control. The upper-right left-Dock Mailbox launcher independently projects the
-exact backend `unreadCount` through the shared Badge primitive, visually caps
-counts above 99 as `99+`, and retains the exact count in its accessible label.
+read. The left sidebar displays the Inbox title, `activeCount` and Search in
+the heading. The view switcher shows the active Inbox and Archived with their
+respective counts. A separate bulk action row retains its selection controls
+during search. Select visible applies to loaded messages in expanded project
+groups. Loading another page preserves the selected IDs, so the user must
+explicitly select newly loaded messages. The active Inbox labels mark-all-read
+as applying to the entire Inbox even with a filtered selection.
+The Mailbox launcher displays an unread dot and includes the exact backend
+`unreadCount` in its accessible label when messages are unread.
 A delayed launcher hover selects Mailbox transiently; leaving the whole left
 Dock returns to Work Ledger only when that hover still owns the selection.
 Clicking pins a hover-opened Mailbox. Both activities remain mounted, so this
 selection change preserves Mailbox pagination, loaded rows, disclosure, and
 scroll position. Search expands to
-the canonical SearchField only after explicit activation. Search takes the second
-header row while the Inbox heading remains stable; the selection toolbar follows
-it when results are visible. Its close button and Escape use the same
+the canonical SearchField only after explicit activation. Search appears below
+the view switcher and above the selection toolbar. Its close button and Escape use the same
 query-clearing operation. Focused message buttons use Page Up and Page Down to
 move the focus by approximately one viewport through the loaded records in
 expanded projects. Message disclosure and selection remain explicit actions.
 Canceling the existing delete confirmation preserves
 the current query and selected message IDs. Open Task is a separate
-hover/focus action that uses the canonical task ID and directory. The row
-exposes no archive/restore action. Neither reading
+hover/focus action that uses the canonical task ID and directory. Active rows
+offer Archive and archived rows offer Restore. Both operations acknowledge
+the specific message through the Mailbox service. Neither reading
 nor navigation infers lifecycle or scheduling decisions from the message body.
 
 The canonical Mailbox source-event predicate combines dedicated squad and
