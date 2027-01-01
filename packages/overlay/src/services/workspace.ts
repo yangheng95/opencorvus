@@ -38,7 +38,7 @@ export {
 
 export {
   type ApplyDirectoryOptions, beginWorkspaceSelection, supersedePendingWorkspaceSelection,
-  createWorkspaceDepartureIntent, isWorkspaceSelectionReady,
+  createWorkspaceDepartureIntent, commitWorkspaceDeparture, isWorkspaceSelectionReady,
   requestWorkspaceSelection, applyDirectory,
 } from "./workspace/selection"
 

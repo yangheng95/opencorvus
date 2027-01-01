@@ -125,7 +125,7 @@ function prepareTerminalDeparture(ownsSelection: () => boolean) {
 }
 
 /** This intent belongs to the same admission sequence as ordinary navigation. */
-export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseHandle> {
+function createDepartureIntent(commit: () => void): () => Promise<FileEditorCloseHandle> {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
   let sequence = workspaceAdmissionSequence
   const previousEpoch = boardStore.selectEpoch
@@ -140,16 +140,17 @@ export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseH
       throw new FileEditorAdmissionError("cancelled")
     }
     if (!departure.isCurrent()) throw new FileEditorAdmissionError("superseded")
-    const prepared = await prepareFileEditorClose({
-      isCurrent: departure.isCurrent,
-      commit: () => {
-        retireConnectionProjections(true)
-        enterDirectoryFreeWorkspace("", beginWorkspaceSelection())
-      },
-    })
+    const prepared = await prepareFileEditorClose({ isCurrent: departure.isCurrent, commit })
     if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
     return prepared.handle
   }
+}
+
+export function createWorkspaceDepartureIntent() {
+  return createDepartureIntent(() => {
+    retireConnectionProjections(true)
+    enterDirectoryFreeWorkspace("", beginWorkspaceSelection())
+  })
 }
 
 export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
@@ -157,6 +158,28 @@ export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epo
 type WorkspaceSelectionTarget = BoardSource | "project-launch" | { kind: "project"; directory: string }
 
 let lastAdmittedWorkspaceSelection: { epoch: number; target?: WorkspaceSelectionTarget } | null = null
+
+/** Keep the current workspace intact until the remote change has committed. */
+export async function commitWorkspaceDeparture<T>(change: () => Promise<T>) {
+  const authority = captureApiAuthority()
+  const directory = settingsStore.directory.trim()
+  let epoch = boardStore.selectEpoch
+  const prepare = createDepartureIntent(() => {
+    if (directory) suspendRightDockPersistence(directory, authority.revision)
+    epoch = beginWorkspaceSelection()
+    lastAdmittedWorkspaceSelection = { epoch }
+  })
+  const close = await prepare()
+  try {
+    if (!close.isCurrent()) throw new FileEditorAdmissionError("superseded")
+    const result = await change()
+    if (!close.isCurrent()) throw new FileEditorAdmissionError("superseded")
+    close.commit()
+    return { epoch, result }
+  } finally {
+    close.release()
+  }
+}
 
 function sameWorkspaceBoardSource(left: WorkspaceSelectionTarget | undefined, right: BoardSource): boolean {
   if (!left || left === "project-launch" || left.kind === "project") return false

@@ -16,6 +16,7 @@ import {
   otherLauncherDrafts,
   parseComposerDraftRecords,
   pruneComposerDraftRecords,
+  relocateProjectLauncherDrafts,
   setComposerDraft,
   sameComposerDraftRevision,
   takeLauncherDraft,
@@ -64,6 +65,38 @@ describe("composer draft records", () => {
       composerDraftKey("launcher", "new", "/projects/Alpha", "page-a"),
       composerDraftKey("session", "ses_project"),
     ])
+  })
+
+  test("project conversion relocates whole drafts for every page with their original author revisions", async () => {
+    const key = (directory: string, page = "a") => workspaceComposerDraftKey("", "", directory, page)
+    const attachment = { url: "/attachment/p/sheet.csv", filename: "sheet.csv", mime: "text/csv", kind: "file" as const, attachmentRevision: "uploaded" }
+    const first = {
+      text: "Allocate", draftEpoch: "first", updated: 5, attachments: [attachment],
+      model: "provider/model", variant: "high", submission: { messageID: "msg_first", text: "Allocate" },
+    }
+    const second = { text: "Check", updated: 4, quotationEpoch: "second", quotation: { sessionID: "ses_s", messageID: "msg_m", text: "quote" } }
+    const other = {
+      [key("")]: { text: "global", updated: 3 },
+      [key("D:/tmp-2")]: { text: "neighbor", updated: 2 },
+      [workspaceComposerDraftKey("", "ses_s", "D:/tmp")]: { text: "existing", updated: 1 },
+    }
+    seedDrafts({ ...other, [key("D:/tmp")]: first, [key("D:/tmp", "b:2")]: second })
+    await relocateProjectLauncherDrafts("d:/TMP/", "D:/named project")
+    expect(composerDraftStore.drafts).toEqual({
+      ...other, [key("D:/named project")]: first, [key("D:/named project", "b:2")]: second,
+    })
+  })
+
+  test("a reused directory retains its earlier draft separately from the promoted page", async () => {
+    const from = workspaceComposerDraftKey("", "", "/tmp/source")
+    const to = workspaceComposerDraftKey("", "", "/new")
+    const current = { text: "current", updated: 3 }
+    const previous = { text: "earlier", updated: 1 }
+    seedDrafts({ [from]: current, [to]: previous })
+    await relocateProjectLauncherDrafts("/tmp/source", "/new")
+    expect(composerDraftStore.drafts[to]).toEqual(current)
+    expect(otherLauncherDrafts(workspaceComposerDraftKey("", "", "/new", "third")).map(draft => draft.entry))
+      .toEqual([current, previous])
   })
 
   test("upgrading global and project drafts retains the original author, quote and retry receipt", () => {

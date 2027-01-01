@@ -18,7 +18,7 @@ import { createSignal } from "solid-js"
 import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../utils/session-title"
 import { localeTag, t } from "../utils/i18n"
 import { directoryScopedPath } from "./task-path"
-import { projectDirectoryKey } from "../utils/project-directory"
+import { isImplicitProjectDirectory, projectDirectoryKey } from "../utils/project-directory"
 import { buildDisambiguatedTaskTitles, buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../utils/task-display-title"
 import type { BoardSource } from "../store/board.selection"
 
@@ -174,6 +174,18 @@ export function workLedgerActiveRows(): WorkLedgerRow[] {
 
 export function workLedgerProjects(): WorkLedgerProjectRow[] {
   return [...currentRows().values()].filter((row): row is WorkLedgerProjectRow => row.kind === "project")
+}
+
+export function promotedLauncherDirectory(
+  directory: string,
+  previous: readonly WorkLedgerProjectRow[],
+  current: readonly WorkLedgerProjectRow[],
+): string | undefined {
+  if (!isImplicitProjectDirectory(directory)) return
+  const key = projectDirectoryKey(directory)
+  const source = previous.find(row => projectDirectoryKey(row.directory) === key)
+  if (!source || current.some(row => projectDirectoryKey(row.directory) === key)) return
+  return current.find(row => row.id === source.id && row.created === source.created)?.directory
 }
 
 /** Keep the first display spelling, including the active project's path when supplied first. */

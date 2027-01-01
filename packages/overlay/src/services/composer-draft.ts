@@ -213,6 +213,32 @@ export function setComposerDraft(key: string | null | undefined, text: string): 
   ).catch(reportDraftFailure)
 }
 
+/** A conversion changes the project's directory, not the authors or their requests. */
+export function relocateProjectLauncherDrafts(sourceDirectory: string, directory: string): Promise<void> {
+  const source = workspaceComposerDraftKey("", "", sourceDirectory, "")
+  const target = workspaceComposerDraftKey("", "", directory, "")
+  if (!sourceDirectory.trim() || !directory.trim() || source === target) return Promise.resolve()
+  // The optimistic preview and any storage retry must allocate the same keys.
+  const displaced = new Map<string, string>()
+  return mutateComposerDrafts(source, records => {
+    const next = { ...records }
+    for (const [key, entry] of Object.entries(records)) {
+      if (launcherPrefix(key) !== source) continue
+      const destination = target + key.slice(source.length)
+      // A directory name can be reused. Keep an independent prior draft in the
+      // project's other-page list rather than replacing or merging its input.
+      if (next[destination]) {
+        const alternate = displaced.get(destination) ?? target + randomUUID()
+        displaced.set(destination, alternate)
+        next[alternate] = next[destination]
+      }
+      next[destination] = entry
+      delete next[key]
+    }
+    return { records: next, value: undefined }
+  }, true)
+}
+
 /** Transfer input to its admitted workspace scope while preserving independently authored drafts. */
 export function moveComposerDraft(sourceKey: string, targetKey: string): void {
   const source = normalizeComposerDraftKey(sourceKey)

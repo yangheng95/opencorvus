@@ -4121,6 +4121,15 @@ draft in chronological order. Other project and conversation drafts retain
 their established scopes. Version 3 moves the original global and project
 launcher drafts to the upgrading page with their quotations and retry identities.
 New pages have independent launcher identities, even for the same Project.
+After an anonymous project conversion succeeds, the receipt's source and
+destination directories relocate the project's launcher drafts in one browser
+transaction. Each page keeps its complete draft, attachments, quotation, model
+and submission identity. An earlier draft for the same destination and page
+remains separate in the other-page list. Session and Task keys remain stable.
+An open launcher observing the same Project move in consecutive accepted
+Work Ledger projections follows its new directory through normal Project
+selection. This requires the same connection, Project ID and creation time.
+It does not select a launcher over a conversation or a pending departure.
 On reload, the page resumes its identity from session storage. IndexedDB holds
 the draft itself. From an empty launcher the author can explicitly move an
 unchanged draft from another page of the same Project, or between two global
@@ -10506,6 +10515,9 @@ identity relocation and the visible diagnostic continue through their existing o
 The current conversion action presents a localized name-retry notice for its
 typed 400 `AnonymousProjectPromotionError` with reason `invalid_name`, retaining
 the original response details and the existing dialog scope and focus owner.
+Conversion reserves departure after the ordinary terminal and editor decisions.
+Only an accepted conversion commits the departure. Rejection releases the
+reservation with the current file tabs and editor drafts still mounted.
 Its API authority, directory and action generation own busy state and visible
 failure diagnostics; the Project pin adapter does not consume mutation errors.
 Rename, anonymous naming and delete confirmation pass the shared AppDialog's

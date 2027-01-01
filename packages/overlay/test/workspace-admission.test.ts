@@ -3,12 +3,14 @@ import { afterEach, expect, test } from "bun:test"
 import { boardStore, setBoardStore, type BoardSource } from "../src/store/board"
 import {
   beginWorkspaceSelection,
+  commitWorkspaceDeparture,
   isWorkspaceSelectionReady,
   requestWorkspaceSelection,
   resolveGlobalComposerProject,
 } from "../src/services/workspace"
 import {
   closeFileEditor,
+  fileEditorReserved,
   hasUnsavedFileChanges,
   openFileEditor,
   registerFileEditorBeforeNavigate,
@@ -70,6 +72,19 @@ test("a failed save decision retains the authored target with its typed failure"
     file: expectedFile,
     epoch,
   })
+})
+
+test("a rejected project change retains the open draft and a committed retry advances the workspace", async () => {
+  const epoch = await prepare(async () => true)
+  const failure = new Error("Project name invalid")
+  await expect(commitWorkspaceDeparture(async () => {
+    expect({ reserved: fileEditorReserved(), file: selectedFileTarget() }).toEqual({ reserved: true, file: expectedFile })
+    throw failure
+  })).rejects.toBe(failure)
+  expect({ epoch: boardStore.selectEpoch, file: selectedFileTarget(), dirty: hasUnsavedFileChanges() })
+    .toEqual({ epoch, file: expectedFile, dirty: true })
+  const retry = await commitWorkspaceDeparture(async () => ({ directory: "/named" }))
+  expect({ ...retry, file: selectedFileTarget() }).toEqual({ epoch: epoch + 1, result: { directory: "/named" }, file: null })
 })
 
 test("approved admission closes the file and produces exactly one new selection epoch", async () => {

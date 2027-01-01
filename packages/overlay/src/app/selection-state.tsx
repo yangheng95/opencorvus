@@ -4,6 +4,7 @@ import {
   workLedgerPresentationStatus,
   type WorkLedgerItemRow,
   workLedgerSessionExecution,
+  workLedgerProjects, promotedLauncherDirectory,
 } from "../services/work-ledger"
 import { createSignal, createMemo, createEffect, onCleanup, createResource, on } from "solid-js"
 import type { FileEditorTextShortcuts } from "../components/FileEditorPane"
@@ -21,12 +22,12 @@ import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
   setBrowserPreviewTabUrls, browserPreviewTabUrls, browserPreviewTabModes, setBrowserPreviewTabModes, primaryWorkspaceSurface, refreshWorkLedgerViews,
-  panelComposerDraftKey, setSelectedForkSourceSessionID,
+  panelComposerDraftKey, setSelectedForkSourceSessionID, launcherHomeActive,
 } from "./composer-runtime"
 import { openNewTerminalTab, presentRightDockPanel } from "./dock"
 import {
   openSourceFileEditor, openFileEditor, activeFileTabID, selectFileTab, fileTargetForTab, selectedFileTarget,
-  requestOpenFileDiskCheck,
+  requestOpenFileDiskCheck, fileEditorReserved,
 } from "../services/file-workbench"
 import { serializeRightDockSnapshot } from "../services/right-dock-persistence"
 import { terminalTabState } from "../services/pty"
@@ -52,7 +53,7 @@ import type { WorkspaceSettingsDismissal } from "./navigation"
 import { closeConfigDialog, closeConfigDialogWithoutReturnFocus } from "../services/config-dialog-control"
 import { closeArtifactWorkspace } from "../utils/top-layer"
 import { runUserNavigation, runMainAsync } from "./diagnostics"
-import { selectWorkLedgerTask, openWorkLedgerMission, openWorkLedgerChat } from "./work-ledger-actions"
+import { selectWorkLedgerProject, selectWorkLedgerTask, openWorkLedgerMission, openWorkLedgerChat } from "./work-ledger-actions"
 import { foregroundStop, messageStore } from "../store/messages"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { runningConversationInputs } from "../utils/agent-activity"
@@ -77,6 +78,18 @@ import { workspaceLocationFromSearch } from "../services/workspace-location"
 import { setComposerDraft, composerDraftText } from "../services/composer-draft"
 
 export function createSelectionState() {
+  // A conversion in another window moves the project while this launcher is open.
+  createEffect(on(
+    () => ({ projects: workLedgerProjects(), authority: captureApiAuthority() }),
+    ({ projects }, previous) => {
+      if (!previous || !isApiAuthorityCurrent(previous.authority) || !appStore.connected ||
+          boardStore.selectedSource || boardStore.taskSwitching || fileEditorReserved() ||
+          dialogStore.config.open || primaryWorkspaceSurface() !== "conversation" || !launcherHomeActive()) return
+      const destination = promotedLauncherDirectory(activeDirectory(), previous.projects, projects)
+      if (destination) void runUserNavigation("project.promotion", () => selectWorkLedgerProject(destination))
+    },
+  ))
+
   const [fileTextShortcutsByTabID, setFileTextShortcutsByTabID] = createSignal<Record<string, FileEditorTextShortcuts>>(
     {},
   )

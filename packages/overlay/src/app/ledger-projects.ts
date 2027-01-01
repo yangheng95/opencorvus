@@ -1,9 +1,9 @@
-import { assertUserNavigationCurrent } from "./navigation"
+import { relocateProjectLauncherDrafts, reportDraftFailure } from "../services/composer-draft"
 import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  requestWorkspaceSelection, ownsWorkspaceSelection, applyDirectory, deleteProjectState, activeDirectory,
+  commitWorkspaceDeparture, ownsWorkspaceSelection, applyDirectory, deleteProjectState, activeDirectory,
   leaveUnavailableProject, openDirectory, renameProjectRecord, chooseWorkspaceDirectory,
   promoteAnonymousProject,
 } from "../services/workspace"
@@ -253,19 +253,20 @@ export async function promoteWorkLedgerAnonymousProject(
   })
   if (!destinationParent) return
   assertApiAuthorityCurrent(authority)
-  const admission = await requestWorkspaceSelection()
-  if (admission.kind === "unchanged") return
-  assertApiAuthorityCurrent(authority)
-  assertUserNavigationCurrent(admission.epoch)
-  const owns = () => isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(admission.epoch)
+  let epoch = boardStore.selectEpoch
+  const owns = () => isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(epoch)
   const selectedDirectory = boardStore.selectedSource?.directory || activeDirectory()
   const switching = projectDirectoryKey(selectedDirectory) === projectDirectoryKey(source)
-  // Retire the selected reader before its directory can move. Failed promotion
-  // restores the same view through the existing selection-loading lifetime.
-  if (switching) setBoardStore("taskSwitching", true)
   try {
-    const result = await promoteAnonymousProject(source, destinationParent, name, authority)
+    const admission = await commitWorkspaceDeparture(async () => {
+      if (switching) setBoardStore("taskSwitching", true)
+      const receipt = await promoteAnonymousProject(source, destinationParent, name, authority)
+      await relocateProjectLauncherDrafts(receipt.sourceDirectory, receipt.directory).catch(reportDraftFailure)
+      return receipt
+    })
+    epoch = admission.epoch
     if (!owns()) return
+    const { result } = admission
     const applied = await applyDirectory(result.directory, {
       save: true,
       restoreWorkspace: false,

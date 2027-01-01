@@ -2,6 +2,7 @@ import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { expect, test } from "bun:test"
 import {
   retireWorkLedgerProjection,
+  promotedLauncherDirectory,
   setWorkLedgerRuntimeRows,
   workLedgerProject,
   workLedgerProjectDirectories,
@@ -9,6 +10,17 @@ import {
   type WorkLedgerChatRow,
   type WorkLedgerProjectRow,
 } from "../src/services/work-ledger"
+
+test("a converted project launcher follows the original project among same-titled rows", () => {
+  const source: WorkLedgerProjectRow = {
+    kind: "project", id: "book-fair", created: 17, updated: 20, pinned: false,
+    title: "Supplies", directory: "C:/projects/2027/01/01/a71f3f69-5545-4f2c-9da4-2588d8ccdbbf",
+  }
+  const moved = { ...source, directory: "C:/north/Supplies", updated: 23 }
+  const other = { ...source, id: "another", directory: "C:/south/Supplies" }
+  expect(promotedLauncherDirectory(source.directory.toLowerCase(), [source, other], [other, moved]))
+    .toBe(moved.directory)
+})
 
 test("the accepted project projection preserves names and exact directories for same-named projects", () => {
   const north = {
