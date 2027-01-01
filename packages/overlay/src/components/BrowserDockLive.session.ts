@@ -13,6 +13,7 @@ import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/r
 import { browserDockOpenInput, browserDockScopeTransition, browserLiveFailureSummaryKey } from "../utils/browser-dock"
 import { feedbackText, type LocalizedFeedback } from "../utils/i18n"
 import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
+import type { BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
 import { createBrowserSessions, createBrowserLiveStream, type LiveTarget } from "../services/browser-live-stream"
 
 type Connection = LiveTarget & { ownedLiveSession: boolean; mode: BrowserTargetMode }
@@ -20,7 +21,7 @@ type Viewport = BrowserTabs["viewport"]
 export type BrowserTargetMode = "isolated" | "extension" | "remote_debugging"
 export type BrowserLiveFailureKind = "reload" | "navigate" | "connection" | "action"
 type LiveFailure = {
-  kind: BrowserLiveFailureKind
+  kind: BrowserLiveFailureKind | "mission-draft"
   url?: string
   summary: string | LocalizedFeedback
   detail?: string
@@ -52,6 +53,7 @@ export function admitBrowserOpen(request: OpenRequest, origin: OpenScope, genera
 
 export function createDockBrowser(props: {
   active: () => boolean
+  conversationDraft: BrowserPreviewPanelProps["conversationDraft"]
   sessionID: () => string | undefined
   directory: () => string
   targetMode: () => BrowserTargetMode
@@ -233,13 +235,18 @@ export function createDockBrowser(props: {
       try {
         let sessionID = origin.sessionID
         if (!sessionID) {
+          const draft = props.conversationDraft()
+          if (!draft) {
+            setFailure({ kind: "mission-draft", url, summary: { key: "browser_preview.live.mission_draft" } })
+            return
+          }
           const admission = await requestWorkspaceSelection("project-launch")
           if (!valid() || admission.kind === "unchanged") return
           sessionID = await createConversationSession({
             authority: origin.authority,
             selectionEpoch: admission.epoch,
             directory: origin.directory,
-            experience: "chat",
+            ...draft,
             signal: controller.signal,
             onSessionCreated: (createdID) => {
               if (valid()) intent.bindSession(createdID)

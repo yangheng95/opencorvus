@@ -3,6 +3,7 @@ import type { TaskBrowserPreviewRead } from "../services/browser-preview-target-
 import type { BrowserPreviewNativePage } from "../services/host-transport"
 import { t, type LocalizedFeedback } from "../utils/i18n"
 import { type ApiAuthority } from "../services/api"
+import type { ConversationExperience } from "../store/conversation-session"
 
 export type BrowserPreviewRenderedEvidence = BrowserPreviewEvidence & { viewportID: BrowserPreviewViewportID }
 export type BrowserPreviewLatestEvidenceScope = {
@@ -70,6 +71,13 @@ import type { BrowserDockMode } from "../utils/browser-dock"
 
 export interface BrowserPreviewPanelProps {
   sessionID: () => string | undefined
+  /** A Mission needs a real first submission before it can own a live browser. */
+  conversationDraft: () => {
+    experience: ConversationExperience
+    composerDraftKey: string
+    model?: string
+    variant?: string
+  } | undefined
   tabID: string
   initialUrl?: string
   initialMode?: BrowserDockMode

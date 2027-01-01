@@ -3975,6 +3975,7 @@
   "browser_preview.live.use_plugin": "Use Browser Plugin",
   "browser_preview.live.back_setup": "Back to setup",
   "browser_preview.live.project_required": "Select or open a project in the sidebar before starting a live browser.",
+  "browser_preview.live.mission_draft": "Start the Mission to use the live browser, or preview the page here while you work on your draft.",
   "browser_extension.real": "Real browser",
   "browser_extension.isolated": "Isolated browser",
   "browser_extension.offline": "Connect to OpenCorvus to manage the plugin.",

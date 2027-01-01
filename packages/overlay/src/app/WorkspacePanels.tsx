@@ -1,4 +1,9 @@
 import { createMemo, createSignal } from "solid-js"
+import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
+import { appStore } from "../store/app"
+import { composerDraftText } from "../services/composer-draft"
+import { currentOpenCorvusVariant } from "../services/composer-model"
+import { resolveComposerSubmitRoute } from "../services/composer-submit-route"
 import { formatNumber } from "../utils/i18n"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 import type { createOverlayState } from "./overlay-state"
@@ -55,6 +60,8 @@ import {
 } from "../services/file-workbench"
 import {
   browserPreviewPageTitles,
+  composerIntent,
+  panelComposerDraftKey,
   browserPreviewTabUrls,
   setBrowserPreviewTabModes,
   setTerminalRenameRevisions,
@@ -112,6 +119,18 @@ import { RequirementsBoardPanel, GoalsBoardPanel } from "../components/Board"
 import { FileEditorPane } from "../components/FileEditorPane"
 import { InteractiveArtifactPart } from "../components/InteractiveArtifactPart"
 import { ConversationArtifactInspector } from "../components/ConversationArtifactInspector"
+
+function browserConversationDraft() {
+  const composerDraftKey = panelComposerDraftKey()
+  const route = resolveComposerSubmitRoute(composerIntent(), visibleComposerReferences(composerDraftText(composerDraftKey)))
+  if (route.kind === "mission") return
+  return {
+    experience: route.experience,
+    composerDraftKey,
+    model: appStore.composerModel || undefined,
+    variant: currentOpenCorvusVariant(),
+  }
+}
 
 export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayState> }) {
   const [clipboardText, setClipboardText] = createSignal("")
@@ -394,6 +413,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         <div id="solidBrowserPreviewMount" class="center-workbench-activity chat-browser-preview-activity">
           <BrowserPreviewPanel
             sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
+            conversationDraft={browserConversationDraft}
             tabID="browser"
             initialMode={untrack(() => rightDockTabs().find((item) => item.id === "browser")?.initialBrowserMode)}
             active={() => !rightDockOverflowMenuOpen() && isRightDockTabVisible("browser")}
@@ -429,6 +449,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
               <div class="center-workbench-activity chat-browser-preview-activity">
                 <BrowserPreviewPanel
                   sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
+                  conversationDraft={browserConversationDraft}
                   tabID={tabID}
                   initialUrl={initialTab?.initialUrl}
                   initialMode={initialTab?.initialBrowserMode}

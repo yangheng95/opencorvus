@@ -20,7 +20,7 @@ import {
   compactConversationSession, conversationSourceExperience, createConversationSession,
   createGlobalConversationSession, selectConversationSession, startGlobalChat,
 } from "../services/conversation-session"
-import { resolveComposerIntentRoute, visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
+import { visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { boardStore, activeTaskID, activeSessionID, setBoardStore } from "../store/board"
 import { t } from "../utils/i18n"
 import { requestSideChat, resetCenterWorkbenchToPrimaryPanel } from "./dock"
@@ -223,8 +223,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
         submission.onScope(sourceDraftKey, boardStore.selectEpoch)
         const submittedIntent = { ...composerIntent() }
         const submittedWithoutProject = !activeDirectory().trim()
-        const submitRoute = resolveComposerSubmitRoute(directives)
-        const intentRoute = resolveComposerIntentRoute(submittedIntent, submitRoute.kind === "mission")
+        const intentRoute = resolveComposerSubmitRoute(submittedIntent, directives)
         const rememberCreatedProject = (directory: string) => {
           if (submittedWithoutProject) {
             runMainAsync("composer.remember-created-project", () => rememberProjectComposerIntent(directory, submittedIntent))
@@ -244,7 +243,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
           composerDraftKey: panelComposerDraftKey(),
           onAccepted: submission.onAccepted,
         })
-        if (intentRoute.kind === "mission" && (submitRoute.kind === "mission" || missionSubmitActive())) {
+        if (intentRoute.kind === "mission" && (intentRoute.explicitMission || missionSubmitActive())) {
           if (slashCommand) {
             throw new ComposerCommandError({
               code: "unavailable",
@@ -280,7 +279,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
               model,
               variant,
               productPillar: intentRoute.productPillar,
-              expertSquadIDs: submitRoute.kind === "mission" ? submitRoute.expertSquadIDs : undefined,
+              expertSquadIDs: intentRoute.expertSquadIDs,
               composerDraftKey: panelComposerDraftKey(),
               onDispatch: submission.onDispatch,
               onAccepted: submission.onAccepted,

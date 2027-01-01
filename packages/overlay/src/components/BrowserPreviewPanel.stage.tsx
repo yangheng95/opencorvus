@@ -257,6 +257,20 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
             </div>
           </div>
         </Match>
+        <Match when={stageKind() === "live-error" && live.failureKind() === "mission-draft"}>
+          <div class="browser-live-state-card" role="status">
+            <p>{live.failureSummary()}</p>
+            <div class="browser-live-state-card__actions">
+              <Button type="button" size="sm" variant="solid" tone="accent"
+                onClick={() => selectDockMode("embed", model.browser.addressDraft())}>
+                {t(webEmbedHostMode() ? "browser_preview.mode.embed_short" : "browser_preview.engine.native")}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={dismissLiveError}>
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </div>
+        </Match>
         <Match when={stageKind() === "live-error"}>
           <div class="browser-live-state-card" data-status="failed" data-ui="browser-live-error" role="alert">
             <Icon name="status-failed" size="medium" />

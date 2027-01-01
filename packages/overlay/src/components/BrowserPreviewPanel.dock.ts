@@ -128,6 +128,7 @@ export function createDockState(
       extensionConnected: extensionConnected(),
     })
   const live = createDockBrowser({
+    conversationDraft: props.conversationDraft,
     sessionID: props.sessionID, directory: props.directory, active: panelActive, targetMode: () => resolveMode(),
     onExtensionActivity: refreshBrowserExtensionTabs,
   })

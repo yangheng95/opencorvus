@@ -1469,6 +1469,14 @@ new input or Escape. When only external opening is supported, Enter gives
 localized guidance; opening the address still takes the explicit external
 button and its browser user gesture.
 
+Both the fixed and additional live browser tabs use the selected conversation
+or task session. At project home they use the same mode and explicit Mission
+references as Send. Opening a browser for an ordinary draft creates its chosen
+Chat or Work session and transfers the draft, attachments, model and reasoning
+choice through the regular conversation creation path. An unsent Mission stays
+in its composer. The operator can open the address in embedded preview or start
+the Mission and use the resulting session for live browsing.
+
 ## Verification
 
 Permission and Question history parts retain original interaction identity,

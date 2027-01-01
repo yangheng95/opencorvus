@@ -1,13 +1,14 @@
+import { resolveComposerIntentRoute, type ComposerIntent } from "@opencorvus-ai/transport-protocol"
+
 export interface ComposerMissionDirectives {
   expertSquadIDs: readonly string[]
   missionSkillNames: readonly string[]
 }
 
-export type ComposerSubmitRoute = { kind: "conversation" } | { kind: "mission"; expertSquadIDs?: string[] }
-
-export function resolveComposerSubmitRoute(directives: ComposerMissionDirectives): ComposerSubmitRoute {
+export function resolveComposerSubmitRoute(intent: ComposerIntent, directives: ComposerMissionDirectives) {
   const expertSquadIDs = [...new Set(directives.expertSquadIDs.map((id) => id.trim()).filter(Boolean))]
-  if (expertSquadIDs.length > 0) return { kind: "mission", expertSquadIDs }
-  if (directives.missionSkillNames.length > 0) return { kind: "mission" }
-  return { kind: "conversation" }
+  const explicitMission = expertSquadIDs.length > 0 || directives.missionSkillNames.length > 0
+  const route = resolveComposerIntentRoute(intent, explicitMission)
+  if (route.kind === "conversation") return route
+  return { ...route, explicitMission, expertSquadIDs: expertSquadIDs.length ? expertSquadIDs : undefined }
 }
