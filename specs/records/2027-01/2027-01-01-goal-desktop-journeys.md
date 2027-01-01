@@ -1166,3 +1166,20 @@
 - 19:49:27 与 19:50:58 双项目读回均有各自的一条待答，列表却只有校刊显示 1，北站只显示执行中；切收件箱返回仍然如此。工作记录按会话身份读取，Chat 为 active、未提供请求数字，Mission 提供 pendingInteractions=1。实查 WorkLedgerChatRow 未定义计数，work-ledger/model 对 chat 固定返回 0。该缺口使离开对话后看不出需要回答，关闭期限时可能长期等待。与本轮开关写入无关，需要跨服务和客户端独立处理。
 
 - 再回校刊，弹窗剩余 1 分 2 秒。真实等待至 19:53:17，校刊数量 0，原卡片「问题已过期」，自动续办并完成，两方案均待定，27×16+12+13 和 18×24+12+13 都为 457，本次未手工跳过。北站 xsDXtv 超过 5 分钟仍在等待。首次通过辅助功能索引点选后显示仍为 0/1，点击可见的每轮 42 人标签后选中 1/1，再提交。回执为实际选择，计算 250 人、6 轮、末轮 40 人空 2。19:54:16 数据分别是 expired 和 answered，两个项目均已恢复开启、并行度 5、待答 0。保留两种真实界面截图和确认回执，不把索引点击等同于用户点了控件仍失效。未实测服务重启跨期和自动答题类请求。
+
+## 第 94 轮 · 回答在哪一条工作里
+
+### Recall
+
+- 用户要求持续真实用户体验、覆盖全部入口、优先完成工作的阻断问题，只用指定 openai/gpt-6.1-sol。第 93 轮 ace5a5238 本地提交，推送进程已启动。没有委托。第 93 轮两项目待答原始证据与界面见上节，校刊 19:53:17 后回到 0，北站题仍可答且保持原标识。独立提问没有 Task 的 engine_interaction_request 记录，原有 permission_ledger 和 Question.publicationHistory 是独立会话的事实。
+- 读 07-panel、05-config、12 月 30 日 DA/DB 中断恢复，查 WorkLedgerChatRow、WorkLedgerItemRow、work-ledger/projection、readWorkLedgerSelection、workLedgerChatFromSession、globalBusStatusEvent、session/interaction、engine/store 与 interaction-reader、session-mirror、task-session-lineage、projectSessionTreeSql、Mission projection、question/publication、permission ledger、standaloneConversationWorkLedgerRow、model、rows、SDK（Software Development Kit，软件开发工具包）生成、已有工作记录与提问测试。当前列表、归档、单项都经过同一聊天行投影，服务定义只有 Mission 和 Task 有计数，客户端行固定忽略 Chat；因此即使已有已问、回复、过期、撤销和权限事件刷新也无法展示。它是可见性的故障，提问数据和终态本身均正常。
+- 让 Chat/Work 当前记录与 Mission 根会话共用同一独立会话树的待处理计数，项目分组批读、按请求实际所属的会话树归类，排除 Task 所有者，Mission 下 Task 继续独立汇总。用已有的持久权限申请与决定、问题发布与终态，不以执行状态推导，不更改终态、计时与重启、活动或中止语义。共用已有角标。同步传输协议、客户端、生成类型、文档与聚焦业务测试。不得混入原工作区暂存或未提交的并行接口改动。检查页面、真实问题和状态变化，跨项目和无关会话隔离。
+
+- 新增问题服务检查，修改前两个会话同时提问列表均为 undefined，修改后分别回答与跳过 6 断言通过。服务与客户端类型通过。全跑问题发布及工作记录结算、任务请求、结项 4 文件时 22 过 3 失败。检查 work-ledger-last-settled、work-ledger-mission-request、session-mutations、EngineProtocol、ProtocolStore、latestTaskSettledAtMap 和既有归档决策后，确认旧用例给出早于任务创建的固定时刻、把归档请求时间直接视为结果。实际结算使用 monotonicAggregateEmittedAt，归档使用服务时间与上次更新递增值的较大者。这些验收必须比较写入回执与列表、子任务、归档、冷选中，且实际产生的时间必须有效。仅修正测试输入和时间来源，保留检验对象、读取范围和确切值比较。生成工具另带入未提交的工作树和 Git 接口及自动排版差异，生成前 SDK 无修改；已备份和审查，反向补丁只去掉本次生成的无关片段，保留 3 个工作记录入口的结构和类型。
+
+### 双项目待答、刷新和审批结果
+
+- 在 packages/opencorvus 重跑 `bun test ./test/question-publication-projection.test.ts ./test/work-ledger-last-settled.test.ts ./test/work-ledger-mission-request.test.ts ./test/work-ledger-mission-outcome.test.ts`，25 项、157 断言通过。packages/overlay 的 connection-projection-authority 和 round5-coherence 中工作记录与独立会话选择两个纯数据用例 8 断言通过。两项类型、SDK 与前端构建、渲染器公开面通过。非工作账本的独立会话临时选择行没有列表身份，按原空闲状态初始化；实际列表与单项接口均提供计数。
+- 20:02:56 确认两项目零待答、五处无活动或终端、两驻留空闲、无未完回答。仅重启 21875 后为 55616、main-B1SxlKhf.js，先前 C93、M93 均明确为 0。20:03:35、20:03:39 北站和校刊预检实际连接与目录投影均为指定 Sol。ace5a5238 推送成功。
+- 北站通用 C94（ezWO7l）苗圃灌溉先问 3 组或 4 组，收起弹窗后列表有黄色问号 1。跨项目新建校刊 M94（ipITKk）展墙容量 5 或 6。20:05:12 两个项目原请求和选中行各 1。并排实看右侧卡片和左侧两处提醒，重载专用页面仍分别为 1，保持原期限。点击校刊「跳过」，20:05:53 服务与侧栏均正确反映 0 和 1，已完成结果为 7 区末 3 空 2，6 区末 3 空 3。点北站数字回到原提问，下键选 4 组，回复后收到 4、4、3 共三轮，18×3+3×2=60 分钟。20:06:40 两边均 0。
+- C94 追加创建「苗圃临时排班 94.md」被北站只读策略直接阻止，界面如实显示失败，未将其计作审批。20:07:39 确认南站原先询问策略、指定 Sol 连接、配置与真实请求。在编程 Chat A94（tjuaBJ）新建「花灯日程 94.md」时，权限弹窗即时显示真实路径与操作。收起后侧栏仍有一条，留下说明并拒绝。pOVJU7 关联 requested、denied，20:09:32 查到 0、idle，答复第二段结束 18:43，两个测试文件均未写入。南站新建模式已还原通用多步任务，未改权限设置。已逐处人工复核可见截图。尚未以新界面实测深层子会话同时多次审批、设备离线重连或有待答时服务进程冷重启。

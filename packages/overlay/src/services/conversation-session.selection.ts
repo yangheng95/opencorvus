@@ -155,6 +155,7 @@ export function standaloneConversationWorkLedgerRow(
     pinned: session.time?.pinned !== undefined,
     ...(session.time?.archived !== undefined ? { archived: session.time.archived } : {}),
     status: "idle",
+    pendingInteractions: 0,
   }
 }
 

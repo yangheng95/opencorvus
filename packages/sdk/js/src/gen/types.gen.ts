@@ -60140,6 +60140,7 @@ export type WorkLedgerListResponses = {
           inputMessageID?: string
           kind: "chat"
           lastSettledAt?: number
+          pendingInteractions: number
           pinned: boolean
           projectDirectory?: string
           sessionID: string
@@ -60302,6 +60303,7 @@ export type WorkLedgerListArchivedResponses = {
           inputMessageID?: string
           kind: "chat"
           lastSettledAt?: number
+          pendingInteractions: number
           pinned: boolean
           projectDirectory?: string
           sessionID: string
@@ -60746,6 +60748,7 @@ export type WorkLedgerSelectionResponses = {
         inputMessageID?: string
         kind: "chat"
         lastSettledAt?: number
+        pendingInteractions: number
         pinned: boolean
         projectDirectory?: string
         sessionID: string

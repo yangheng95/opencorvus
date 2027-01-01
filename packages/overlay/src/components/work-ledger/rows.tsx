@@ -37,7 +37,6 @@ import {
   kindIcon,
   kindLabel,
   kindDescription,
-  pendingInteractionCount,
   taskCancellationPending,
 } from "./model"
 
@@ -348,7 +347,7 @@ export function WorkLedgerRowView(props: {
                     </Badge>
                   </Show>
                   <Show
-                    when={pendingInteractionCount(row()) > 0}
+                    when={row().pendingInteractions > 0}
                     fallback={<WorkOutcomeBadge item={row()} compact />}
                   >
                     <Badge
@@ -356,13 +355,13 @@ export function WorkLedgerRowView(props: {
                       tone="warn"
                     size="sm"
                     data-ui="work-row-attention"
-                    data-count={String(pendingInteractionCount(row()))}
+                    data-count={String(row().pendingInteractions)}
                     role="img"
-                    aria-label={`${t("detail.pending_interactions")}: ${formatNumber(pendingInteractionCount(row()))}`}
-                    title={`${t("detail.pending_interactions")}: ${formatNumber(pendingInteractionCount(row()))}`}
+                    aria-label={`${t("detail.pending_interactions")}: ${formatNumber(row().pendingInteractions)}`}
+                    title={`${t("detail.pending_interactions")}: ${formatNumber(row().pendingInteractions)}`}
                   >
                     <Icon name="interaction-question" size="compact" />
-                    <span>{formatNumber(pendingInteractionCount(row()))}</span>
+                    <span>{formatNumber(row().pendingInteractions)}</span>
                   </Badge>
                 </Show>
                 </div>

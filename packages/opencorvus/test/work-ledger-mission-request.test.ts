@@ -41,16 +41,24 @@ test("current Mission requests and titles survive active, archived and cold sele
     await Session.setTitle({ sessionID: left.sessionID, title: revised.title })
   } })
   expect(await selected(revised)).toMatchObject({ kind: "mission", ...revised })
-  const archived = Date.now()
+  const receipts = new Map<string, number>()
   for (const owner of [revised, right]) {
-    await Instance.provideProjectIdentity({ directory: owner.directory, fn: () => Session.setArchived({ sessionID: owner.sessionID, time: archived }) })
+    const requested = Date.now()
+    const result = await Instance.provideProjectIdentity({
+      directory: owner.directory, fn: () => Session.setArchived({ sessionID: owner.sessionID, time: requested }),
+    })
+    const archived = result.time.archived!
+    expect(archived).toBeGreaterThanOrEqual(requested)
+    receipts.set(owner.sessionID, archived)
     expect(await selected(owner)).toMatchObject({ kind: "mission", ...owner, archived })
     const retained = await get(`/work-ledger/archive?${new URLSearchParams({ directory: owner.directory })}`, owner.directory)
     expect(retained.rows).toMatchObject([{ kind: "mission", ...owner, archived }])
   }
   await Instance.disposeAll()
   Server.resetProjectRoutesAppForTest()
-  for (const owner of [revised, right]) expect(await selected(owner)).toMatchObject({ kind: "mission", ...owner, archived })
+  for (const owner of [revised, right]) {
+    expect(await selected(owner)).toMatchObject({ kind: "mission", ...owner, archived: receipts.get(owner.sessionID) })
+  }
 }, 60_000)
 
 test("the Work Ledger searches literal saved Mission requests across Projects and within the archive", async () => {
@@ -66,11 +74,12 @@ test("the Work Ledger searches literal saved Mission requests across Projects an
   const left = await create(first.path, "left-request", "Équipe Count warehouse boxes. 复核包装50%_\\验收。")
   const right = await create(second.path, "right-request", "Équipe Count warehouse boxes. 复核包装50份货物A验收。")
   const retained = await create(first.path, "archived-request", "Équipe Count warehouse boxes. Inspect the copper receipt.")
-  const archived = Date.now()
-  await Instance.provideProjectIdentity({
+  const result = await Instance.provideProjectIdentity({
     directory: retained.directory,
-    fn: () => Session.setArchived({ sessionID: retained.sessionID, time: archived }),
+    fn: () => Session.setArchived({ sessionID: retained.sessionID, time: Date.now() }),
   })
+  const archived = result.time.archived!
+  expect(archived).toBeGreaterThan(0)
 
   const search = "  équipe COUNT warehouse boxes  "
   const query = (path: string, params: Record<string, string>) => get(`${path}?${new URLSearchParams(params)}`, first.path)

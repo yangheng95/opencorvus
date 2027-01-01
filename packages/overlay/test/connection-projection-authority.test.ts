@@ -231,6 +231,7 @@ test("Work Ledger replacement snapshot and retirement use the existing current m
       updated: 2,
       pinned: false,
       status: "idle",
+      pendingInteractions: 0,
     })
   const a = captureApiAuthority()
   setWorkLedgerRuntimeRows([row("ses_same", "A")], a)

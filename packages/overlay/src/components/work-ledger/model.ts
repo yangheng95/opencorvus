@@ -243,10 +243,6 @@ export function kindDescription(row: WorkLedgerItemRow): string {
   return t("work_ledger.kind_description.task")
 }
 
-export function pendingInteractionCount(row: WorkLedgerItemRow): number {
-  return row.kind === "chat" ? 0 : row.pendingInteractions
-}
-
 export function taskCancellationPending(row: WorkLedgerTaskRow): boolean {
   return row.cancellationStatus === "cancelling"
 }

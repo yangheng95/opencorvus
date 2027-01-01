@@ -107,7 +107,7 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
       const standaloneTaskID = await createTask("Standalone Task")
       const childTaskID = await createTask("Mission Child Task", mission)
 
-      const base = 1_765_000_000_000
+      const base = Date.now()
       // Turn 1 settles on chat, followed by a compaction summary message and a rename.
       await appendAssistantTurn({ sessionID: chat.id, directory: project.path, createdAt: base, completedAt: base + 100 })
       await appendAssistantTurn({
@@ -120,8 +120,8 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
       await Session.setTitle({ sessionID: chat.id, title: "Renamed Multi-turn Chat" })
 
       // Standalone task settles once.
-      Database.transaction(() => {
-        EngineProtocol.emitInTransaction(
+      const taskReceipt = Database.transaction(() => {
+        return EngineProtocol.emitInTransaction(
           EngineEvent.TaskSettled,
           {
             taskID: standaloneTaskID,
@@ -141,8 +141,8 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
         completedAt: base + 400,
         agent: "mission",
       })
-      Database.transaction(() => {
-        EngineProtocol.emitInTransaction(
+      const childReceipt = Database.transaction(() => {
+        return EngineProtocol.emitInTransaction(
           EngineEvent.TaskSettled,
           {
             taskID: childTaskID,
@@ -163,9 +163,11 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
       const missionRow = list.rows.find((row) => row.kind === "mission" && row.id === mission.missionID)
 
       expect(chatRow).toMatchObject({ kind: "chat", id: chat.id, lastSettledAt: base + 100 })
-      expect(taskRow).toMatchObject({ kind: "task", id: standaloneTaskID, lastSettledAt: base + 300 })
-      expect(missionRow).toMatchObject({ kind: "mission", id: mission.missionID, lastSettledAt: base + 500 })
-      expect(missionRow?.kind === "mission" ? missionRow.tasks[0]?.lastSettledAt : undefined).toBe(base + 500)
+      expect(taskReceipt.time.emitted).toBeGreaterThanOrEqual(base + 300)
+      expect(childReceipt.time.emitted).toBeGreaterThanOrEqual(base + 500)
+      expect(taskRow).toMatchObject({ kind: "task", id: standaloneTaskID, lastSettledAt: taskReceipt.time.emitted })
+      expect(missionRow).toMatchObject({ kind: "mission", id: mission.missionID, lastSettledAt: childReceipt.time.emitted })
+      expect(missionRow?.kind === "mission" ? missionRow.tasks[0]?.lastSettledAt : undefined).toBe(childReceipt.time.emitted)
 
       // Turn 2 advances chat lastSettledAt; readWorkLedgerSelection matches listWorkLedger.
       await appendAssistantTurn({ sessionID: chat.id, directory: project.path, createdAt: base + 600, completedAt: base + 700 })
@@ -177,7 +179,7 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
       expect(selectedChat).toMatchObject({ kind: "chat", id: chat.id, lastSettledAt: base + 700 })
 
       const selectedTask = await readWorkLedgerSelection({ kind: "task", id: standaloneTaskID, directory: project.path })
-      expect(selectedTask).toMatchObject({ kind: "task", id: standaloneTaskID, lastSettledAt: base + 300 })
+      expect(selectedTask).toMatchObject({ kind: "task", id: standaloneTaskID, lastSettledAt: taskReceipt.time.emitted })
     },
   })
 }, 60_000)

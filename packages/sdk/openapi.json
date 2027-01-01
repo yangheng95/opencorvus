@@ -187710,6 +187710,11 @@
                               "lastSettledAt": {
                                 "type": "number"
                               },
+                              "pendingInteractions": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
                               "pinned": {
                                 "type": "boolean"
                               },
@@ -187766,7 +187771,8 @@
                               "started",
                               "updated",
                               "pinned",
-                              "status"
+                              "status",
+                              "pendingInteractions"
                             ],
                             "type": "object"
                           }
@@ -188376,6 +188382,11 @@
                               "lastSettledAt": {
                                 "type": "number"
                               },
+                              "pendingInteractions": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
                               "pinned": {
                                 "type": "boolean"
                               },
@@ -188432,7 +188443,8 @@
                               "started",
                               "updated",
                               "pinned",
-                              "status"
+                              "status",
+                              "pendingInteractions"
                             ],
                             "type": "object"
                           }
@@ -189856,6 +189868,11 @@
                         "lastSettledAt": {
                           "type": "number"
                         },
+                        "pendingInteractions": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "pinned": {
                           "type": "boolean"
                         },
@@ -189912,7 +189929,8 @@
                         "started",
                         "updated",
                         "pinned",
-                        "status"
+                        "status",
+                        "pendingInteractions"
                       ],
                       "type": "object"
                     }

@@ -17,6 +17,7 @@ import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
 import { Session, SessionStatus } from "@/session"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { pendingSessionInteractionCount, pendingSessionInteractionCounts } from "@/session/pending-interactions"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
@@ -306,6 +307,7 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
         session,
         latestSessionSettledAtMap(db, [session.id]),
         buildChatForkProjectionContext(db, [session]),
+        pendingSessionInteractionCount(session),
         orphanedSideChat,
       )
     }
@@ -462,6 +464,7 @@ function workLedgerChatFromSession(
   session: Session.Info,
   sessionSettledAt: ReadonlyMap<string, number>,
   forkContext: ChatForkProjectionContext,
+  pendingInteractions: number,
   orphanedSideChat?: { sourceSessionID: string; sourceAvailable: false; experience: "chat" | "work" },
 ) {
   const experience = rightSidebarConversationExperience(session) ?? orphanedSideChat?.experience
@@ -476,6 +479,7 @@ function workLedgerChatFromSession(
   return WorkLedgerChatRow.parse({
     kind: "chat",
     experience,
+    pendingInteractions,
     id: session.id,
     sessionID: session.id,
     title: session.title,
@@ -551,6 +555,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
     const interactionCounts = pendingInteractionCounts(taskIDs)
     const taskSettledAt = latestTaskSettledAtMap(db, taskIDs)
     const chatForkContext = buildChatForkProjectionContext(db, chatSessions)
+    const pendingChats = pendingSessionInteractionCounts(chatSessions)
     const rows = page.map((candidate) => {
       // Exhaustive on purpose. The `task` arm used to be an unconditional fallback
       // after three `if`s, so a fifth candidate kind added to the UNION query would
@@ -577,7 +582,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
           const orphanedSideChat = rightSidebarConversationExperience(session)
             ? undefined
             : orphanedSideChatProjection(db, session)
-          return workLedgerChatFromSession(session, sessionSettledAt, chatForkContext, orphanedSideChat)
+          return workLedgerChatFromSession(session, sessionSettledAt, chatForkContext, pendingChats.get(session.id) ?? 0, orphanedSideChat)
         }
         case "task":
           return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt, disambiguators.tasks)

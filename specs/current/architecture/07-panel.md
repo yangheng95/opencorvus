@@ -10388,6 +10388,12 @@ header's item menu uses the same More actions label as Work Ledger item menus,
 while the actual Project menu retains its Project actions identity.
 
 Top-level selectable item membership comes from the Work Ledger response.
+For each Chat and Work row, the list, archive and selected-item response carry
+`pendingInteractions`. The count shares the Mission root's durable permission
+and question projection. Each project contributes only standalone requests in
+that conversation tree. Task-owned requests remain with the Task. An unanswered
+question stays pending until its recorded answer, dismissal, expiry or abandonment.
+The sidebar shows this count independently of the conversation activity indicator.
 The palette keeps its existing parent/child relevance selection when expanding
 a Mission's complete Task collection. Accepted ledger items proceed directly
 to the visible command list; local action commands retain their text filter.

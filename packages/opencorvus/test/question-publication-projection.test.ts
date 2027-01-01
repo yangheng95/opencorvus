@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { Bus } from "../src/bus"
 import { Question } from "../src/question"
+import { createRightSidebarConversationSession } from "../src/chat/session"
+import { listWorkLedger, readWorkLedgerSelection } from "../src/work-ledger/projection"
 import { Session } from "../src/session"
 import { Instance } from "../src/project/instance"
 import { ProtocolStore } from "../src/protocol/store"
@@ -499,6 +501,40 @@ test("acceptance failure retains the other canonical waiter and reports its orig
       expect(await Question.list()).toEqual([first.request])
       await Question.reply({ requestID: first.request.id, answers: [["Retained original waiter"]] })
       expect(await first.result).toEqual({ kind: "answer", answers: [["Retained original waiter"]] })
+    },
+  })
+}, 30_000)
+
+test("Work Ledger reports each conversation's open questions through selection, answer and dismissal", async () => {
+  await using project = await memoryProject("question-ledger")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const chat = await createRightSidebarConversationSession("chat", { title: "Chat" })
+      const work = await createRightSidebarConversationSession("work", { title: "Work" })
+      const questions = [{ header: "Desk", question: "Which desk?", options: [] }]
+      const one = await accepted({ sessionID: chat.id, questions, expireOnDeadline: false })
+      const two = await accepted({ sessionID: work.id, questions, expireOnDeadline: false })
+      const counts = async () => {
+        const { rows } = await listWorkLedger({ directory: project.path })
+        return Object.fromEntries(rows.flatMap(row => row.kind === "chat" ? [[row.id, row.pendingInteractions]] : []))
+      }
+      const selection = () => readWorkLedgerSelection({ kind: "session", id: chat.id, directory: project.path })
+      try {
+        expect(await counts()).toMatchObject({ [chat.id]: 1, [work.id]: 1 })
+        expect(await selection()).toMatchObject({ id: chat.id, pendingInteractions: 1 })
+        await Question.reply({ requestID: one.request.id, answers: [["North"]] })
+        expect(await one.result).toEqual({ kind: "answer", answers: [["North"]] })
+        expect(await counts()).toMatchObject({ [chat.id]: 0, [work.id]: 1 })
+        expect(await selection()).toMatchObject({ id: chat.id, pendingInteractions: 0 })
+        await Question.reject(two.request.id)
+        await two.result
+        expect(await counts()).toMatchObject({ [chat.id]: 0, [work.id]: 0 })
+      } finally {
+        for (const request of await Question.list()) {
+          if (request.id === one.request.id || request.id === two.request.id) await Question.reject(request.id)
+        }
+      }
     },
   })
 }, 30_000)

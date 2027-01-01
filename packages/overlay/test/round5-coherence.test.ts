@@ -61,6 +61,7 @@ describe("Round 5 coherence contracts", () => {
       updated: 2000,
       pinned: false,
       status: "idle",
+      pendingInteractions: 0,
     })
 
     const nativeWork = {
