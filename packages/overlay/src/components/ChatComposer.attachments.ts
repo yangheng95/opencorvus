@@ -183,18 +183,23 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     normalizeComposerDraftKey(props.draftKey), boardStore.selectEpoch, captureApiAuthority().revision, activeProjectDirectory(),
   ])
 
-  async function addFiles(files: readonly File[]): Promise<void> {
+  async function addFiles(files: readonly File[], directoryNames: readonly string[] = []): Promise<void> {
     const capacity = composerAttachmentCapacity(attachments(), "file")
     const accepted = files.slice(0, capacity)
-    if (files.length > accepted.length) {
-      showComposerMessage(
-        "attachment-file-limit",
-        t("chat.attachment_limit.files", { count: COMPOSER_FILE_ATTACHMENT_LIMIT }),
-        {
-          title: t("chat.attachment_limit.title"),
-          kind: "warning",
-        },
-      )
+    const overLimit = files.length > accepted.length
+    const warnings: string[] = []
+    if (directoryNames.length) {
+      const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
+      warnings.push(t(canPickFolder ? "chat.attach_folder_drop_desktop" : "chat.attach_folder_drop_web", {
+        names: directoryNames.join(", "),
+      }))
+    }
+    if (overLimit) warnings.push(t("chat.attachment_limit.files", { count: COMPOSER_FILE_ATTACHMENT_LIMIT }))
+    if (warnings.length) {
+      showComposerMessage("attachment-batch", warnings.join("\n"), {
+        title: t(overLimit ? "chat.attachment_limit.title" : "chat.attach_folder_drop_title"),
+        kind: "warning",
+      })
     }
     // Start every transient clipboard read before any Project activation or upload can suspend the batch.
     await Promise.all(accepted.map((file) => addAttachment(file)))
@@ -275,37 +280,22 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     }
   }
 
-  async function handleDrop(e: DragEvent) {
-    e.preventDefault()
-    setDragover(false)
+  function addTransfer(data: DataTransfer | null) {
     if (!canAcceptComposerAttachment()) return
-    const { files, directoryNames } = partitionDroppedAttachments(e.dataTransfer)
-    if (directoryNames.length > 0) {
-      const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
-      showComposerMessage(
-        "attachment-folder-drop",
-        t(canPickFolder ? "chat.attach_folder_drop_desktop" : "chat.attach_folder_drop_web", {
-          names: directoryNames.join(", "),
-        }),
-        {
-          title: t("chat.attach_folder_drop_title"),
-          kind: "warning",
-        },
-      )
-    }
-    if (files.length > 0) {
-      await addFiles(files)
-    }
+    const { files, directoryNames } = partitionDroppedAttachments(data)
+    return addFiles(files, directoryNames)
   }
 
-  // ── Paste images ──
-
-  async function handlePaste(e: ClipboardEvent) {
-    const files = e.clipboardData?.files
-    if (!files || !files.length) return
+  function handleDrop(e: DragEvent) {
     e.preventDefault()
-    if (!canAcceptComposerAttachment()) return
-    await addFiles(Array.from(files))
+    setDragover(false)
+    return addTransfer(e.dataTransfer)
+  }
+
+  function handlePaste(e: ClipboardEvent) {
+    if (!e.clipboardData?.files.length) return
+    e.preventDefault()
+    return addTransfer(e.clipboardData)
   }
 
   return {
