@@ -71,7 +71,17 @@ for (const entry of ["import", "persist"] as const) {
         ? Session.importSnapshot({ info: session, messages: [{ info, parts }] })
         : Session.persistMessage({ info, parts })
       const mismatch = { ...part, id: Identifier.ascending("part"), orderKey: undefined, messageID: user.id }
-      await expect(write([part, mismatch])).rejects.toThrow(`Part ${mismatch.id} does not belong to Message ${id}`)
+      const mismatchedWrite = async () => write([part, mismatch])
+      if (entry === "import") {
+        await expect(mismatchedWrite()).rejects.toMatchObject({
+          name: "ZodError",
+          issues: [{ code: "custom", path: ["messages", 0, "parts", 1, "messageID"] }],
+        })
+      } else {
+        await expect(mismatchedWrite()).rejects.toMatchObject({
+          name: "HostProcessingFaultError", message: `Part ${mismatch.id} does not belong to Message ${id}`,
+        })
+      }
       expect((await Session.messages({ sessionID }))[1]).toMatchObject({ info: draft, parts: [text] })
       await write([part])
       const saved = await Session.messages({ sessionID })

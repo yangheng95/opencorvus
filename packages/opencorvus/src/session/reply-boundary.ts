@@ -47,19 +47,54 @@ export function isEmptyProviderStop(
   return hasStepFinish && !hasAssistantDeliveryEvidence(message, parts) && !hasPrecedingPublication(message)
 }
 
-// A tool step may publish the entire answer before the provider stops silently
-// in a separate message. Select the preceding assistant *before* checking the
-// publication, so a retry cannot reach past an intervening failure.
+// Resolve adjacency before inspecting the result. A retry must never reach
+// across an intervening failure, other input or unrelated tool step.
+function previousAssistantID(step: SQL): SQL {
+  return sql`(
+    SELECT prior.id FROM message AS prior
+    WHERE prior.session_id = ${step}.session_id
+      AND (prior.time_created, prior.id) < (${step}.time_created, ${step}.id)
+      AND json_extract(prior.data, '$.role') = 'assistant'
+    ORDER BY prior.time_created DESC, prior.id DESC LIMIT 1
+  )`
+}
+
+function completedToolStepForReply(step: SQL): SQL {
+  return sql`(
+    json_extract(${step}.data, '$.parentID') = json_extract(final_step.data, '$.parentID')
+    AND json_extract(${step}.data, '$.acceptedInputMessageIDs') IS json_extract(final_step.data, '$.acceptedInputMessageIDs')
+    AND json_extract(${step}.data, '$.activationID') IS json_extract(final_step.data, '$.activationID')
+    AND json_extract(${step}.data, '$.author') = json_extract(final_step.data, '$.author')
+    AND json_extract(${step}.data, '$.agent') = json_extract(final_step.data, '$.agent')
+    AND json_extract(${step}.data, '$.finish') = 'tool-calls'
+    AND json_extract(${step}.data, '$.time.completed') IS NOT NULL
+    AND json_type(${step}.data, '$.error') IS NULL
+    AND coalesce(json_extract(${step}.data, '$.summary'), 0) <> 1
+  )`
+}
+
+// A Mission may record completion in its own tool step between publication
+// and the silent stop. That receipt alone is never delivery evidence.
 function precedingPublicationSql(messageID: SQL): SQL {
+  const previous = sql`previous_step`
   return sql`EXISTS (
     SELECT 1 FROM message AS final_step
-    JOIN message AS publisher ON publisher.id = (
-      SELECT prior.id FROM message AS prior
-      WHERE prior.session_id = final_step.session_id
-        AND (prior.time_created, prior.id) < (final_step.time_created, final_step.id)
-        AND json_extract(prior.data, '$.role') = 'assistant'
-      ORDER BY prior.time_created DESC, prior.id DESC LIMIT 1
-    )
+    JOIN message AS previous_step ON previous_step.id = ${previousAssistantID(sql`final_step`)}
+    JOIN message AS publisher ON publisher.id = CASE
+      WHEN json_extract(previous_step.data, '$.author') = 'mission' AND EXISTS (
+        SELECT 1 FROM session AS owner
+        JOIN tool_part_request AS completion ON completion.message_id = previous_step.id
+        JOIN tool_part_outcome AS receipt ON receipt.request_part_id = completion.id
+        WHERE owner.id = previous_step.session_id AND owner.kind = 'mission'
+          AND json_extract(completion.data, '$.tool') = 'panel_complete_mission'
+          AND json_extract(receipt.data, '$.outcome') = 'completed'
+          AND NOT EXISTS (
+            SELECT 1 FROM tool_part_request AS sibling
+            WHERE sibling.message_id = previous_step.id AND sibling.id <> completion.id
+          )
+      ) THEN ${previousAssistantID(previous)}
+      ELSE previous_step.id
+    END
     JOIN part AS publication ON publication.message_id = publisher.id
     JOIN interactive_artifact AS artifact ON artifact.message_id = publisher.id
       AND artifact.id = json_extract(publication.data, '$.artifactID')
@@ -67,15 +102,8 @@ function precedingPublicationSql(messageID: SQL): SQL {
       AND request.id = json_extract(publication.data, '$.toolPartID')
     JOIN tool_part_outcome AS outcome ON outcome.request_part_id = request.id
     WHERE final_step.id = ${messageID}
-      AND json_extract(publisher.data, '$.parentID') = json_extract(final_step.data, '$.parentID')
-      AND json_extract(publisher.data, '$.acceptedInputMessageIDs') IS json_extract(final_step.data, '$.acceptedInputMessageIDs')
-      AND json_extract(publisher.data, '$.activationID') IS json_extract(final_step.data, '$.activationID')
-      AND json_extract(publisher.data, '$.author') = json_extract(final_step.data, '$.author')
-      AND json_extract(publisher.data, '$.agent') = json_extract(final_step.data, '$.agent')
-      AND json_extract(publisher.data, '$.finish') = 'tool-calls'
-      AND json_extract(publisher.data, '$.time.completed') IS NOT NULL
-      AND json_type(publisher.data, '$.error') IS NULL
-      AND coalesce(json_extract(publisher.data, '$.summary'), 0) <> 1
+      AND ${completedToolStepForReply(previous)}
+      AND ${completedToolStepForReply(sql`publisher`)}
       AND json_extract(publication.data, '$.type') = 'interactive-artifact'
       AND json_extract(outcome.data, '$.outcome') = 'completed'
   )`
