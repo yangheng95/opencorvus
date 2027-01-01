@@ -12,6 +12,62 @@ import {
 } from "../src/utils/quick-open-query"
 
 describe("quick open query parser and ranker", () => {
+  test("resolves scoped paths and editor ranges separately from active document symbols", () => {
+    const path = "@station/pilot/fare.ts"
+    expect(parseQuickOpenQuery(path)).toEqual({ mode: "file", pathQuery: path })
+    const citation = formatFileLineReference({ path, startLine: 5, endLine: 11 })
+    expect(parseQuickOpenQuery(citation)).toEqual({ mode: "file", pathQuery: path, line: 5, endLine: 11 })
+    expect(parseQuickOpenQuery("@rates.ts:L5")).toEqual({ mode: "file", pathQuery: "@rates.ts", line: 5 })
+    expect(parseQuickOpenQuery("@nightStorage")).toEqual({ mode: "symbol", pathQuery: "", symbolQuery: "nightStorage" })
+  })
+
+  test("uses the exact indexed file with open tab metadata for copied absolute locations", async () => {
+    const directory = "C:/Depot/South"
+    const path = "@station/pilot/fare.ts"
+    const other = "@station/regular/fare.ts"
+    const absolute = '"C:\\Depot\\South\\@station\\pilot\\fare.ts"'
+    const [query, setQuery] = createSignal("")
+    const requested = Promise.withResolvers<string>()
+    const { search, dispose } = createRoot((dispose) => {
+      const search = createQuickOpenFileSearch({
+        directory: () => directory,
+        authority: captureApiAuthority,
+        open: () => true,
+        parsedQuery: () => parseQuickOpenQuery(query()),
+        debounceMs: 0,
+        fetchPaths: async ({ term }) => {
+          if (!term) return [other, path]
+          requested.resolve(term)
+          return [path]
+        },
+      })
+      return { search, dispose }
+    })
+    try {
+      await Promise.resolve()
+      expect(search.workspacePaths()).toEqual([other, path])
+      setQuery(absolute + ":L5")
+      expect(await requested.promise).toBe(absolute)
+      await Promise.resolve()
+      const parsed = parseQuickOpenQuery(query())
+      expect(parsed).toEqual({ mode: "file", pathQuery: absolute, line: 5 })
+      const ranked = rankQuickOpenCandidates({
+        query: parsed.pathQuery,
+        projectDirectory: directory,
+        openTabs: [
+          { tabID: "a", path: other, dirty: false },
+          { tabID: "b", path, dirty: true },
+        ],
+        workspacePaths: search.workspacePaths(),
+      })
+      expect(ranked).toEqual([
+        { path, fileName: "fare.ts", directory: "@station/pilot", isOpen: true, isDirty: true, tabID: "b" },
+      ])
+    } finally {
+      dispose()
+    }
+  })
+
   test("copied editor locations round trip to the cited file and inclusive range", () => {
     const path = "资料/剧场复盘 #58.ipynb"
     const point = parseQuickOpenQuery(formatFileLineReference({ path, line: 104 }))
@@ -51,6 +107,7 @@ describe("quick open query parser and ranker", () => {
   test("prioritizes open tabs on empty query and deduplicates workspace paths", () => {
     const candidates = rankQuickOpenCandidates({
       query: "",
+      projectDirectory: "C:/repo",
       openTabs: [
         { tabID: "file:1", path: "src\\components\\RightDock.tsx", dirty: true },
       ],
@@ -64,7 +121,7 @@ describe("quick open query parser and ranker", () => {
 
     expect(candidates).toEqual([
       {
-        path: "src/components/RightDock.tsx",
+        path: "src\\components\\RightDock.tsx",
         fileName: "RightDock.tsx",
         directory: "src/components",
         isOpen: true,
@@ -132,6 +189,7 @@ describe("quick open query parser and ranker", () => {
     const merged = mergeQuickOpenWorkspacePaths(
       ["docs/guide.md", "docs/deep/guide-extra.md"],
       ["README.md", "docs\\guide.md", "src/math.ts"],
+      "C:/repo",
     )
     expect(merged).toEqual([
       "docs/guide.md",

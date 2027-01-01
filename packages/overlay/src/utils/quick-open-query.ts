@@ -1,6 +1,6 @@
 import fuzzysort from "fuzzysort"
-import { parseFileReference, type FileReferenceLocation } from "./file-reference"
-import { normalizeProjectFilePath, pathWithForwardSeparators } from "./server-path"
+import { parseFileReference, type FileReference, type FileReferenceLocation } from "./file-reference"
+import { isAbsoluteServerPath, normalizeProjectFilePath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators } from "./server-path"
 
 export interface ParsedQuickOpenQuery extends Partial<FileReferenceLocation> {
   mode: "file" | "line" | "symbol"
@@ -65,6 +65,14 @@ export function splitHighlightSegments(
   return segments
 }
 
+function quickOpenLocation(text: string): FileReference {
+  const hashMatch = text.match(/^(.*?)#L(\d+)(?:C(\d+))?$/i)
+  if (!hashMatch) return parseFileReference(text, "quick-open")
+  const line = parsePositiveInt(hashMatch[2])
+  const column = line ? parsePositiveInt(hashMatch[3]) : undefined
+  return { path: hashMatch[1]!, ...(line ? { line } : {}), ...(column ? { column } : {}) }
+}
+
 /**
  * Parse Quick Open queries such as:
  * - `RightDock.tsx`
@@ -79,10 +87,6 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
   const trimmed = raw.trim()
   if (!trimmed) return { mode: "file", pathQuery: "" }
 
-  if (trimmed.startsWith("@")) {
-    return { mode: "symbol", pathQuery: "", symbolQuery: trimmed.slice(1).trim() }
-  }
-
   if (trimmed.startsWith(":")) {
     const lineSpec = trimmed.slice(1).trim()
     const activeLineMatch = lineSpec.match(/^(\d+)(?::(\d*))?$/)
@@ -96,16 +100,17 @@ export function parseQuickOpenQuery(raw: string): ParsedQuickOpenQuery {
     }
   }
 
-  const hashMatch = trimmed.match(/^(.*?)#L(\d+)(?:C(\d+))?$/i)
-  if (hashMatch) {
-    const pathQuery = hashMatch[1]!.trim()
-    const line = parsePositiveInt(hashMatch[2])
-    const column = line ? parsePositiveInt(hashMatch[3]) : undefined
-    return { mode: "file", pathQuery, ...(line ? { line } : {}), ...(column ? { column } : {}) }
+  const { path, ...location } = quickOpenLocation(trimmed)
+  // An explicit file location or scoped path takes precedence over @symbol.
+  if (trimmed.startsWith("@") && path === trimmed && !/[\\/]/.test(path)) {
+    return { mode: "symbol", pathQuery: "", symbolQuery: trimmed.slice(1).trim() }
   }
 
-  const { path, ...location } = parseFileReference(trimmed, "quick-open")
   return { mode: "file", pathQuery: path.trim(), ...location }
+}
+
+export function isAbsoluteQuickOpenPath(term: string): boolean {
+  return isAbsoluteServerPath(normalizeWorkspaceDirectoryInput(term))
 }
 
 export function mergeQuickOpenWorkspacePaths(
@@ -170,13 +175,18 @@ export function rankQuickOpenCandidates(input: {
     })
   }
 
-  for (const tab of orderedOpenTabs) addCandidate(tab.path)
+  // The project index resolves absolute paths to exact relative paths.
+  // Open tabs annotate those results but cannot supply additional matches.
+  const exact = isAbsoluteQuickOpenPath(input.query)
+  if (!exact) {
+    for (const tab of orderedOpenTabs) addCandidate(tab.path)
+  }
   for (const item of input.workspacePaths) {
     if (!item.endsWith("/")) addCandidate(item)
   }
 
   const term = pathWithForwardSeparators(input.query.trim(), input.projectDirectory ?? "")
-  if (!term) {
+  if (exact || !term) {
     return pool.slice(0, limit)
   }
 

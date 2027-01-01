@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { formatErrorDetails } from "./diagnostics"
-import { mergeQuickOpenWorkspacePaths, type ParsedQuickOpenQuery } from "../utils/quick-open-query"
+import { isAbsoluteQuickOpenPath, mergeQuickOpenWorkspacePaths, type ParsedQuickOpenQuery } from "../utils/quick-open-query"
 
 export interface QuickOpenProjectScope {
   directory: string
@@ -28,6 +28,7 @@ export function createQuickOpenFileSearch(options: {
   const [errorDetails, setErrorDetails] = createSignal("")
   const [accepted, setAccepted] = createSignal<{
     scope: QuickOpenProjectScope
+    term: string
     baseline: string[]
     paths: string[]
   }>()
@@ -96,8 +97,9 @@ export function createQuickOpenFileSearch(options: {
           const baseline = term === "" ? result : (sameScope?.baseline ?? [])
           return {
             scope,
+            term,
             baseline,
-            paths: mergeQuickOpenWorkspacePaths(result, term ? baseline : [], directory),
+            paths: result,
           }
         })
       }
@@ -163,9 +165,11 @@ export function createQuickOpenFileSearch(options: {
   })
 
   const workspacePaths = createMemo<readonly string[]>(() => {
-    const scope = projectScope()
+    const { scope, term } = searchState()
     const result = accepted()
-    return result?.scope === scope ? result.paths : []
+    if (result?.scope !== scope) return []
+    if (isAbsoluteQuickOpenPath(term)) return result.term === term ? result.paths : []
+    return mergeQuickOpenWorkspacePaths(result.paths, result.term ? result.baseline : [], scope.directory)
   })
 
   return {

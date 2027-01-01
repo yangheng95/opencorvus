@@ -3325,6 +3325,10 @@ or directory, with optional surrounding double quotes. It returns the exact
 indexed project-relative path for the requested kind. A complete path outside
 the selected project or absent from its index yields an empty result. Names and
 relative path fragments use the same fuzzy search and ranking.
+Quick Open retains only the current index result for a complete path. Open tabs
+contribute their state to that match. A leading `@` selects symbols in the
+active document unless the query includes a path separator or an explicit
+file location, so scoped paths and copied line ranges resolve as files.
 Explorer search keeps a visible limit of 80 paths. Its same scoped request asks for
 one additional path; only that returned extra path establishes that more matches
 exist. The current owned result supplies both the first 80 rows and a localized
