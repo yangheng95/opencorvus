@@ -868,6 +868,11 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         sheet.autoResizeColumns(range.getColumn(), range.getWidth())
       },
       exportFiles: () => artifactSpreadsheetExports(payload.title, workbook.save()),
+      activeSheetText: () => {
+        const sheetId = workbook.getActiveSheet().getSheetId()
+        const { sheets } = workbook.save()
+        return artifactSpreadsheetExports(payload.title, { sheets, sheetOrder: [sheetId] })[0].text
+      },
     }
   } catch (error) {
     dispose()

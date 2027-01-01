@@ -49,11 +49,14 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     if (draftOwner) publishSnapshot(mounted, draftOwner)
   }
 
-  function exportFiles() {
+  function currentWorkbook() {
     const mounted = runtime()
     if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
-    return mounted.exportFiles()
+    return mounted
   }
+
+  const exportFiles = () => currentWorkbook().exportFiles()
+  const copyActiveSheet = () => currentWorkbook().activeSheetText()
 
   createEffect(() => {
     if (!workspace || !runtime()) return
@@ -332,6 +335,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       }}
       prepareExport={prepareExport}
       exportFiles={exportFiles}
+      copyText={copyActiveSheet}
       title={props.payload.title}
       kind="Spreadsheet"
       headerActions={
