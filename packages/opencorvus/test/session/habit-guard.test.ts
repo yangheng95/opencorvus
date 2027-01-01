@@ -387,6 +387,59 @@ test("reviewer receives captured file evidence separately from instructions and 
   })
 }, 30_000)
 
+test("reviewer receives accepted background results as evidence across delivery and repair", async () => {
+  await withSession(async session => {
+    const request = await user(session.id, "Check the shipment.")
+    const notice = async (receipt: Record<string, unknown>, text: string) => {
+      const child = receipt.kind === "subagent"
+      const info: Message.User = {
+        ...request, id: Identifier.ascending("message"), time: { created: Date.now() },
+        author: child ? "subagent" : "process",
+        extra: {
+          sessionInboxItemID: Identifier.ascending("session_inbox_item"),
+          sessionInboxSourceKind: child ? "subagent" : "tool_context",
+          backgroundWakeup: receipt,
+        },
+      }
+      await Session.persistMessage({
+        info, parts: [{ type: "text", id: Identifier.ascending("part"), sessionID: session.id, messageID: info.id, text }],
+      })
+      return info
+    }
+    const processResult = await notice({ kind: "process", processID: "bg_stock", exitCode: 0 }, "124 units. token=example")
+    const commandResult = await notice({
+      kind: "persistent_shell", processID: "shell:west", shellID: "west", commandID: "count", exitCode: 3, closed: false,
+    }, "Six units missing.")
+    const report = await notice({
+      kind: "subagent", childSessionID: Identifier.ascending("session"), status: "completed",
+    }, "Carrier confirmed.")
+    const accepted = [request.id, processResult.id, commandResult.id, report.id]
+    const first = await draft(report, accepted)
+    const expected = {
+      userRequest: "Check the shipment.",
+      backgroundResults: {
+        text: "124 units. token=<redacted>\n\nSix units missing.\n\nCarrier confirmed.", coverage: { complete: true },
+      },
+      summary: { totalTools: 0 },
+    }
+    let sent: unknown
+    const result = await evaluateHabitDeliveryGuard({
+      ...delivery(session, report, first),
+      reviewStream: async request => {
+        sent = JSON.parse(request.user)
+        return flagged()
+      },
+    })
+    expect(sent).toMatchObject({ ...expected, turnIdentity: { inputMessageIDs: accepted } })
+    if (result.action !== "intercept") throw new Error("Expected a repair request")
+    const continuation = await block(first, 1, result.review)
+    const repair = await draft(continuation)
+    expect(collectHabitGuardEvidence(delivery(session, continuation, repair))).toMatchObject({
+      ...expected, priorHabitBlocks: 1,
+    })
+  })
+}, 30_000)
+
 test("reviewer receives the scheduled instruction on delivery and repair, separate from operator steering", async () => {
   await withSession(async session => {
     for (const reason of [
