@@ -47,7 +47,7 @@ export async function authorOfficeArtifact(input: Operation) {
       )
       const bytes = await readBoundedFile(output, profile.limits.inputBytes, "authored Office file", input.abort)
       const inspected = await inspectOfficePackage(bytes, format(plan.profile), {
-        includeNumbers: plan.profile === "office.spreadsheet@1",
+        workbookReadback: plan.profile === "office.spreadsheet@1" ? "author" : undefined,
         abort: input.abort,
         timeoutMs: requireOperationBudget(deadline, profile.limits.wallClockMs, input.abort),
       })
@@ -55,7 +55,7 @@ export async function authorOfficeArtifact(input: Operation) {
       if (plan.profile === "office.document@1") {
         await verifyDocumentReadback(plan, native, output, readback)
       } else {
-        await verifySpreadsheetReadback(plan, native, output, readback, inspected.worksheetNumbers)
+        await verifySpreadsheetReadback(plan, native, output, readback, inspected.worksheets)
       }
       const reference = await AttachmentStore.write(currentProjectID, bytes, mime(plan.profile), plan.filename, input.abort)
       requireOperationBudget(deadline, profile.limits.wallClockMs, input.abort)

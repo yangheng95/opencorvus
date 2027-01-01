@@ -79,6 +79,7 @@ Use `data_label_font_size_pt` and `axis_font_size_pt` for legible native chart t
 
 - Supply explicit `column_widths` (1–80 Excel characters or `null` for autofit) wide enough for formatted currency/percentage amounts so previews show zero `###` truncation.
 - Existing workbooks may report `dateSystem: "1904"` during `work_artifact_inspect`; newly authored workbooks always use `"1900"`.
+- When inspecting an existing workbook, read classic cell notes in `content.data.sheets[].comments`. Each note has an address, author and text. Its cell may be blank or absent from the sheet's cell list.
 - Inspection preserves native text. For a numeric formula, check `type: "Number"` and `evaluated: true`. Use `computedValue` for arithmetic and check the stored `cachedValue` separately when present. For example, `=251/7610` may return both as `"0.03298291721419185"` while `value` is `"3.30%"`. Display rounding loses precision.
 - For numeric literals, convert `value` only when it is a nonblank, finite numeric string. Keep zero, blanks and text IDs such as `"0012"` distinct. Use actual numbers when authoring a workbook.
 - For a formula such as `MINIFS`, use `content.data.sheets[].cells[].formula` to review the calculation. The native evaluator returns plain function names. To verify a storage prefix, read `inspection.storedFunctionCounts["_xlfn.MINIFS"]` from the same inspection. Counts cover supported prefixed calls in saved worksheet formulas across the workbook. A shared or spilled formula counts where its expression is stored.

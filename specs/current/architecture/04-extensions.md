@@ -1217,6 +1217,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   工作簿检查在既有受限进程内逐张表解析物理单元格公式。`inspection.storedFunctionCounts` 按已支持的
   工作簿带前缀函数名汇总实际调用次数，共享或溢出公式只计表达式实际保存处。求值器返回的
   `content.data.sheets[].cells[].formula` 保留普通函数名。两项均来自本次读取的原件。
+  只读检查已有 XLSX 时，传统单元格批注按工作簿到工作表、工作表到批注部件的实际关系归属。
+  `content.data.sheets[].comments` 按原始批注给出 `address`、`author` 和 `text`，可指向空白单元格。
+  批注图元仅允许传统单元格注释所需的静态矢量标记（Vector Markup Language，VML），与其他
+  XML 部件共享原有解析上限。创建和交付验证、嵌入工作簿仍按各自已支持的部件检查。
   原生引擎在求值时会删除小写 `_xlfn.` 序列。字符串操作数与筛选文字用原生文本连接保留其值，
   仍逐格比对计算结果及缓存。引用名中有该序列会改变引用目标，作者在相应表达式或显式来源字段
   返回具体错误。未引用的表名、单元格原文与导入检查保留原有数据。

@@ -20,7 +20,7 @@ import {
   TEAM_COLLAB_TOOL_ID,
   WORKER_COMMUNICATION_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
-import { WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
+import { WORK_ARTIFACT_INSPECT_TOOL_ID, WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
 import {
   EXPLORE_PANEL_LEAF_TOOL_IDS,
   MISSION_PANEL_LEAF_TOOL_IDS,
@@ -353,6 +353,7 @@ export const roleAssignments = Object.freeze({
       ...CONTINUOUS_GOAL_TOOL_IDS,
       SKILL_MARKET_TOOL_ID,
       ...missionExecutionGlobal,
+      WORK_ARTIFACT_INSPECT_TOOL_ID,
       "mission_skill",
       ...MISSION_PANEL_LEAF_TOOL_IDS,
       ...NATIVE_MISSION_TRANSPORT_TOOL_IDS,

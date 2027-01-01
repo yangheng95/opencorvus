@@ -57,6 +57,7 @@ export const missionRoutineNames = [
   "wait",
   "webfetch",
   "websearch",
+  "work_artifact_inspect",
   "write",
 ].sort()
 

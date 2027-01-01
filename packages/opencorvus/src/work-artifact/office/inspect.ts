@@ -30,7 +30,7 @@ export async function inspectOfficeArtifact(input: Operation) {
     maxBytes: limits.inputBytes,
   })
   const inspected = await inspectOfficePackage(snapshot.bytes, format(parsed.profile), {
-    includeNumbers: parsed.profile === "office.spreadsheet@1",
+    workbookReadback: parsed.profile === "office.spreadsheet@1" ? "inspect" : undefined,
     abort: input.abort,
     timeoutMs: limits.parserWallClockMs,
   })
@@ -66,7 +66,7 @@ export async function inspectOfficeArtifact(input: Operation) {
             sourcePath,
             sheet.name,
             nodes[index],
-            inspected.worksheetNumbers,
+            inspected.worksheets,
           )),
         })
       return { ...content, data: { ...(content.data as Record<string, unknown>), dateSystem, sheets } }

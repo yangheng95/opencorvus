@@ -48,9 +48,10 @@ universal executable interface.
    `search_code`, `process`), with `toolSurface.allowlist`, `includeTools`, and
    `excludeTools` applied purely within the role's `HarnessGrantSet` and
    suppressing `skill`, `capability_search`, and unreachable Layer 3 tool
-   guidance in lockstep with the resolved tool map. Work includes the authorized
-   read-only `work_artifact_inspect` from the first request so routine Office
-   reads keep the same tool definitions. Heavy specialist and secondary
+   guidance in lockstep with the resolved tool map. Work and Mission include the
+   authorized read-only `work_artifact_inspect` from the first request so both
+   can decode the Office snapshots supplied by `read`. Mission's inspection
+   grant covers reading only. Heavy specialist and secondary
    admin/artifact schemas remain deferred (`browser_session`, `browser_observe`,
    `browser_act`, `browser_eval`, `computer_session`, `computer_discover`,
    `computer_observe`, `computer_act`, `publish_interactive_artifact`,

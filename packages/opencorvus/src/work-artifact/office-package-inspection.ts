@@ -3,6 +3,7 @@ import { OFFICE_PROFILE_LIMITS } from "@/work-artifact/profile-registry"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { parser as xmlParser } from "sax"
 import { countStoredExcelFunctions } from "./office-formula-safety"
+import { WorksheetComment, isWorksheetCommentPart, worksheetCommentIndex } from "./worksheet-comments"
 import path from "node:path"
 import z from "zod"
 
@@ -118,13 +119,17 @@ async function inspectEmbeddedWorkbook(bytes: Buffer, addExpandedBytes: (bytes: 
   }
 }
 
+export const WorkbookReadback = z.enum(["inspect", "author"])
+export type WorkbookReadback = z.infer<typeof WorkbookReadback>
+
 export const OfficePackageInspection = z.object({
   unitCount: z.number(),
   entryCount: z.number(),
   uncompressedBytes: z.number(),
-  worksheetNumbers: z.array(z.object({
+  worksheets: z.array(z.object({
     name: z.string(),
     values: z.record(z.string(), z.number().finite()),
+    comments: z.array(WorksheetComment).optional(),
   })).optional(),
   storedFunctionCounts: z.record(z.string(), z.number().int().positive()).optional(),
 })
@@ -132,7 +137,7 @@ export type OfficePackageInspection = z.infer<typeof OfficePackageInspection>
 
 /** The worksheet part name is a relationship target, not a sheet ordinal.
  * Resolve it from the exact same bounded package as the cell values. */
-function workbookNumberIndex() {
+function workbookIndex() {
   const sheets = new Map<string, string>()
   const targets = new Map<string, string>()
   const parts = new Map<string, Record<string, number>>()
@@ -164,13 +169,15 @@ function workbookNumberIndex() {
       }
       xml.write(text).close()
     },
-    resolve() {
-      return [...sheets].map(([name, id]) => {
+    resolve(notes?: ReturnType<typeof worksheetCommentIndex>) {
+      const worksheets = [...sheets].map(([name, id]) => {
         const target = targets.get(id)
         const values = target && parts.get(target)
         if (!values) throw new Error(`Missing physical worksheet for ${name}`)
-        return { name, values }
+        return { name, values, comments: notes?.resolve(target) }
       })
+      notes?.finish()
+      return worksheets
     },
   }
 }
@@ -228,7 +235,7 @@ export async function inspectOfficePackageUnsafe(
   assertSafeImageBytes: (bytes: Buffer, label: string) => Promise<void>,
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  includeNumbers = false,
+  workbookReadback?: WorkbookReadback,
 ): Promise<OfficePackageInspection> {
   if (bytes.byteLength > OFFICE_PROFILE_LIMITS.inputBytes)
     throw new Error(`Office package exceeds ${OFFICE_PROFILE_LIMITS.inputBytes} bytes`)
@@ -240,7 +247,8 @@ export async function inspectOfficePackageUnsafe(
     }
     const names = new Set<string>()
     const normalizedNames = new Set<string>()
-    const numbers = format === "xlsx" && includeNumbers ? workbookNumberIndex() : undefined
+    const workbook = format === "xlsx" && workbookReadback ? workbookIndex() : undefined
+    const notes = workbook && workbookReadback === "inspect" ? worksheetCommentIndex() : undefined
     const storedFunctions = format === "xlsx" ? new Map<string, number>() : undefined
     let uncompressedBytes = 0
     for (const entry of entries) {
@@ -265,7 +273,7 @@ export async function inspectOfficePackageUnsafe(
         format === "pptx"
           ? isSupportedCreatedPptxPart(name)
           : format === "xlsx"
-            ? isSupportedCreatedWorkbookPart(name)
+            ? isSupportedCreatedWorkbookPart(name) || (notes && isWorksheetCommentPart(name))
             : name === "[Content_Types].xml" ||
               name === "_rels/.rels" ||
               /^docProps\/(?:app|core|custom)\.xml$/.test(name) ||
@@ -284,7 +292,8 @@ export async function inspectOfficePackageUnsafe(
       if (entry.uncompressedSize > MAX_UNCOMPRESSED_BYTES - uncompressedBytes) {
         throw new Error(`Office package uncompressed content exceeds ${MAX_UNCOMPRESSED_BYTES} bytes`)
       }
-      const entryLimit = /\.(xml|rels)$/i.test(name)
+      const isXml = /\.(xml|rels|vml)$/i.test(name)
+      const entryLimit = isXml
         ? MAX_XML_PART_BYTES
         : /^(?:ppt\/|word\/)?media\//.test(name)
           ? MAX_IMAGE_BYTES
@@ -296,7 +305,7 @@ export async function inspectOfficePackageUnsafe(
         }
       }
       const data = await readZipEntryBounded({ entry, name: `Office package/${name}`, entryLimit, addExpandedBytes })
-      if (/\.(xml|rels)$/i.test(name)) {
+      if (isXml) {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(data)
         if (/<!DOCTYPE|<!ENTITY/i.test(text)) {
           throw new Error(`Office package contains a document type or entity declaration: ${name}`)
@@ -310,11 +319,12 @@ export async function inspectOfficePackageUnsafe(
         ) {
           throw new Error(`Office package declares unsupported executable, macro, OLE, or ActiveX content: ${name}`)
         }
-        if (name === "xl/workbook.xml") numbers?.readWorkbook(text)
-        if (name === "xl/_rels/workbook.xml.rels") numbers?.readRelationships(text)
+        if (name === "xl/workbook.xml") workbook?.readWorkbook(text)
+        if (name === "xl/_rels/workbook.xml.rels") workbook?.readRelationships(text)
+        notes?.read(name, text)
         if (storedFunctions && worksheetPart.test(name)) {
-          const values = collectWorksheetFacts(text, storedFunctions, Boolean(numbers))
-          numbers?.recordPart(name, values)
+          const values = collectWorksheetFacts(text, storedFunctions, Boolean(workbook))
+          workbook?.recordPart(name, values)
         }
       }
       if (/^(?:ppt\/|word\/)?media\//.test(name)) {
@@ -344,7 +354,7 @@ export async function inspectOfficePackageUnsafe(
       unitCount,
       entryCount: entries.length,
       uncompressedBytes,
-      ...(numbers && { worksheetNumbers: numbers.resolve() }),
+      ...(workbook && { worksheets: workbook.resolve(notes) }),
       ...(storedFunctions ? { storedFunctionCounts: Object.fromEntries(storedFunctions) } : {}),
     }
   } finally {

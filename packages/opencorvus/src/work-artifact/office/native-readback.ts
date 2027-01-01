@@ -4,6 +4,7 @@ import { type OfficeRuntimeDependencies, createOfficeRunner, WorkArtifactRuntime
 import { Profile } from "./primitives"
 import { WorkArtifactProfileRegistry, OFFICE_SPREADSHEET_PLAN_LIMITS } from "../profile-registry"
 import { NativeOfficeChart } from "../office-chart"
+import type { OfficePackageInspection } from "../office-package-inspection"
 
 export type Operation = {
   raw: unknown
@@ -108,11 +109,11 @@ export async function readOfficeSpreadsheetSheet(
   filename: string,
   sheetName: string,
   node: unknown,
-  numbers: readonly { name: string; values: Record<string, number> }[] | undefined,
+  worksheets: OfficePackageInspection["worksheets"],
 ) {
   const sheet = NativeSheet.parse(node)
   if (sheet.path !== `/${sheetName}`) throw new Error("Office spreadsheet returned a different worksheet identity")
-  const stored = numbers?.find((item) => item.name === sheetName)
+  const stored = worksheets?.find((item) => item.name === sheetName)
   if (!stored) throw new Error(`Office spreadsheet is missing stored worksheet ${sheetName}`)
   const cells = readOfficeSpreadsheetCells(sheet, sheetName, stored.values)
   const paths = sheet.children
@@ -129,7 +130,7 @@ export async function readOfficeSpreadsheetSheet(
     if (chart.path !== chartPath) throw new Error("Office spreadsheet returned an invalid chart path")
     charts.push(chart)
   }
-  return { cells, charts }
+  return { cells, charts, ...(stored.comments && { comments: stored.comments }) }
 }
 
 export async function readOfficeDocumentBody(

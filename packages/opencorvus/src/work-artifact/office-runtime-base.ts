@@ -24,7 +24,9 @@ import {
 } from "./runtime/runtime-lock"
 import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manifest"
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
-import { MAX_IMAGE_BYTES, OfficePackageInspection, inspectOfficePackageUnsafe as inspectPackage } from "./office-package-inspection"
+import {
+  MAX_IMAGE_BYTES, OfficePackageInspection, inspectOfficePackageUnsafe as inspectPackage, type WorkbookReadback,
+} from "./office-package-inspection"
 export * from "./office-runtime-result"
 
 export const OFFICECLI_INACTIVITY_TIMEOUT_MS = 45_000
@@ -438,15 +440,15 @@ export function createOfficeRunner(
 export async function inspectOfficePackageUnsafe(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  includeNumbers = false,
+  workbookReadback?: WorkbookReadback,
 ): Promise<OfficePackageInspection> {
-  return inspectPackage(assertSafeImageBytes, bytes, format, includeNumbers)
+  return inspectPackage(assertSafeImageBytes, bytes, format, workbookReadback)
 }
 
 export async function inspectOfficePackage(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  options: { abort?: AbortSignal; timeoutMs?: number; includeNumbers?: boolean } = {},
+  options: { abort?: AbortSignal; timeoutMs?: number; workbookReadback?: WorkbookReadback } = {},
 ): Promise<OfficePackageInspection> {
   const timeoutMs = Math.min(
     options.timeoutMs ?? OFFICE_PROFILE_LIMITS.parserWallClockMs,
@@ -461,10 +463,10 @@ export async function inspectOfficePackage(
     env: {
       OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR: "1",
       OPENCORVUS_INTERNAL_WORK_ARTIFACT_FORMAT: format,
-      OPENCORVUS_INTERNAL_WORK_ARTIFACT_NUMBERS: options.includeNumbers ? "1" : "0",
+      OPENCORVUS_INTERNAL_WORK_ARTIFACT_WORKBOOK: options.workbookReadback ?? "",
     },
     timeoutMs,
-    maxOutputBytes: options.includeNumbers ? OFFICE_PROFILE_LIMITS.outputBytes : 1024 * 1024,
+    maxOutputBytes: options.workbookReadback ? OFFICE_PROFILE_LIMITS.outputBytes : 1024 * 1024,
     input: (async function* () {
       yield bytes
     })(),
