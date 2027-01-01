@@ -70,7 +70,7 @@ test("the implicit root reports invalid session input as one JSON event", () => 
   expect(result.exitCode).toBe(1)
   expect(JSON.parse(result.stdout.toString())).toMatchObject({
     type: "error",
-    error: { data: { message: local("--session requires a valid session ID", "--session 需要有效的会话标识") } },
+    error: { name: "TypeError", data: { message: local("Invalid --session: Invalid canonical session identifier", "无效的 --session：会话标识格式无效") } },
   })
 })
 

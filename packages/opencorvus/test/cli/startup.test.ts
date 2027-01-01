@@ -99,7 +99,7 @@ for (const state of ["empty", "populated"]) {
       const session = invoke(["run", "--format=json", "--session="], 1)
       expect(JSON.parse(session.stdout)).toMatchObject({
         type: "error",
-        error: { data: { message: local("--session requires a valid session ID", "--session 需要有效的会话标识") } },
+        error: { name: "TypeError", data: { message: local("Invalid --session: Invalid canonical session identifier", "无效的 --session：会话标识格式无效") } },
       })
     },
     60_000,

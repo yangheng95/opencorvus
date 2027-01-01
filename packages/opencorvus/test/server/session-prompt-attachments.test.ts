@@ -28,6 +28,8 @@ import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { WriteTool } from "../../src/tool/write"
+import { FileTime } from "../../src/file/time"
+import { FileWriteConflictError } from "../../src/file/content-revision"
 import { Tool } from "../../src/tool/tool"
 import { withTimeout } from "../../src/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -506,6 +508,7 @@ for (const [representation, filename, mime, bytes] of [
         const changed = Buffer.concat([bytes, Buffer.from("external update")])
         await fs.writeFile(target, changed)
         await fs.utimes(target, before.atime, before.mtime)
+        expect(() => FileTime.assert(session.id, target, changed)).toThrow(FileWriteConflictError)
         const outcome = await (await WriteTool.init())
           .execute(
             { filePath: target, content: "replacement" },
@@ -521,7 +524,7 @@ for (const [representation, filename, mime, bytes] of [
             },
           )
           .catch(error => error)
-        expect(outcome).toMatchObject({ name: "FileWriteConflictError", data: { path: target } })
+        expect(outcome).toMatchObject({ name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: 5 })
         expect(await fs.readFile(target)).toEqual(changed)
       }
     })
@@ -638,7 +641,7 @@ test("run rejects ambiguous or unavailable session targets before submitting inp
     })
     expect(errors).toMatchObject([
       { type: "error", error: { data: { message: "Cannot combine --continue and --session" } } },
-      { type: "error", error: { data: { message: "--session requires a valid session ID" } } },
+      { type: "error", error: { name: "TypeError", data: { message: "Invalid --session: Invalid canonical session identifier" } } },
       { type: "error", error: { data: { message: "No root session to fork in this project" } } },
     ])
   })
