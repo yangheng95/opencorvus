@@ -28,7 +28,7 @@ import {
   type ForkedSessionResponse,
   forkConversationSession,
   listConversationForks,
-  loadTurnForkDraftAttachments,
+  loadTurnForkDraft,
 } from "../services/session-fork"
 import {
   isConversationForkPendingForSession,
@@ -218,28 +218,29 @@ export async function forkWorkLedgerChat(
     }
     if (!isApiAuthorityCurrent(authority)) return
     refreshWorkLedgerViews(forkCompletion(forked.id, row.experience, origin, forkSelection()).change)
-    const initialDraft = options.initialDraft?.trim()
-    let initialAttachments: Awaited<ReturnType<typeof loadTurnForkDraftAttachments>> = []
+    let draft: Awaited<ReturnType<typeof loadTurnForkDraft>> = { text: options.initialDraft?.trim() ?? "" }
     let attachmentRestoreFailed = false
     if (options.messageID && !options.throughMessageID) {
       try {
-        initialAttachments = await loadTurnForkDraftAttachments({
+        draft = await loadTurnForkDraft({
           sessionID: row.sessionID,
           messageID: options.messageID,
           directory: row.directory,
           targetDirectory: forked.directory,
+          displayedText: draft.text,
           authority,
         })
       } catch {
         attachmentRestoreFailed = true
       }
     }
-    if (options.sourceDraft || initialDraft || initialAttachments.length > 0) {
+    if (options.sourceDraft || draft.text || draft.attachments?.length || draft.quotation) {
       await transferForkDraft(
         options.sourceDraft,
         workspaceComposerDraftKey("", forked.id, forked.directory),
-        initialDraft ?? "",
-        initialAttachments,
+        draft.text,
+        draft.attachments,
+        draft.quotation,
       )
     }
     if (!isApiAuthorityCurrent(authority) || !sameForkSelection(origin, forkSelection())) return
@@ -250,7 +251,7 @@ export async function forkWorkLedgerChat(
       forkedID: forked.id,
       selecting,
       focusOrigin,
-      initialDraft,
+      initialDraft: draft.text,
     })
     if (attachmentRestoreFailed && isApiAuthorityCurrent(authority)) {
       void showAppDialog({

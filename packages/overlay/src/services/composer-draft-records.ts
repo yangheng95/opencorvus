@@ -455,6 +455,7 @@ export function transferForkDraft(
   target: string,
   initialDraft: string,
   initialAttachments?: readonly ComposerDraftAttachment[],
+  quotation?: Quotation,
 ) {
   const text = initialDraft.trim()
   const attachments = (initialAttachments ?? [])
@@ -473,9 +474,10 @@ export function transferForkDraft(
     }
     const next = { ...records }
     if (source) delete next[source.key]
-    if (text || attachments.length > 0) {
+    if (text || attachments.length > 0 || quotation) {
       next[target] = {
         text,
+        ...(quotation ? { quotation, quotationEpoch: randomUUID() } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         draftEpoch: randomUUID(),
         updated: Date.now(),

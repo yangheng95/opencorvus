@@ -1,8 +1,11 @@
 import { createSignal } from "solid-js"
+import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { DIRECTORY_REFERENCE_MIME } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
-import type { ComposerDraftAttachment } from "./composer-draft-records"
+import type { ComposerDraftAttachment, ComposerDraftEntry } from "./composer-draft-records"
+import { commandQuotation } from "./quotation"
+import { sessionUserInput } from "../utils/message-part"
 import type { CardNode } from "../store/card-tree"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
@@ -171,22 +174,48 @@ export function extractTurnForkDraftAttachments(
   return attachments
 }
 
-export async function loadTurnForkDraftAttachments(input: {
+export function turnForkDraft(
+  { info, parts }: SessionMessageResponse,
+  displayedText: string,
+  targetDirectory: string,
+): Pick<ComposerDraftEntry, "text" | "attachments" | "quotation"> {
+  const input = sessionUserInput(info, info.id)
+  if (input?.surface !== "session.command") {
+    return { text: displayedText, attachments: extractTurnForkDraftAttachments(parts, targetDirectory) }
+  }
+
+  // The command resolves its own files when submitted. Only indexed uploads
+  // were attached by the author, even when both files have the same URL.
+  const uploads = parts.filter(part => part.type === "file" && part.presentation === "attachment-index")
+  const texts = parts.filter(part => part.type === "text" && part.kind !== "context")
+  const quote = texts.length === 2 ? texts[1] : undefined
+  return {
+    text: input.literalText,
+    attachments: extractTurnForkDraftAttachments(uploads, targetDirectory),
+    quotation: quote?.type === "text" ? commandQuotation(quote.text, info.sessionID, info.id) : undefined,
+  }
+}
+
+export async function loadTurnForkDraft(input: {
   sessionID: string
   messageID: string
   directory: string
   targetDirectory: string
+  displayedText: string
   authority?: ApiAuthority
-}): Promise<ComposerDraftAttachment[]> {
+}) {
   const path = directoryScopedPath(
     `session/${encodeURIComponent(input.sessionID)}/message/${encodeURIComponent(input.messageID)}`,
     input.directory,
     "load fork source message",
   )
-  const response = await apiJson<{ parts?: unknown[] }>(path, {
+  const response = await apiJson<SessionMessageResponse>(path, {
     authority: input.authority,
   })
-  return extractTurnForkDraftAttachments(response?.parts, input.targetDirectory)
+  if (response.info.sessionID !== input.sessionID || response.info.id !== input.messageID || response.info.role !== "user") {
+    throw new Error("Unexpected source message for turn fork")
+  }
+  return turnForkDraft(response, input.displayedText, input.targetDirectory)
 }
 
 export function resolveTurnForkBoundary(

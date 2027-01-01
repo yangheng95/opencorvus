@@ -34,6 +34,23 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { requireTimelineOrderKey } from "./timeline-order"
 
+/** The persisted literal input, before command expansion or diagnostic truncation. */
+export function sessionUserInput(info: { role?: unknown; extra?: unknown }, messageID: string) {
+  if (info.role !== "user" || info.extra === undefined) return
+  const label = `Session message ${messageID}.info.extra`
+  if (!isRecord(info.extra)) throw new Error(`${label} must be an object`)
+  const marker = info.extra.project_memory_user_input
+  if (marker === undefined) return
+  const path = `${label}.project_memory_user_input`
+  if (!isRecord(marker)) throw new Error(`${path} must be an object`)
+  if (marker.version !== 1) throw new Error(`${path}.version must be 1`)
+  if (typeof marker.surface !== "string" || !marker.surface.trim()) {
+    throw new Error(`${path}.surface must be a non-empty string`)
+  }
+  if (typeof marker.literalText !== "string") throw new Error(`${path}.literalText must be a string`)
+  return { surface: marker.surface, literalText: marker.literalText }
+}
+
 /** Pending delivery belongs to each canonical user input, not its Session's activity. */
 export function countPendingUserInputs(messages: Iterable<{ role?: unknown; pendingDelivery?: unknown }>): number {
   let count = 0

@@ -1,4 +1,6 @@
 import { transferForkDraft } from "../src/services/composer-draft-records"
+import { turnForkDraft } from "../src/services/session-fork"
+import { formatQuotation } from "../src/services/quotation"
 import { useDraftRecord } from "./fixtures/draft-record"
 import { describe, expect, test } from "bun:test"
 import {
@@ -27,6 +29,38 @@ const seedDrafts = useDraftRecord()
 
 
 describe("composer draft records", () => {
+  test("editing a command transfers its full invocation, manual uploads and separate quote as one draft", async () => {
+    seedDrafts({})
+    const literalText = `/dispatch b "第 2 场" ${"校对".repeat(150)}`
+    const owner = { sessionID: "ses_source", messageID: "msg_command" }
+    const quotation = { ...owner, text: "2 箱\n\n> 复核" }
+    const template = "Dispatch @a.txt"
+    const file = { ...owner, type: "file" as const, filename: "a.txt", mime: "text/plain", url: "/attachment/prj_a/a.txt" }
+    const draft = turnForkDraft({
+      info: {
+        sessionID: owner.sessionID, id: owner.messageID, role: "user", author: "user", orderKey: "1",
+        agent: "work", model: { providerID: "local", modelID: "test" }, time: { created: 1 },
+        extra: { project_memory_user_input: { version: 1, surface: "session.command", literalText } },
+      },
+      parts: [
+        { ...owner, id: "template", orderKey: "1", type: "text", text: template },
+        { ...owner, id: "capture", orderKey: "2", type: "text", kind: "context", text: "Original material" },
+        { ...file, id: "expanded", orderKey: "3" },
+        { ...file, id: "manual", orderKey: "4", presentation: "attachment-index" },
+        { ...file, id: "next", orderKey: "5", presentation: "attachment-index", filename: "b.txt" },
+        { ...owner, id: "quote", orderKey: "6", type: "text", text: formatQuotation(quotation) },
+      ],
+    }, template, "D:/show")
+    await transferForkDraft(undefined, "session:edit", draft.text, draft.attachments, draft.quotation)
+    const record = composerDraftStore.drafts["session:edit"]!
+    expect(record.text).toBe(literalText)
+    expect(record.quotation).toEqual(quotation)
+    expect(record.quotationEpoch).toEqual(expect.any(String))
+    expect(record.attachments?.map(item => [item.filename, item.directory])).toEqual([
+      ["a.txt", "D:/show"], ["b.txt", "D:/show"],
+    ])
+  })
+
   test("one fork receipt transfers the captured command to its new session", async () => {
     seedDrafts({ source: { text: "/fork next", draftEpoch: "one", updated: 1 } })
     const revision = captureComposerDraftRevision("source")!

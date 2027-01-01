@@ -3979,7 +3979,14 @@ isolated-worktree fork actions, turn-level `ConversationTurnControl` fork ("Fork
 from here" on completed assistant replies via `throughMessageID`; "Fork & edit from
 here" on user messages via `messageID` with composer draft prefill), composer
 `/fork [prompt]`, Command Palette fork actions, and bidirectional
-`SessionForkLineagePill` navigation between source and child forks. Shared
+`SessionForkLineagePill` navigation between source and child forks.
+When editing a `session.command` turn, the persisted literal invocation supplies
+the editable command, including quoted arguments. The template expansion and
+its captured resources remain in the original history. Submitting the edited
+command resolves the template again. Only manual `attachment-index` parts
+travel with the command, in order, together with any separately formatted
+quotation anchored to the saved user message. The draft commits these together.
+Shared
 title formatting always provides a base and full title, including after a
 fork is renamed. User titles retain their original text. A generated fork
 number remains a separately localized suffix. Task and

@@ -41,6 +41,15 @@ describe("Round 18 (Slice BT) pure-logic overlay contracts", () => {
         directory: "D:/repo/worktree",
       },
       {
+        url: `/attachment/prj_123/${sha}.md`,
+        mime: "text/markdown",
+        filename: "README.md",
+        kind: "file",
+        size: 0,
+        sha,
+        directory: "D:/repo/worktree",
+      },
+      {
         url: `/attachment/prj_123/${"b".repeat(64)}.json`,
         mime: DIRECTORY_REFERENCE_MIME,
         filename: "docs",
