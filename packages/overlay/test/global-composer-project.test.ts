@@ -110,6 +110,8 @@ test("concurrent attachment inputs share one admission, anonymous Project and co
 test("a shared cancelled decision returns AbortError to every input and retains its original facts", async () => {
   installTransport()
   await openFileEditor("draft.md", { directory: "D:/owned/previous" })
+  const historyID = selectedFileTarget()?.historyID
+  expect(historyID).toEqual(expect.any(String))
   unregister = registerFileEditorBeforeNavigate({ confirmLeave: async () => null, getRevision: () => 0, isBusy: () => false, isDirty: () => true })
   const origin = boardStore.selectEpoch
   const first = resolveGlobalComposerProject({ kind: "attachment", selectionEpoch: origin }).promise
@@ -119,7 +121,7 @@ test("a shared cancelled decision returns AbortError to every input and retains 
     { status: "rejected", reason: { name: "AbortError" } },
   ])
   expect({ file: selectedFileTarget(), epoch: boardStore.selectEpoch, directory: activeDirectory() }).toEqual({
-    file: { path: "draft.md", directory: "D:/owned/previous" },
+    file: { path: "draft.md", directory: "D:/owned/previous", historyID },
     epoch: origin,
     directory: "",
   })
@@ -300,6 +302,10 @@ test("a live upload follows its own admission epoch and remains current after it
   })
   response.resolve({ directory: DIRECTORY })
   expect(await operation.promise).toEqual({ directory: DIRECTORY, selectionEpoch: origin + 1 })
+  expect({ count: uploads.count(), current: uploads.isCurrent(token) }).toEqual({ count: 1, current: true })
+  uploads.finish(token)
+  expect(uploads.count()).toBe(0)
+
   const source = {
     kind: "session" as const,
     id: "current",
@@ -307,11 +313,9 @@ test("a live upload follows its own admission epoch and remains current after it
     sessionKind: "conversation" as const,
     experience: "work" as const,
   }
+  expect(await requestWorkspaceSelection(source)).toEqual({ kind: "admitted", epoch: origin + 2 })
   setBoardStore({ selectedSource: source, board: sessionBoard(source.id) })
   expect(await requestWorkspaceSelection(source)).toEqual({ kind: "unchanged" })
-  expect({ count: uploads.count(), current: uploads.isCurrent(token) }).toEqual({ count: 1, current: true })
-  uploads.finish(token)
-  expect(uploads.count()).toBe(0)
 })
 
 test("a rejected operation remains an observable named rejection with terminal currentness", async () => {

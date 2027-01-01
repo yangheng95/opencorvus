@@ -108,6 +108,7 @@ export function resolveGlobalComposerProject(request: GlobalComposerProjectReque
           const directory = await createAnonymousProject(authority)
           assertComposerProjectAllocationCurrent(owner)
           const activated = await applyDirectory(directory, {
+            openProjectHome: request.kind === "attachment",
             save: false,
             persist: false,
             restoreWorkspace: false,

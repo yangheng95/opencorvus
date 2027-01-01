@@ -2679,6 +2679,9 @@ source while retaining the independently scoped file owner and tools.
 
 Concurrent global Composer attachments share the existing single allocation
 owner across admission, anonymous Project creation and complete activation.
+When an attachment creates the Project, activation navigates to its Project
+home in the current tab. Refresh and history replay use that directory to
+restore the draft even when a different Project was last saved in settings.
 Anonymous Project creation and both global and project-scoped conversation
 creation await the server's mutation receipt. The ordinary read deadline
 cannot settle these writes. Explicit cancellation, authority and selection
