@@ -56,6 +56,39 @@ afterEach(async () => {
 })
 
 describe("Mission status snapshot", () => {
+  test("the dispatched Mission keeps the ordered opening request across follow-ups", async () => {
+    await using project = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const mission = await ensureMissionSession({
+          missionID: "opening-request",
+          defaultCwd: project.path,
+          productPillar: "work",
+          heldExpertSquadIDs: ["base"],
+        })
+        const created = Date.now()
+        for (const [turn, parts] of [["  核对退库  ", "分站列出余件"], ["补充两件"]].entries()) {
+          const message = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: mission.id,
+            role: "user",
+            author: "user",
+            time: { created: created + turn },
+            agent: "mission",
+            model: { providerID: "test", modelID: "test" },
+          })
+          for (const text of parts) {
+            await Session.updatePart({
+              id: Identifier.ascending("part"), sessionID: mission.id, messageID: message.id, type: "text", text,
+            })
+          }
+        }
+        expect(missionRecord(mission).requestText).toBe("核对退库\n分站列出余件")
+      },
+    })
+  })
+
   test("reports an executing Mission before its first child Task exists", () => {
     const snapshot = missionStatusSnapshot({
       missionID: "mission-1",

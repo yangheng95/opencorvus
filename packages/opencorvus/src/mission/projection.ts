@@ -185,11 +185,14 @@ function projectMissionTasks(session: MissionSession) {
 }
 
 function missionInitialRequestText(sessionID: string): string | undefined {
+  // Resolve the opening message before filtering by type. Otherwise SQLite
+  // can scan the full text-part index once per Mission on every list read.
   const rows = Database.use((db) =>
     db.all<{ text: string | null }>(sql`
-      SELECT json_extract(p.data, '$.text') AS text
-      FROM part AS p
-      WHERE p.message_id = (
+      WITH opening_parts AS MATERIALIZED (
+        SELECT id, time_created, data
+        FROM part
+        WHERE message_id = (
           SELECT m.id
           FROM message AS m
           WHERE m.session_id = ${sessionID}
@@ -197,7 +200,10 @@ function missionInitialRequestText(sessionID: string): string | undefined {
           ORDER BY m.time_created ASC, m.id ASC
           LIMIT 1
         )
-        AND json_extract(p.data, '$.type') = 'text'
+      )
+      SELECT json_extract(p.data, '$.text') AS text
+      FROM opening_parts AS p
+      WHERE json_extract(p.data, '$.type') = 'text'
         AND coalesce(json_extract(p.data, '$.synthetic'), 0) <> 1
       ORDER BY p.time_created ASC, p.id ASC
     `),
