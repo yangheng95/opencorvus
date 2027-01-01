@@ -133,6 +133,11 @@ export function sessionInboxEdits(sessionID: string): readonly InboxEdit[] {
   return sessionInboxStore.edits[sessionID] ?? []
 }
 
+// Edits can outlive both the mounted queue and the original pending row.
+export function hasUnsavedInboxEdits(): boolean {
+  return Object.values(sessionInboxStore.edits).some(edits => edits.some(edit => edit.text !== edit.original))
+}
+
 export function editInboxDraft(entry: SessionInboxEntry, text = entryEditableText(entry)): void {
   setSessionInboxStore(produce<SessionInboxStoreState>((draft) => {
     const list = draft.edits[entry.sessionID] ??= []

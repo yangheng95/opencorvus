@@ -1,6 +1,7 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
+import { trackUnsavedExitGuard } from "../services/unsaved-exit-guard"
 import {
   isMissionDraftEditDirty,
   loadEditableMissionDraft,
@@ -83,6 +84,8 @@ export function MissionDraftEditDialog(props: {
     const current = savedReview()
     return current?.kind === "confirmed" ? current.text : props.target?.expectedRequest
   }
+  const hasUnsavedChanges = () => Boolean(props.target) && isMissionDraftEditDirty(request(), expectedRequest())
+  trackUnsavedExitGuard("mission:edit", hasUnsavedChanges)
   const staticValidationIssue = () =>
     missionDraftEditValidationIssue({
       request: request(),
@@ -180,7 +183,7 @@ export function MissionDraftEditDialog(props: {
   const close = () => {
     if (saving()) return
     if (leaving()) return keepEditing()
-    if (!isMissionDraftEditDirty(request(), expectedRequest())) return props.onClose()
+    if (!hasUnsavedChanges()) return props.onClose()
     const currentGeneration = generation
     setLeaving(true)
     queueMicrotask(() => {

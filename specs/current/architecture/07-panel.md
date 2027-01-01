@@ -2819,7 +2819,11 @@ Confirmed Stop retires its matching retry identity while preserving unaccepted
 prose. A Task follow-up uses its original business request ID for the accepted
 Message and ingress even after the Message moves to the Orchestrator Session.
 
-The registered file owner exposes its existing dirty memo for browser exit.
+Page exit checks the registered file owner, settings drafts, Mission creation
+and request edits, and pending-message edits across sessions. Mission forms use
+their existing local close decisions. A changed queue edit still needs protection
+when another window has removed or sent its original message. Each source
+releases its own registration when its changes are resolved.
 Only dirty pages register cancellable beforeunload confirmation. Actual page
 destruction runs the one idempotent teardown on non-cached pagehide; browser Stay
 and cached page preservation keep the mounted root, listeners and draft live.

@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 
 const [dirtyGuardKeys, setDirtyGuardKeys] = createSignal<ReadonlySet<string>>(new Set())
 
@@ -19,12 +19,17 @@ export function setUnsavedExitGuardState(key: string, dirty: boolean): void {
   })
 }
 
+export function trackUnsavedExitGuard(key: string, dirty: () => boolean): void {
+  createEffect(() => setUnsavedExitGuardState(key, dirty()))
+  onCleanup(() => setUnsavedExitGuardState(key, false))
+}
+
 export function hasUnsavedSettingsDrafts(): boolean {
-  return dirtyGuardKeys().size > 0
+  return [...dirtyGuardKeys()].some(key => key.startsWith("settings:"))
 }
 
 export function hasUnsavedPageChanges(hasDirtyFiles: boolean): boolean {
-  return hasDirtyFiles || hasUnsavedSettingsDrafts()
+  return hasDirtyFiles || dirtyGuardKeys().size > 0
 }
 
 export function activeUnsavedExitGuardKeys(): readonly string[] {

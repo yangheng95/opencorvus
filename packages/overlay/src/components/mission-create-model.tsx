@@ -8,6 +8,7 @@ import { reasoningEffortLabel } from "../services/reasoning-effort"
 import { modelOptionLabel } from "./settings/scheduled-automations/model"
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
+import { trackUnsavedExitGuard } from "../services/unsaved-exit-guard"
 import { t } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import type { SegmentedControlOption } from "./ui/SegmentedControl"
@@ -145,6 +146,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         !sameSelection(expertSquadIDs(), defaultSquads()),
     )
   }
+
+  trackUnsavedExitGuard("mission:create", () => props.open && hasUnsavedChanges())
 
   function cancelLeave(): void {
     setLeaving(false)
