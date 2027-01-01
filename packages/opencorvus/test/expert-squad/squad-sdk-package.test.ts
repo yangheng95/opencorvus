@@ -313,6 +313,37 @@ describe("Generate Expert Squads expert squad", () => {
     })
   })
 
+  test("installs unordered scheduler, member and set grants as canonical executable projections", async () => {
+    await using project = await memoryDirectory()
+    const { tool_input: blueprint } = JSON.parse(
+      await readFile(path.join(packageRoot, "skills", "authoring", "references", "definition-contract.json"), "utf8"),
+    )
+    const method = "capability:skill:package:source-backed-briefing:source-backed-briefing%2Fshared%2Fmethod"
+    const loader = "capability:tool:platform:tool-registry:skill"
+    const set = "capability:capability_set:package:source-backed-briefing:method"
+    const transport = "capability:capability_set:platform:tool-registry:scheduler-transport"
+    const dispatch = "capability:tool:platform:tool-registry:dispatch_agents"
+    const manage = "capability:tool:platform:tool-registry:manage_task"
+    blueprint.capability_sets = { method: { description: "Briefing method and loader", member_refs: [loader, method] } }
+    blueprint.scheduler.capability_refs = [manage, dispatch, transport, set]
+    blueprint.agents["briefing-planner"].capability_refs = [loader, method]
+    const parsed = ExpertSquadAuthorParameters.parse(blueprint)
+    const receipt = await Instance.provide({
+      directory: project.path,
+      fn: () => authorProjectExpertSquad(parsed, { taskID: "task_grants", sessionID: "session_grants" }),
+    })
+    const { manifest } = await ExpertSquadRegistry.loadPackage(receipt.targetRoot)
+    expect(manifest.capability_projection.scheduler.capability_refs).toEqual([set, transport, dispatch, manage])
+    expect(manifest.capability_projection.agents["briefing-planner"]!.capability_refs).toEqual([method, loader])
+    expect(manifest.capability_sets.method!.member_refs).toEqual([method, loader])
+    expect(schedulerCapabilityGrants(manifest).builtInToolIDs).toEqual(
+      expect.arrayContaining(["dispatch_agents", "manage_task", "skill", "artifact_read"]),
+    )
+    expect(blueprint.scheduler.capability_refs).toEqual([manage, dispatch, transport, set])
+    blueprint.scheduler.capability_refs.push(dispatch)
+    expect(() => ExpertSquadAuthorParameters.parse(blueprint)).toThrow("capability_refs repeats")
+  })
+
   test("is available from a clean project catalog as an embedded system package", async () => {
     await using project = await memoryDirectory()
     const generatedSquads = await PromptProfileResolver.settingsDetail({

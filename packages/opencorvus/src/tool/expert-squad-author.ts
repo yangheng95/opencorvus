@@ -22,7 +22,13 @@ import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
 import { expertSquadGenerationAuthority, type ExpertSquadGenerationTrace } from "@/expert-squad/installation-metadata"
 
-const AuthoringCapabilityRefs = ExpertSquadProjectionCapabilitiesSchema.shape.capability_refs
+// A blueprint grants a set. Order its encoded refs before the SDK checks the
+// manifest, preserving every entry so duplicates remain validation errors.
+function authoringRefs(schema: typeof ExpertSquadProjectionCapabilitiesSchema.shape.capability_refs) {
+  return z.array(schema.element).overwrite((refs) => refs.sort()).pipe(schema)
+}
+
+const AuthoringCapabilityRefs = authoringRefs(ExpertSquadProjectionCapabilitiesSchema.shape.capability_refs)
   .default([])
   .describe(
     "Canonical encoded leaf or one-level capability-set refs granted to this role. base_role grants nothing. Each Skill requires capability:tool:platform:tool-registry:skill and its required_tools in the same role, directly or via a supported set. Task transport grants neither the loader nor scheduler dispatch and management. Supply package files in extra_files.",
@@ -68,7 +74,12 @@ export const ExpertSquadAuthorParameters = z
     artifact_publishers: ExpertSquadArtifactPublishersSchema.optional().describe(
       "Exact formal Artifact types mapped to this package's projected Tool CapabilityRef; null reserves a Host-owned type. Undeclared types retain the generic publication contract.",
     ),
-    capability_sets: ExpertSquadCapabilitySetsSchema.default({}),
+    capability_sets: z.record(
+      ExpertSquadCapabilitySetsSchema.keyType,
+      ExpertSquadCapabilitySetsSchema.valueType.extend({
+        member_refs: authoringRefs(ExpertSquadCapabilitySetsSchema.valueType.shape.member_refs),
+      }),
+    ).default({}),
     expected_current_package_digest: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
