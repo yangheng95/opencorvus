@@ -76,6 +76,29 @@ test("editor endpoints check saved and draft TypeScript and resolve real imports
     totalWarnings: 0,
     files: [{ path: file, errors: 1, diagnostics: [{ ...issue, line: 2 }] }],
   })
+  await write("desk.csv", "line,seats\nNorth,27\n")
+  await write("route.ts", "export const seats: number = '27'\n")
+  expect(await post("problems", { paths: [file] })).toMatchObject({
+    totalErrors: 1, files: [{ path: file, errors: 1 }],
+  })
+  expect(await post("problems", { paths: ["desk.csv", "route.ts"], includeWorkspace: true })).toMatchObject({
+    totalErrors: 2,
+    incomplete: false,
+    files: [
+      { path: "route.ts", errors: 1, diagnostics: [{ code: 2322, line: 1 }] },
+      { path: file, errors: 1, diagnostics: [{ ...issue, line: 2 }] },
+    ],
+  })
+  expect(await post("problems", { paths: ["removed.ts"], includeWorkspace: true })).toMatchObject({
+    totalErrors: 2,
+    incomplete: true,
+    skippedFiles: [{ path: "removed.ts", reason: "unavailable" }],
+  })
+  expect(await post("problems", { paths: ["route.ts"], includeWorkspace: true, limit: 1 })).toMatchObject({
+    totalErrors: 2,
+    truncated: true,
+    files: [{ path: "route.ts", errors: 1, diagnostics: [{ code: 2322, line: 1 }] }],
+  })
   for (const operation of ["diagnostics", "hover", "definition", "problems"]) {
     const escape = "../outside.ts"
     const body =

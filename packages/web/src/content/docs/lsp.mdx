@@ -40,3 +40,5 @@ The post-edit wait accepts 50â€“5,000 milliseconds. Idle shutdown accepts 5,000â
 ## Editor requests
 
 Send project-scoped `POST` requests to `/lsp/diagnostics`, `/lsp/hover` and `/lsp/definition` with `path` and optional unsaved `content`. Hover and definition also require one-based `line` and `character`. Use `POST /lsp/problems` with optional `paths` and `limit` for workspace problems.
+
+With no paths, the service discovers workspace files. A nonempty `paths` list limits the scan to those files unless you set `includeWorkspace` to `true`. The Problems panel uses this option to check open files first and then scan the workspace. Each file counts once toward the shared 200-file limit.

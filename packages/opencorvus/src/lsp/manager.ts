@@ -943,7 +943,7 @@ async function definitionForEditor(input: EditorPosition) {
   return { status: "ok" as const, locations }
 }
 
-async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {
+async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; includeWorkspace?: boolean; limit?: number }) {
   const { workspaceRoot, config } = input
   const requested = input.paths ?? []
   const targets = await Promise.all(requested.map((file) => resolveWorkspaceProblemFile(workspaceRoot, file)))
@@ -968,11 +968,11 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
       totalErrors: 0,
       totalWarnings: 0,
       truncated: false,
-      incomplete: requested.length === 0 || skippedFiles.length > 0,
+      incomplete: Boolean(input.includeWorkspace) || requested.length === 0 || skippedFiles.length > 0,
       skippedFiles,
     }
   }
-  if (requested.length > 0 && existing.length === 0) {
+  if (!input.includeWorkspace && requested.length > 0 && existing.length === 0) {
     return {
       files: [],
       totalErrors: 0,
@@ -986,6 +986,7 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
   const servers = new Map<string, LspServerSpec | null>()
   const result = await scripts.workspaceProblems(workspaceRoot, {
     paths: existing.map((item) => item.absolute),
+    includeWorkspace: input.includeWorkspace,
     limit: input.limit,
     signal: input.signal,
     idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,

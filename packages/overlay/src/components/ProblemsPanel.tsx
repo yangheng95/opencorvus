@@ -1,6 +1,6 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
+import { createDeferred, createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { openFileTabs } from "../services/file-workbench"
+import { fileWorkbenchRevision, openFileTabs, workspaceFileChangeRevision } from "../services/file-workbench"
 import {
   diagnosticScope,
   fetchWorkspaceProblems,
@@ -31,6 +31,7 @@ export function ProblemsPanel(props: {
   const [filter, setFilter] = createSignal<ProblemSeverity>("all")
   const [query, setQuery] = createSignal("")
   const [refresh, setRefresh] = createSignal(0)
+  const filesChanged = createDeferred(() => [fileWorkbenchRevision(), workspaceFileChangeRevision()])
   const [loading, setLoading] = createSignal(false)
   const [loadError, setLoadError] = createSignal<unknown>()
   let searchInput: HTMLInputElement | undefined
@@ -115,6 +116,7 @@ export function ProblemsPanel(props: {
       return
     }
     refresh()
+    filesChanged()
     const controller = new AbortController()
     const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
     const paths = untrack(openFileTabs)
@@ -124,7 +126,7 @@ export function ProblemsPanel(props: {
       .slice(0, 200)
     setLoading(true)
     setLoadError(undefined)
-    void fetchWorkspaceProblems(dir, { paths }, controller.signal, authority)
+    void fetchWorkspaceProblems(dir, { paths, includeWorkspace: true }, controller.signal, authority)
       .then((result) => {
         if (owns()) publishWorkspaceProblems(scope, result)
       })
@@ -209,7 +211,7 @@ export function ProblemsPanel(props: {
             variant="outline"
             size="sm"
             data-ui="problems-send-errors"
-            disabled={!visible().totalErrors}
+            disabled={loading() || !visible().totalErrors}
             onClick={() => sendContextToChat(formatProblemsSummaryForChat(visible()))}
           >
             <Icon name="send" size="compact" />
@@ -352,6 +354,7 @@ export function ProblemsPanel(props: {
                       data-ui="problems-send-item"
                       aria-label={t("problems.send")}
                       title={t("problems.send")}
+                      disabled={loading()}
                       onClick={() => sendContextToChat(formatProblemDiagnosticForChat(file.path, item))}
                     >
                       <Icon name="send" size="compact" />

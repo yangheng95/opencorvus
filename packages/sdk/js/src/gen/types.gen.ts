@@ -33390,6 +33390,10 @@ export type LspHoverResponse = LspHoverResponses[keyof LspHoverResponses]
 
 export type LspProblemsData = {
   body?: {
+    /**
+     * Check the supplied paths first, then discover workspace files within the same scan budget.
+     */
+    includeWorkspace?: boolean
     limit?: number
     paths?: Array<string>
   }

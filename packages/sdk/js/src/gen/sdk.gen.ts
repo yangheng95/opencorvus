@@ -13705,6 +13705,7 @@ export class Lsp extends HeyApiClient {
     parameters?: {
       "x-opencorvus-directory"?: string
       directory?: string
+      includeWorkspace?: boolean
       limit?: number
       paths?: Array<string>
     },
@@ -13717,6 +13718,7 @@ export class Lsp extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
+            { in: "body", key: "includeWorkspace" },
             { in: "body", key: "limit" },
             { in: "body", key: "paths" },
           ],

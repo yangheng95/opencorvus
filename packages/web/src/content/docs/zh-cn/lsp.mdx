@@ -40,3 +40,5 @@ OpenCorvus 按需启动匹配的语言服务器协议（LSP）服务，并在工
 ## 编辑器接口
 
 在指定项目下向 `/lsp/diagnostics`、`/lsp/hover` 或 `/lsp/definition` 发送 `POST` 请求，传入 `path` 和可选的未保存内容 `content`。后两个接口还需要从 1 开始的 `line` 和 `character`。使用 `POST /lsp/problems` 查询工作区问题，可通过 `paths` 和 `limit` 指定范围及数量上限。
+
+未指定路径时，服务会自动发现工作区文件。传入非空 `paths` 列表时，默认只检查指定文件。将 `includeWorkspace` 设为 `true` 可先检查指定文件，再扫描工作区。“问题”面板使用该选项优先检查已打开的文件。两部分合计最多扫描 200 个文件，重复文件只计一次。

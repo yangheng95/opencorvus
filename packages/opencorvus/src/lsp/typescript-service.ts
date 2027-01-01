@@ -761,6 +761,7 @@ export async function workspaceProblems(
   root: string,
   options: {
     paths?: string[]
+    includeWorkspace?: boolean
     limit?: number
     idle?: number
     signal?: AbortSignal
@@ -768,15 +769,17 @@ export async function workspaceProblems(
   } = {},
 ) {
   const paths = options.paths ?? []
-  const autoDiscover = paths.length === 0
+  const autoDiscover = paths.length === 0 || options.includeWorkspace
   const candidatesByKey = new Map<string, string>()
   const ws = autoDiscover ? workspace(root, options.idle) : undefined
-  const sourceList = ws ? ws.projectFiles() : paths
-  for (const candidate of sourceList) {
-    if (autoDiscover && declaration.test(candidate)) continue
+  function addCandidate(candidate: string) {
     const resolved = path.resolve(candidate)
     const key = Filesystem.normalizeForCompare(resolved)
     if (!candidatesByKey.has(key)) candidatesByKey.set(key, resolved)
+  }
+  for (const file of paths) addCandidate(file)
+  for (const file of ws?.projectFiles() ?? []) {
+    if (!declaration.test(file)) addCandidate(file)
   }
   const candidateList = [...candidatesByKey.values()]
   const files: Array<{

@@ -104720,6 +104720,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "includeWorkspace": {
+                    "description": "Check the supplied paths first, then discover workspace files within the same scan budget.",
+                    "type": "boolean"
+                  },
                   "limit": {
                     "maximum": 500,
                     "minimum": 1,

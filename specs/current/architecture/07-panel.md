@@ -2051,6 +2051,17 @@ nonshrinking horizontal metadata in the three existing shared consumers.
 
 ## File editor language support
 
+The Problems panel requests one workspace scan with `includeWorkspace` enabled.
+Open project files have priority within the shared 200-file budget. The scan
+also covers discoverable project sources when an unrelated tab is open or a
+previously open file is missing. The panel preserves live editor diagnostics
+for unsaved buffers and uses the same results for navigation, filtering and
+sending errors to the current conversation. Explicit path-only API calls
+remain scoped to the supplied paths.
+The visible panel refreshes when the workbench reports project file changes.
+New scans supersede earlier requests while keeping the filter. During a scan,
+the previous results remain readable and their send actions wait for fresh data.
+
 Explorer exposes its existing file/folder creation commands through a visible
 New menu beside search. It uses the same current selection and project-scoped
 createEntry operation as directory/background context menus. The trigger describes

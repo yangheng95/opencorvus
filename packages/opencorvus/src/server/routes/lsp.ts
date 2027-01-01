@@ -22,6 +22,7 @@ const Document = z.strictObject({ path: FilePath, content: z.string().optional()
 const Position = Document.extend({ line: Coordinate, character: Coordinate })
 const Scan = z.strictObject({
   paths: z.array(FilePath).max(maxFiles).optional(),
+  includeWorkspace: z.boolean().optional().describe("Check the supplied paths first, then discover workspace files within the same scan budget."),
   limit: z.number().int().min(1).max(maxDiagnostics).optional(),
 })
 const Count = z.number().int().nonnegative()
