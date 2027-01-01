@@ -24,19 +24,21 @@ interface RetainedGlobalEditDraft {
   draft: string
 }
 
-interface RetainedGlobalNoteDraft {
-  authorityRevision: number
-  draft: string
-}
-
 const [retainedGlobalEdit, setRetainedGlobalEditRaw] = createSignal<RetainedGlobalEditDraft>()
-const [retainedGlobalNote, setRetainedGlobalNoteRaw] = createSignal<RetainedGlobalNoteDraft>()
+// Changing settings pages retires the reader, but the same connection still
+// owns the submitted note and the organizer's eventual receipt.
+const [globalNoteDraft, setGlobalNoteDraftRaw] = createSignal("")
+const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
+const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
+const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
+const [organizingGlobal, setOrganizingGlobal] = createSignal(false)
+const [globalOrganizeError, setGlobalOrganizeError] = createSignal<unknown>()
+const [globalRefreshToken, setGlobalRefreshToken] = createSignal(0)
 
 function syncGlobalPreferencesExitGuard(): void {
   const edit = retainedGlobalEdit()
-  const note = retainedGlobalNote()
   const editDirty = edit !== undefined && isGlobalMemoryDraftDirty(edit.draft, edit.initial)
-  const noteDirty = Boolean(note?.draft.trim())
+  const noteDirty = Boolean(globalNoteDraft().trim())
   setUnsavedExitGuardState("settings:global-preferences", editDirty || noteDirty)
 }
 
@@ -45,15 +47,19 @@ function setRetainedGlobalEdit(next: RetainedGlobalEditDraft | undefined): void 
   syncGlobalPreferencesExitGuard()
 }
 
-function setRetainedGlobalNote(next: RetainedGlobalNoteDraft | undefined): void {
-  setRetainedGlobalNoteRaw(next)
+function setGlobalNoteDraft(next: string): void {
+  setGlobalNoteDraftRaw(next)
+  setGlobalNoteError(undefined)
   syncGlobalPreferencesExitGuard()
 }
 
 onAuthChange(() => {
   setRetainedGlobalEditRaw(undefined)
-  setRetainedGlobalNoteRaw(undefined)
-  syncGlobalPreferencesExitGuard()
+  setGlobalNoteDraft("")
+  setAddingGlobalNote(false)
+  setDeletingGlobalNotes(new Set<string>())
+  setOrganizingGlobal(false)
+  setGlobalOrganizeError(undefined)
 })
 
 function parseCapacityExceeded(cause: unknown): { used: number; limit: number } | undefined {
@@ -78,7 +84,6 @@ function parseCapacityExceeded(cause: unknown): { used: number; limit: number } 
 
 export function createGlobalMemoryDocument() {
   const [globalState, setGlobalState] = createSignal<GlobalDocumentState>({ status: "loading" })
-  const [globalRefreshToken, setGlobalRefreshToken] = createSignal(0)
   const refreshGlobal = () => setGlobalRefreshToken((v) => v + 1)
   const globalValue = createMemo(() => {
     const state = globalState()
@@ -103,8 +108,6 @@ export function createGlobalPreferencesController(props: {
 }) {
   const { globalState, setGlobalState, globalValue, globalRefreshToken, refreshGlobal } = props.memory
   const number = props.number
-  const [organizingGlobal, setOrganizingGlobal] = createSignal(false)
-  const [globalOrganizeError, setGlobalOrganizeError] = createSignal<unknown>()
   const [editingGlobal, setEditingGlobal] = createSignal(false)
   const [globalEditInitial, setGlobalEditInitial] = createSignal("")
   const [globalEditDraft, setGlobalEditDraft] = createSignal("")
@@ -125,7 +128,6 @@ export function createGlobalPreferencesController(props: {
     const limit = globalValue()?.tokenLimit
     return Boolean(editingGlobal() && limit && displayedTokenCount() > limit)
   })
-  const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
   const noteDraft = createMemo(() => preferenceNoteDraft(globalNoteDraft()))
   const noteLimitMessage = () => t("dialog.input_too_long", { max: number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH) })
   function noteErrorMessage(cause: unknown) {
@@ -136,9 +138,6 @@ export function createGlobalPreferencesController(props: {
     }
     return t("memory.global_note_failed")
   }
-  const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
-  const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
-  const [deletingGlobalNotes, setDeletingGlobalNotes] = createSignal<ReadonlySet<string>>(new Set())
   let disposed = false
   let editGlobalButtonRef: HTMLButtonElement | undefined
   let editGlobalFormRef: HTMLFormElement | undefined
@@ -172,23 +171,12 @@ export function createGlobalPreferencesController(props: {
       setGlobalEditBaseRevision(0)
       setEditingGlobal(false)
     }
-    const retainedNote = untrack(retainedGlobalNote)
-    if (retainedNote && retainedNote.authorityRevision === authority.revision) {
-      setGlobalNoteDraft(retainedNote.draft)
-    } else {
-      if (retainedNote) setRetainedGlobalNote(undefined)
-      setGlobalNoteDraft("")
-    }
     setSavingGlobalEdit(false)
-    setAddingGlobalNote(false)
-    setOrganizingGlobal(false)
-    setDeletingGlobalNotes(new Set<string>())
     setGlobalEditError(undefined)
-    setGlobalNoteError(undefined)
-    setGlobalOrganizeError(undefined)
   })
 
   function publishGlobal(document: GlobalUserMemoryDocument) {
+    if (disposed) return refreshGlobal()
     setGlobalState(previous => ({
       status: "ready",
       value: latestGlobalMemory(previous.status === "ready" ? previous.value : undefined, document),
@@ -224,7 +212,7 @@ export function createGlobalPreferencesController(props: {
   async function handleOrganizeGlobal() {
     if (disposed || organizingGlobal() || savingGlobalEdit() || editingGlobal()) return
     const authority = captureApiAuthority()
-    const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const owns = () => isApiAuthorityCurrent(authority)
     setOrganizingGlobal(true)
     setGlobalOrganizeError(undefined)
     try {
@@ -397,7 +385,7 @@ export function createGlobalPreferencesController(props: {
     const { content, valid } = noteDraft()
     if (disposed || !valid || addingGlobalNote()) return
     const authority = captureApiAuthority()
-    const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const owns = () => isApiAuthorityCurrent(authority)
     const restoreFocus = Boolean(noteFormRef?.contains(document.activeElement))
     let added = false
     setAddingGlobalNote(true)
@@ -405,10 +393,7 @@ export function createGlobalPreferencesController(props: {
     try {
       const response = await addGlobalUserMemoryNote(content, { authority })
       if (!owns()) return
-      if (globalNoteDraft().trim() === content) {
-        setGlobalNoteDraft("")
-        setRetainedGlobalNote(undefined)
-      }
+      if (globalNoteDraft().trim() === content) setGlobalNoteDraft("")
       publishGlobal(response.document)
       added = true
     } catch (cause) {
@@ -416,7 +401,7 @@ export function createGlobalPreferencesController(props: {
     } finally {
       if (owns()) {
         setAddingGlobalNote(false)
-        if (added && restoreFocus) {
+        if (added && !disposed && restoreFocus) {
           requestAnimationFrame(() => {
             if (disposed || !owns() || addingGlobalNote() || !noteInputRef?.isConnected || noteInputRef.disabled) return
             if (
@@ -435,7 +420,7 @@ export function createGlobalPreferencesController(props: {
   async function handleDeleteGlobalNote(noteID: string) {
     if (disposed || deletingGlobalNotes().has(noteID)) return
     const authority = captureApiAuthority()
-    const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const owns = () => isApiAuthorityCurrent(authority)
     const row = noteListRef?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(noteID)}"]`)
     const restoreFocus = Boolean(row?.contains(document.activeElement))
     const existingNotes = globalValue()?.notes ?? []
@@ -448,11 +433,12 @@ export function createGlobalPreferencesController(props: {
           ]
         : []
     setDeletingGlobalNotes((prev) => new Set([...prev, noteID]))
+    setGlobalNoteError(undefined)
     try {
       const response = await deleteGlobalUserMemoryNote(noteID, { authority })
       if (!owns()) return
       publishGlobal(response.document)
-      if (restoreFocus) {
+      if (!disposed && restoreFocus) {
         requestAnimationFrame(() => {
           if (disposed || !owns()) return
           if (document.activeElement && document.activeElement !== document.body) return
@@ -486,9 +472,9 @@ export function createGlobalPreferencesController(props: {
     editingGlobal, globalEditInitial, globalEditDraft, setGlobalEditDraft, globalEditBaseRevision,
     savingGlobalEdit, globalEditError, setGlobalEditError, globalEditDirty, clearingGlobalEdit,
     displayedTokenCount, draftOverBudget, globalNoteDraft, setGlobalNoteDraft, noteDraft, noteLimitMessage,
-    noteErrorMessage, addingGlobalNote, globalNoteError, setGlobalNoteError, deletingGlobalNotes, globalFailure,
+    noteErrorMessage, addingGlobalNote, globalNoteError, deletingGlobalNotes, globalFailure,
     handleOrganizeGlobal, beginEditGlobal, collapseEditGlobal, cancelEditGlobal, handleSaveGlobalEdit,
-    handleAddGlobalNote, handleDeleteGlobalNote, setRetainedGlobalEdit, setRetainedGlobalNote,
+    handleAddGlobalNote, handleDeleteGlobalNote, setRetainedGlobalEdit,
     parseCapacityExceeded,
     get editGlobalButtonRef() { return editGlobalButtonRef },
     set editGlobalButtonRef(value: typeof editGlobalButtonRef) { editGlobalButtonRef = value },

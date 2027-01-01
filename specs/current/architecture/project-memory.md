@@ -252,6 +252,14 @@ Project memory has five explicitly scoped authorities:
 4. Global `USER_MEMORY.MD` (`global_user_memory`) is a compact cross-project user profile and collaboration-preference document maintained in the background from durable cross-project preference signals and explicit user global notes (`global_user_memory_note`), strictly isolated from project-specific file paths, tasks, or workspace facts.
 5. Semantic memory (`note`, `episode`, `fact`, `lesson`, `profile`) is reusable main-agent-managed Project knowledge.
 
+Adding or removing a global preference note commits the note change before
+waiting for the streaming organizer. Both mutations and the explicit global
+and Project organize actions use server-settled requests. Ordinary reads keep
+their transport deadline. The current connection owns the quick-note draft
+and pending global operations across settings navigation. A successful add
+clears its submitted draft. If the initiating reader retired, a new reader
+refreshes from the service. Changing connection retires that ownership.
+
 Memory & Context settings select the Project directory from the complete Work
 Ledger project inventory, initially using the actual open Project. Selection is
 independent of the open conversation and does not require a Task. Same-named

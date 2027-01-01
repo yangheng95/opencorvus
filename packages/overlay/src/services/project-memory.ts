@@ -1,5 +1,5 @@
 import { appStore, setAppStore, type ProjectMemoryDocument } from "../store/app"
-import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, serverSettledRequest, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
 import type {
@@ -102,10 +102,10 @@ export async function refreshProjectMemory(options: ProjectMemoryOptions & { sig
 
 export async function organizeProjectMemory(options: ProjectMemoryOptions = {}): Promise<ProjectMemoryDocument> {
   const scope = memoryScope(options)
-  const response = await apiJson<{ document: ProjectMemoryDocument }>(projectScopedPath("experimental/project-memory/organize", scope.directory), {
-    authority: scope.authority,
-    method: "POST",
-  })
+  const response = await apiJson<{ document: ProjectMemoryDocument }>(
+    projectScopedPath("experimental/project-memory/organize", scope.directory),
+    serverSettledRequest({ authority: scope.authority, method: "POST" }),
+  )
   return publishProjectMemory(scope, response.document, ++memorySequence)
 }
 
@@ -190,12 +190,16 @@ export async function addGlobalUserMemoryNote(
 ): Promise<{ note: GlobalUserMemoryNote; document: GlobalUserMemoryDocument }> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  return apiJson<{ note: GlobalUserMemoryNote; document: GlobalUserMemoryDocument }>("global/user-memory/notes", {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
-  })
+  // Note mutations commit before the route waits for the streaming organizer.
+  return apiJson<{ note: GlobalUserMemoryNote; document: GlobalUserMemoryDocument }>(
+    "global/user-memory/notes",
+    serverSettledRequest({
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    }),
+  )
 }
 
 export async function deleteGlobalUserMemoryNote(
@@ -206,10 +210,7 @@ export async function deleteGlobalUserMemoryNote(
   assertApiAuthorityCurrent(authority)
   return apiJson<{ deleted: boolean; document: GlobalUserMemoryDocument }>(
     `global/user-memory/notes/${encodeURIComponent(noteID)}`,
-    {
-      authority,
-      method: "DELETE",
-    },
+    serverSettledRequest({ authority, method: "DELETE" }),
   )
 }
 
@@ -218,10 +219,10 @@ export async function organizeGlobalUserMemory(
 ): Promise<{ document: GlobalUserMemoryDocument }> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  return apiJson<{ document: GlobalUserMemoryDocument }>("global/user-memory/organize", {
-    authority,
-    method: "POST",
-  })
+  return apiJson<{ document: GlobalUserMemoryDocument }>(
+    "global/user-memory/organize",
+    serverSettledRequest({ authority, method: "POST" }),
+  )
 }
 
 export function normalizeGlobalMemoryContent(value: string): string {

@@ -27,9 +27,9 @@ export function GlobalPreferencesSection(props: {
     editingGlobal, globalEditInitial, globalEditDraft, setGlobalEditDraft, globalEditBaseRevision,
     savingGlobalEdit, globalEditError, setGlobalEditError, globalEditDirty, clearingGlobalEdit,
     displayedTokenCount, draftOverBudget, globalNoteDraft, setGlobalNoteDraft, noteDraft, noteLimitMessage,
-    noteErrorMessage, addingGlobalNote, globalNoteError, setGlobalNoteError, deletingGlobalNotes, globalFailure,
+    noteErrorMessage, addingGlobalNote, globalNoteError, deletingGlobalNotes, globalFailure,
     handleOrganizeGlobal, beginEditGlobal, collapseEditGlobal, cancelEditGlobal, handleSaveGlobalEdit,
-    handleAddGlobalNote, handleDeleteGlobalNote, setRetainedGlobalEdit, setRetainedGlobalNote,
+    handleAddGlobalNote, handleDeleteGlobalNote, setRetainedGlobalEdit,
     parseCapacityExceeded,
   } = controller
   return (
@@ -273,25 +273,12 @@ export function GlobalPreferencesSection(props: {
                       if (globalNoteDraft().length > 0 || addingGlobalNote()) {
                         handleInlineFormEscape(
                           event,
-                          () => {
-                            setGlobalNoteDraft("")
-                            setRetainedGlobalNote(undefined)
-                            setGlobalNoteError(undefined)
-                          },
+                          () => setGlobalNoteDraft(""),
                           addingGlobalNote(),
                         )
                       }
                     }}
-                    onInput={(event) => {
-                      const nextNote = event.currentTarget.value
-                      setGlobalNoteDraft(nextNote)
-                      setRetainedGlobalNote(
-                        nextNote
-                          ? { authorityRevision: captureApiAuthority().revision, draft: nextNote }
-                          : undefined,
-                      )
-                      if (globalNoteError() !== undefined) setGlobalNoteError(undefined)
-                    }}
+                    onInput={(event) => setGlobalNoteDraft(event.currentTarget.value)}
                   />
                   <TextField.Description class="memory-global-note-description">
                     <span>{t("memory.global_note_placeholder")}</span>
