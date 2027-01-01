@@ -2,7 +2,7 @@ import { type JSX } from "solid-js"
 import { formatNumber, t } from "../../utils/i18n"
 import type { TaskBrowserPreviewRead } from "../../services/browser-preview-target-read"
 import { type RightDockPanel } from "../RightDock"
-import type { VcsInfo as ProjectVcsInfo } from "@opencorvus-ai/sdk"
+import type { LocalEnvironmentConfig, VcsInfo as ProjectVcsInfo } from "@opencorvus-ai/sdk"
 
 export const WORKTREE_PROJECTION_RETRY_MS = 3_000
 export const RUNTIME_PANEL_IDLE_WARM_DELAY_MS = 220
@@ -40,14 +40,9 @@ export interface LocalEnvironmentVariableDraft {
   value: string
 }
 
-export interface LocalEnvironmentConfig {
-  name?: string
-  variables?: Record<string, string>
-  setup_script?: string
-}
-
 export type LocalEnvironmentFeedback =
-  | { kind: "nameRequired" | "keyRequired" | "verified" }
+  | { kind: "nameRequired" | "keyRequired" | "verified" | "merged" }
+  | { kind: "conflict"; fields: string[]; draft: LocalEnvironmentConfig; diagnostic?: string }
   | { kind: "duplicate"; key: string }
   | { kind: "rejected" | "committed"; diagnostic: string }
   | { kind: "unconfirmed" | "different" | "checkFailed"; patch: Record<string, unknown>; diagnostic?: string }
@@ -60,6 +55,12 @@ export function localEnvironmentFeedbackMessage(feedback: LocalEnvironmentFeedba
       return t("project_runtime.local_environment_key_required")
     case "duplicate":
       return t("project_runtime.local_environment_duplicate_key", { key: feedback.key })
+    case "conflict":
+      return feedback.diagnostic
+        ? t("project_runtime.local_environment_saved_values_check_failed")
+        : t("project_runtime.environment_conflict", { fields: feedback.fields.join(", ") })
+    case "merged":
+      return t("project_runtime.local_environment_merged")
     case "rejected":
       return t("project_runtime.local_environment_save_failed")
     case "committed":
@@ -77,6 +78,7 @@ export function localEnvironmentFeedbackMessage(feedback: LocalEnvironmentFeedba
 
 export function localEnvironmentFeedbackTone(feedback: LocalEnvironmentFeedback): "success" | "warning" | "error" {
   if (feedback.kind === "verified") return "success"
+  if (feedback.kind === "conflict" || feedback.kind === "merged") return "warning"
   return feedback.kind === "committed" || "patch" in feedback ? "warning" : "error"
 }
 

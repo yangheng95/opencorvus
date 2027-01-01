@@ -130,6 +130,12 @@ The project environment editor generates its merge patch from the opened draft
 baseline and the edited values. Removing or renaming a variable explicitly
 removes the original key. Untouched fields, including variables added by another
 writer after the editor opened, are outside the submitted patch.
+On a project environment conflict, the operator can explicitly merge the
+latest settings into the open draft. Saved values win for conflicting fields,
+including any fields that changed again during review. Independent edits and
+deletions remain pending. The accepted read becomes the comparison baseline.
+Merging issues no write. A subsequent explicit save compares against that
+baseline, so later concurrent writes remain protected.
 Environment-name identity follows the native platform: case-insensitive on
 Windows and case-sensitive on POSIX. A later explicit spelling owns that name's
 single child-environment entry; input objects and host process variables stay intact.

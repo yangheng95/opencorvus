@@ -1,5 +1,6 @@
 import { createSignal, createUniqueId } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
+import type { LocalEnvironmentConfig } from "@opencorvus-ai/sdk"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { appStore } from "../../store/app"
@@ -8,6 +9,7 @@ import {
   compareConfigMergePatch,
   configDraftMergePatch,
   currentProjectConfigRequestOptions,
+  mergeLocalEnvironmentDraft,
   patchConfig,
   projectConfigWriteEvidence,
 } from "../../services/config"
@@ -15,7 +17,6 @@ import { loadConfigInfo } from "../../services/config-load"
 import {
   errorMessage,
   type LocalEnvironmentVariableDraft,
-  type LocalEnvironmentConfig,
   type LocalEnvironmentFeedback,
 } from "./model"
 
@@ -69,10 +70,10 @@ export function createLocalEnvironment(options: {
   const localEnvironmentActionLabel = () =>
     t(editingLocalEnvironment() ? "project_runtime.local_environment_edit" : "project_runtime.local_environment_create")
 
-  function setLocalEnvironmentDraft(environment: LocalEnvironmentConfig | undefined): void {
-    localEnvironmentBaseline = environment && {
-      ...environment,
-      ...(environment.variables ? { variables: { ...environment.variables } } : {}),
+  function setLocalEnvironmentDraft(environment: LocalEnvironmentConfig | undefined, baseline = environment): void {
+    localEnvironmentBaseline = baseline && {
+      ...baseline,
+      ...(baseline.variables ? { variables: { ...baseline.variables } } : {}),
     }
     setLocalEnvironmentName(environment?.name?.trim() || t("project_runtime.local_environment_default_name"))
     setLocalEnvironmentSetupScript(environment?.setup_script ?? "")
@@ -173,7 +174,9 @@ export function createLocalEnvironment(options: {
       const active = document.activeElement
       if (active !== document.body && active !== document.documentElement) return
       const feedback = localEnvironmentFeedback()
-      const target = feedback && "patch" in feedback ? options.checkControl() : options.primaryControl()
+      const target = feedback && ("patch" in feedback || feedback.kind === "conflict")
+        ? options.checkControl()
+        : options.primaryControl()
       if (target?.isConnected) target.focus({ preventScroll: true })
     })
   }
@@ -201,13 +204,12 @@ export function createLocalEnvironment(options: {
 
     const baseline = localEnvironmentBaseline
     const setupScript = localEnvironmentSetupScript().trim()
-    const diff = configDraftMergePatch(baseline ? { local_environment: baseline } : {}, {
-      local_environment: {
-        name,
-        ...(Object.keys(variables).length || baseline?.variables ? { variables } : {}),
-        ...(setupScript ? { setup_script: setupScript } : {}),
-      },
-    })
+    const draft = {
+      name,
+      ...(Object.keys(variables).length || baseline?.variables ? { variables } : {}),
+      ...(setupScript ? { setup_script: setupScript } : {}),
+    }
+    const diff = configDraftMergePatch(baseline ? { local_environment: baseline } : {}, { local_environment: draft })
     if (!diff) {
       closeLocalEnvironmentEditor()
       return
@@ -233,9 +235,7 @@ export function createLocalEnvironment(options: {
         setLocalEnvironmentDraft(configuredLocalEnvironment(result.config))
         setLocalEnvironmentFeedback({ kind: "committed", diagnostic })
       } else if (result.kind === "conflict") {
-        setLocalEnvironmentFeedback({ kind: "rejected", diagnostic: t("project_runtime.environment_conflict", {
-          fields: result.fields.join(", "),
-        }) })
+        setLocalEnvironmentFeedback({ kind: "conflict", fields: result.fields, draft })
       } else if (result.kind === "rejected") {
         setLocalEnvironmentFeedback({ kind: "rejected", diagnostic })
       } else {
@@ -251,7 +251,12 @@ export function createLocalEnvironment(options: {
 
   async function checkSavedLocalEnvironment(): Promise<void> {
     const feedback = localEnvironmentFeedback()
-    if (!feedback || !("patch" in feedback) || localEnvironmentBusy()) return
+    if (!feedback || !("patch" in feedback || feedback.kind === "conflict") || localEnvironmentBusy()) return
+    const failed = (diagnostic?: string) => {
+      setLocalEnvironmentFeedback(feedback.kind === "conflict"
+        ? { ...feedback, diagnostic: diagnostic || t("project_runtime.local_environment_saved_values_check_failed") }
+        : { kind: "checkFailed", patch: feedback.patch, diagnostic })
+    }
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const directory = dir().trim()
@@ -268,11 +273,12 @@ export function createLocalEnvironment(options: {
       })
       if (!ownsCheck()) return
       if (!saved) {
-        setLocalEnvironmentFeedback({
-          kind: "checkFailed",
-          patch: feedback.patch,
-          diagnostic: issues.find((issue) => issue.resource === "config")?.message,
-        })
+        failed(issues.find((issue) => issue.resource === "config")?.message)
+      } else if (feedback.kind === "conflict") {
+        const latest = configuredLocalEnvironment(saved)
+        const merged = mergeLocalEnvironmentDraft(localEnvironmentBaseline, feedback.draft, latest, feedback.fields)
+        setLocalEnvironmentDraft(merged, latest)
+        setLocalEnvironmentFeedback({ kind: "merged" })
       } else if (compareConfigMergePatch(saved, feedback.patch) === "matches") {
         setLocalEnvironmentDraft(configuredLocalEnvironment(saved))
         setLocalEnvironmentFeedback({ kind: "verified" })
@@ -280,8 +286,7 @@ export function createLocalEnvironment(options: {
         setLocalEnvironmentFeedback({ kind: "different", patch: feedback.patch })
       }
     } catch (error) {
-      if (ownsCheck())
-        setLocalEnvironmentFeedback({ kind: "checkFailed", patch: feedback.patch, diagnostic: errorMessage(error) })
+      if (ownsCheck()) failed(errorMessage(error))
     } finally {
       if (ownsCheck()) {
         setLocalEnvironmentPending(undefined)

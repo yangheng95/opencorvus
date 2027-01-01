@@ -2174,6 +2174,8 @@
   "project_runtime.local_environment_saved_values_different": "The saved settings differ from your edits. Your draft is still here.",
   "project_runtime.local_environment_saved_values_check_failed": "Could not read the saved settings. Your draft is still here.",
   "project_runtime.local_environment_saved_values_verified": "Your edits are in the saved settings.",
+  "project_runtime.local_environment_merge_saved": "Merge using saved values for conflicts",
+  "project_runtime.local_environment_merged": "Merged the latest settings and kept your other edits. Review the draft before saving.",
   "project_runtime.subagents": "Subagents",
   "project_runtime.subagents_working": "{{count}} working",
   "project_runtime.subagents_done": "{{count}} done",

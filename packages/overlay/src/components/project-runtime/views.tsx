@@ -98,7 +98,7 @@ function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
                   data-ui="project-runtime-local-environment-feedback"
                   details={"diagnostic" in feedback ? feedback.diagnostic : undefined}
                   actions={
-                    "patch" in feedback ? (
+                    "patch" in feedback || feedback.kind === "conflict" ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -116,7 +116,9 @@ function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
                         {t(
                           localEnvironmentPending() === "checking"
                             ? "project_runtime.local_environment_checking_saved_values"
-                            : "project_runtime.local_environment_check_saved_values",
+                            : feedback.kind === "conflict"
+                              ? "project_runtime.local_environment_merge_saved"
+                              : "project_runtime.local_environment_check_saved_values",
                         )}
                       </Button>
                     ) : undefined

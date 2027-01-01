@@ -1,7 +1,7 @@
 // ── Config Service ──
 import type {
   ConfigUpdateData, ConfigUpdateResponse, GlobalConfigGetResponse, HabitGuardConfig, SessionConfigGetData, SessionConfigUpdateData, SessionConfigGetResponse as SessionConfigResponse,
-  ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult,
+  ProviderAccountUsageResponse, NetworkProxyConfig, NetworkProxyTestResponse as NetworkProxyTestResult, LocalEnvironmentConfig,
 } from "@opencorvus-ai/sdk"
 
 import { ApiError, apiJson, configure as configureApi, serverSettledRequest } from "./api"
@@ -400,6 +400,41 @@ function configMergePatchIsReflected(current: unknown, patch: ConfigMergePatch):
 /** Compare only fields owned by the submitted merge patch against a current read. */
 export function compareConfigMergePatch(current: unknown, patch: ConfigMergePatch): "matches" | "different" {
   return configMergePatchIsReflected(current, patch) ? "matches" : "different"
+}
+
+/** Called only after the operator chooses saved values for conflicting edits.
+ * Keep the server's field identities (including platform aliases) and check
+ * for further changes made between the rejected write and this read. */
+export function mergeLocalEnvironmentDraft(
+  baseline: LocalEnvironmentConfig | undefined,
+  draft: LocalEnvironmentConfig,
+  saved: LocalEnvironmentConfig | undefined,
+  conflicts: readonly string[],
+): LocalEnvironmentConfig | undefined {
+  const choose = (field: string, before: string | undefined, edited: string | undefined, current: string | undefined) =>
+    before === current && !conflicts.includes(`local_environment.${field}`) ? edited : current
+  const name = choose("name", baseline?.name, draft.name, saved?.name)
+  if (name === undefined) return undefined
+  const setup = choose("setup_script", baseline?.setup_script, draft.setup_script, saved?.setup_script)
+  const names = new Set([
+    ...Object.keys(saved?.variables ?? {}),
+    ...Object.keys(draft.variables ?? {}),
+  ])
+  const variables = new Map<string, string>()
+  for (const key of names) {
+    const value = choose(
+      `variables.${key}`,
+      baseline?.variables?.[key],
+      draft.variables?.[key],
+      saved?.variables?.[key],
+    )
+    if (value !== undefined) variables.set(key, value)
+  }
+  return {
+    name,
+    ...(setup !== undefined ? { setup_script: setup } : {}),
+    ...(variables.size ? { variables: Object.fromEntries(variables) } : {}),
+  }
 }
 
 /**

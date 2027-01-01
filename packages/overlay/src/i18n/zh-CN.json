@@ -2174,6 +2174,8 @@
   "project_runtime.local_environment_saved_values_different": "当前保存的设置与本次编辑不同。草稿仍保留在这里。",
   "project_runtime.local_environment_saved_values_check_failed": "无法读取已保存设置。草稿仍保留在这里。",
   "project_runtime.local_environment_saved_values_verified": "已确认当前保存的设置包含本次编辑。",
+  "project_runtime.local_environment_merge_saved": "合并，冲突项用已保存值",
+  "project_runtime.local_environment_merged": "已合并最新设置并保留其他编辑。请核对草稿后再保存。",
   "project_runtime.subagents": "子 Agent",
   "project_runtime.subagents_working": "{{count}} 个进行中",
   "project_runtime.subagents_done": "{{count}} 个已结束",
