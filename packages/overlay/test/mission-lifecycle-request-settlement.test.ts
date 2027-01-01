@@ -57,7 +57,11 @@ test("Mission wake, draft creation, editing, and dispatch settle on the authorit
     productPillar: "code",
     expertSquadIDs: ["base"],
   })
-  await dispatchMission({ missionID: "mission_board_acceptance", directory: "D:/project" }, "openai/gpt-5.6-terra")
+  await dispatchMission({
+    missionID: "mission_board_acceptance",
+    directory: "D:/project",
+    expectedRequest: "Publish the backlog item",
+  }, "openai/gpt-5.6-terra")
   const confirmedTitle = await editMissionDraft({
     missionID: "mission_board_acceptance",
     sessionID: "session_board_acceptance",
@@ -88,6 +92,10 @@ test("Mission wake, draft creation, editing, and dispatch settle on the authorit
       productPillar: "code",
       expertSquadIDs: ["base"],
     },
+  })
+  expect(requests[2]?.body).toEqual({
+    kind: "json",
+    value: { model: "openai/gpt-5.6-terra", expectedRequest: "Publish the backlog item" },
   })
   expect(requests[3]?.query).toEqual({ directory: "D:/project" })
   expect(requests[3]?.body).toEqual({

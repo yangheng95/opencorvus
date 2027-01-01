@@ -111594,7 +111594,7 @@
     },
     "/mission/{missionID}/dispatch": {
       "post": {
-        "description": "Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.",
+        "description": "Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply expectedRequest to require the prompt you reviewed, including on replay. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.",
         "operationId": "mission.dispatch",
         "parameters": [
           {
@@ -111633,6 +111633,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedRequest": {
+                    "maxLength": 32000,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
                   "model": {
                     "type": "string"
                   },

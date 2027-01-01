@@ -255,14 +255,14 @@ export function MissionBoard(props: MissionBoardProps) {
         <Feedback
           class="mission-board__error"
           tone="error"
-          details={actionError()}
+          details={actionError()?.details}
           actions={
-            <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => setActionError("")}>
+            <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={() => setActionError(undefined)}>
               {t("common.dismiss")}
             </Button>
           }
         >
-          {t("mission_board.action_failed")}
+          {actionError()?.draftConflict ? t("mission_board.dispatch_changed") : t("mission_board.action_failed")}
         </Feedback>
       </Show>
 

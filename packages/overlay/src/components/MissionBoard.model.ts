@@ -17,7 +17,7 @@ import { appStore } from "../store/app"
 import { messageStore } from "../store/messages"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { type MissionDraftEditTarget } from "./MissionDraftEditDialog"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
   type MissionTask, type MissionOpenTarget, type SavedDraftReceipt, type ProjectOption, missionDirectoryLabel,
   missionSearchParts,
@@ -65,7 +65,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     authority: ApiAuthority
     opener?: HTMLButtonElement
   } | null>(null)
-  const [actionError, setActionError] = createSignal("")
+  const [actionError, setActionError] = createSignal<{ details: string; draftConflict?: boolean }>()
   const [dispatchOpenIssue, setDispatchOpenIssue] = createSignal<{
     mission: MissionRecord
     details: string
@@ -448,7 +448,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     const authority = captureApiAuthority()
     const generation = ++actionGeneration
     const owns = () => mounted && generation === actionGeneration && isApiAuthorityCurrent(authority)
-    setActionError("")
+    setActionError(undefined)
     setDispatchOpenIssue(null)
     setPendingAction({ kind: "dispatch", missionID: mission.missionID })
     try {
@@ -464,7 +464,11 @@ export function createMissionBoardModel(props: MissionBoardProps) {
             details: formatErrorDetails(nextError.openCause),
           })
         } else {
-          setActionError(formatErrorDetails(nextError))
+          const draftConflict = nextError instanceof ApiError && nextError.status === 409 &&
+            typeof nextError.body === "object" && nextError.body !== null &&
+            "name" in nextError.body && nextError.body.name === "MissionDispatchDraftConflictError"
+          setActionError({ details: formatErrorDetails(nextError), draftConflict })
+          if (draftConflict) void reloadMissionBoard(authority)
         }
       }
     } finally {
@@ -482,7 +486,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     setRetryOwner(undefined)
     setPendingAction(null)
     setPendingDeleteFocus(null)
-    setActionError("")
+    setActionError(undefined)
     setDispatchOpenIssue(null)
   }, { defer: true }))
 
@@ -539,7 +543,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     })
     const lifetime = deletion = new AbortController()
     const current = () => mounted && !lifetime.signal.aborted && isApiAuthorityCurrent(target.authority)
-    setActionError("")
+    setActionError(undefined)
     try {
       const approved = await confirmMissionDeletion(target, lifetime, (signal) =>
         props.onConfirmDeleteMission(target, opener, signal))
@@ -568,7 +572,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
         if (mounted && generation === actionGeneration) setPendingAction(null)
       }
     } catch (error) {
-      if (current()) setActionError(formatErrorDetails(error))
+      if (current()) setActionError({ details: formatErrorDetails(error) })
     } finally {
       if (deletion === lifetime) deletion = undefined
     }

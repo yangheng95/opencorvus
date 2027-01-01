@@ -325,12 +325,13 @@ export async function createMissionDraft(input: MissionDraftInput): Promise<Miss
 }
 
 export async function dispatchMission(
-  target: MissionActionTarget,
+  target: MissionActionTarget & { expectedRequest: string },
   model?: string,
   requestID?: string,
   variant?: string | null,
 ): Promise<MissionDispatchResponse> {
   const body = {
+    expectedRequest: target.expectedRequest,
     ...(requestID !== undefined ? { requestID } : {}),
     ...(model?.trim() ? { model: model.trim() } : {}),
     ...(variant !== undefined ? { variant } : {}),

@@ -35892,6 +35892,7 @@ export type MissionSetArchivedResponse = MissionSetArchivedResponses[keyof Missi
 
 export type MissionDispatchData = {
   body?: {
+    expectedRequest?: string
     model?: string
     requestID?: string
     variant?: string | null

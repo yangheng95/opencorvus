@@ -98,7 +98,12 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
   try {
     const input = { requestID: "dispatch-request", model }
     const first = await request("dispatch", input)
-    const replay = await request("dispatch", input)
+    const reviewed = { ...input, expectedRequest: "Execute the accepted draft." }
+    const replay = await request("dispatch", reviewed)
+    expect(await request("dispatch", { ...reviewed, expectedRequest: "A different request." })).toMatchObject({
+      status: 409,
+      body: { name: "MissionDispatchDraftConflictError", data: { reason: "changed" } },
+    })
     console.log("[mission-dispatch HTTP]", JSON.stringify({ first, replay }))
     expect({ first: first.status, replay: replay.status, result: replay.body }).toEqual({
       first: 200,
@@ -132,7 +137,7 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
     configure({ serverUrl: server.url.toString() })
     try {
       const replayFromClient = await dispatchMission(
-        { missionID: mission.missionID, directory: project.path },
+        { missionID: mission.missionID, directory: project.path, expectedRequest: reviewed.expectedRequest },
         model,
         input.requestID,
       )
@@ -185,7 +190,7 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
       await request("draft", { expectedRequest: laterDraft, request: nextDraft }, project.path, "PATCH"),
     ).toMatchObject({ status: 200, body: { pendingPrompt: { text: nextDraft } } })
     expect({
-      replay: await request("dispatch", input),
+      replay: await request("dispatch", reviewed),
       draft: missionPendingPrompt(await Session.get(mission.id)),
     }).toEqual({ replay: first, draft: { text: nextDraft } })
 
@@ -241,12 +246,20 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
           entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
         ),
       }).toEqual({ accepted: first, texts: [[winningText]] })
+      expect((await Session.get(mission.id)).metadata?.mission).toMatchObject({
+        draftDispatched: { version: 1, requestID: input.requestID },
+      })
     }
 
     await updateDraft("Accepted before activation.")
     let activationFacts: unknown
     {
-      using _activation = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
+      let activationMessageID: string | undefined
+      using _before = MissionExecutionClosureTestHooks.installBeforeOperatorWakeBundleCommit(({ requestID, admission }) => {
+        if (requestID === "activation-race") activationMessageID = admission.messageID
+      })
+      using _activation = SessionWake.TestHooks.installBeforeWakeLoopActivation(async ({ sessionID, messageID }) => {
+        if (sessionID !== mission.id || messageID !== activationMessageID) return
         const current = await Session.get(mission.id)
         activationFacts = {
           draftDisposition: missionPendingPrompt(current) ? "pending" : "consumed",
@@ -259,6 +272,11 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
           ),
         }
         await updateDraft(nextDraft)
+      })
+      // The process-wide hook also observes an unrelated project's exact retry.
+      expect(await request("dispatch", input, otherProject.path)).toMatchObject({
+        status: 200,
+        body: { sessionID: otherMission.id },
       })
       expect(await request("dispatch", { requestID: "activation-race", model })).toEqual(first)
     }

@@ -15,6 +15,7 @@ export async function dispatchMissionDraft(
   validate: (patch: Config.Overlay) => Promise<void>,
   invalidPrompt: (error: Error) => never,
   variant?: string | null,
+  expectedRequest?: string,
 ) {
   const { missionID } = session
   const configPatch = missionWakePatch(model, variant)
@@ -26,13 +27,15 @@ export async function dispatchMissionDraft(
     requestID,
     acceptedInput: async (persisted) => {
       const pending = persisted ?? missionPendingPrompt(session)
-      if (!pending) {
+      if (!pending || (expectedRequest !== undefined && pending.text !== expectedRequest)) {
         throw new MissionDispatchDraftConflictError({
-          message: `Mission ${missionID} has no pending operator prompt.`,
+          message: pending
+            ? `Mission ${missionID} prompt differs from the reviewed request.`
+            : `Mission ${missionID} has no pending operator prompt.`,
           missionID,
           sessionID: session.id,
           requestID,
-          reason: "missing",
+          reason: pending ? "changed" : "missing",
         })
       }
       if (!persisted) await validate(configPatch)

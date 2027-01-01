@@ -3515,7 +3515,11 @@ retain their owners.
 
 Mission Board draft cards offer separate Edit request and Start actions. Each
 action's accessible name starts with its visible label and includes its own
-card's current title in both layouts. The editor snapshots exact
+card's current title in both layouts. Start captures the selected draft text
+before model resolution and Project departure prompts. Dispatch requires
+that text as `expectedRequest`. On a draft conflict the board refreshes and
+asks the operator to review the current request before starting again.
+The editor snapshots exact
 Mission/directory and original pending text when opened;
 initial focus places the caret at the start of that saved request. Board
 refreshes do not replace its authored input. Save uses `mission.editDraft`

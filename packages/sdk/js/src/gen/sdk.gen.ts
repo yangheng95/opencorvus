@@ -14692,13 +14692,14 @@ export class Mission extends HeyApiClient {
   /**
    * Dispatch a Mission draft
    *
-   * Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.
+   * Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply expectedRequest to require the prompt you reviewed, including on replay. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.
    */
   public dispatch<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
       missionID: string
       directory?: string
+      expectedRequest?: string
       model?: string
       requestID?: string
       variant?: string | null
@@ -14713,6 +14714,7 @@ export class Mission extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "missionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedRequest" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
             { in: "body", key: "variant" },

@@ -183,6 +183,7 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   const authority = captureApiAuthority()
   const { missionID, sessionID, directory, productPillar } = mission
   const prompt = mission.pendingPrompt?.text
+  if (!prompt) throw new Error(t("mission_board.dispatch_changed"))
   const key = dispatchTargetKey(mission)
   const admitted = await admitMissionModel(directory, () => resolveMissionDraftDispatchModel({ sessionID, directory, authority }))
   assertApiAuthorityCurrent(authority)
@@ -198,7 +199,7 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   }
   let result: Awaited<ReturnType<typeof dispatchMission>>
   try {
-    result = await dispatchMission({ missionID, directory, authority }, model, requestID, variant)
+    result = await dispatchMission({ missionID, directory, authority, expectedRequest: prompt }, model, requestID, variant)
     if (result?.missionID !== missionID || result.sessionID !== sessionID ||
         result.productPillar !== productPillar || result.created !== false) {
       throw new Error(t("mission_board.action_failed"))

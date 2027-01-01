@@ -46,7 +46,8 @@ export namespace SessionWake {
   }
   type WakeLoopExecutor = (input: PersistedWake & { signal: AbortSignal }) => Promise<void>
   let wakeLoopExecutorForTest: WakeLoopExecutor | undefined
-  let beforeWakeLoopActivationForTest: (() => void | Promise<void>) | undefined
+  type BeforeWakeLoopActivation = (wake: Pick<PersistedWake, "sessionID" | "messageID">) => void | Promise<void>
+  let beforeWakeLoopActivationForTest: BeforeWakeLoopActivation | undefined
 
   export const PersistedWakeReplay = PersistedWakeReplayError
 
@@ -242,7 +243,7 @@ export namespace SessionWake {
       activation.resolve(fact)
     }
     const operation = Promise.resolve().then(async () => {
-      await beforeWakeLoopActivationForTest?.()
+      await beforeWakeLoopActivationForTest?.(input)
       if (wakeLoopExecutorForTest) {
         activated({ owner: reservation.signal })
         await wakeLoopExecutorForTest({
@@ -351,7 +352,7 @@ export namespace SessionWake {
         },
       }
     },
-    installBeforeWakeLoopActivation(hook: () => void | Promise<void>): Disposable {
+    installBeforeWakeLoopActivation(hook: BeforeWakeLoopActivation): Disposable {
       if (beforeWakeLoopActivationForTest) throw new Error("SessionWake activation test hook is already installed")
       beforeWakeLoopActivationForTest = hook
       return {

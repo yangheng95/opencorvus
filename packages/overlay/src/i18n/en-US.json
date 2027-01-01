@@ -4307,6 +4307,7 @@
   "mission_board.create.manual_draft": "Draft",
   "mission_board.create.dispatch": "Start",
   "mission_board.create.dispatching": "Starting...",
+  "mission_board.dispatch_changed": "The draft changed or is no longer available. Review the current request before starting it again.",
   "mission_board.edit.action": "Edit request",
   "mission_board.edit.title": "Edit Mission request",
   "mission_board.edit.save": "Save draft",

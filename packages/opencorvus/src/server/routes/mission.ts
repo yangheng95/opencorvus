@@ -21,7 +21,7 @@ import {
   missionVisibleExpertSquadIDs,
   missionProductPillar,
 } from "@/mission/session"
-import { MissionID, MissionRequestedExpertSquadIDs, MissionVisibleExpertSquadIDs, ProductPillarSchema, nonBlankTrimmedString } from "@/mission/schema"
+import { MissionID, MissionPendingPrompt, MissionRequestedExpertSquadIDs, MissionVisibleExpertSquadIDs, ProductPillarSchema, nonBlankTrimmedString } from "@/mission/schema"
 import { resolveMissionLaunchExpertSquadIDs } from "@/mission/expert-squad-authority"
 import { MissionRecord, missionRecord } from "@/mission/projection"
 import { Config } from "@/config/config"
@@ -97,6 +97,7 @@ const MissionWakeResult = z.object({
 
 const MissionDispatchInput = z
   .object({
+    expectedRequest: MissionPendingPrompt.shape.text.optional(),
     requestID: z.string().trim().min(1).max(200).optional(),
     variant: z.string().trim().min(1).nullable().optional(),
     model: z
@@ -399,6 +400,7 @@ export function MissionRoutes() {
         summary: "Dispatch a Mission draft",
         description:
           "Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. " +
+          "Supply expectedRequest to require the prompt you reviewed, including on replay. " +
           "Supply requestID to replay one exact accepted input even after the model catalog changes; " +
           "reusing it with changed model or prompt facts returns a conflict.",
         operationId: "mission.dispatch",
@@ -434,7 +436,7 @@ export function MissionRoutes() {
         const requestID = resolveIdempotentRequestID(c, input.requestID) ?? resolveRequestID(c)
         await dispatchMissionDraft(
           session, requestID, input.model,
-          patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error), input.variant,
+          patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error), input.variant, input.expectedRequest,
         )
         return c.json(
           MissionWakeResult.parse({

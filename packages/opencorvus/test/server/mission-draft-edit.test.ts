@@ -240,7 +240,16 @@ test("HTTP Mission draft editing preserves exact values across concurrency, disp
         body: { name: "MissionDispatchDraftConflictError", data: { reason: "changed" } },
       })
     }
-    const accepted = await request("POST", `/${racing.missionID}/dispatch`, { requestID, model })
+    // A board action can be waiting for a project departure decision when
+    // another window edits the draft, before the POST even reaches the server.
+    const selected = { requestID, model, expectedRequest: "Captured dispatch input." }
+    expect(await request("POST", `/${racing.missionID}/dispatch`, selected)).toMatchObject({
+      status: 409,
+      body: { name: "MissionDispatchDraftConflictError", data: { reason: "changed", sessionID: racing.sessionID } },
+    })
+    expect(missionPendingPrompt(await Session.get(racing.sessionID))).toEqual({ text: "Winning edited input." })
+    const reviewed = { ...selected, expectedRequest: "Winning edited input." }
+    const accepted = await request("POST", `/${racing.missionID}/dispatch`, reviewed)
     expect(accepted).toMatchObject({ status: 200, body: { missionID: racing.missionID, sessionID: racing.sessionID } })
     const acceptedMessages = (await Session.messages({ sessionID: racing.sessionID })).filter(
       (entry) => entry.info.role === "user",
@@ -251,7 +260,7 @@ test("HTTP Mission draft editing preserves exact values across concurrency, disp
     expect(await edit(racing.missionID, "Captured dispatch input.", "Winning edited input.")).toMatchObject(
       conflict(racing, "missing"),
     )
-    expect(await request("POST", `/${racing.missionID}/dispatch`, { requestID, model })).toEqual(accepted)
+    expect(await request("POST", `/${racing.missionID}/dispatch`, reviewed)).toEqual(accepted)
     console.log(
       "[mission-draft HTTP]",
       JSON.stringify({

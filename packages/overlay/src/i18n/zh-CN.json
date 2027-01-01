@@ -4307,6 +4307,7 @@
   "mission_board.create.manual_draft": "待开始草稿",
   "mission_board.create.dispatch": "开始执行",
   "mission_board.create.dispatching": "正在开始...",
+  "mission_board.dispatch_changed": "草稿已变更或已不可用。请核对当前请求后再开始执行。",
   "mission_board.edit.action": "编辑请求",
   "mission_board.edit.title": "编辑多步任务请求",
   "mission_board.edit.save": "保存草稿",

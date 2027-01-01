@@ -330,7 +330,9 @@ function updateMissionPendingPromptInTransaction(
       mission: {
         ...currentMission,
         ...(input.pendingPrompt ? { pendingPrompt: MissionPendingPrompt.parse(input.pendingPrompt) } : {}),
-        ...(input.consume
+        // Import retains the original dispatch receipt. Subsequent requests
+        // have their own accepted messages and execution occurrences.
+        ...(input.consume && currentMission.draftDispatched === undefined
           ? {
               draftDispatched: {
                 version: 1,
