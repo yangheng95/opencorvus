@@ -1,6 +1,6 @@
 export interface ComposerRunControlState {
   parallelism: number | null
-  unattended: boolean | null
+  questionExpiry: boolean | null
 }
 
 function objectValue(value: unknown): Record<string, unknown> | null {
@@ -12,7 +12,6 @@ export function composerRunControlState(config: unknown): ComposerRunControlStat
   const assistant = objectValue(root?.assistant)
   const experimental = objectValue(root?.experimental)
   const parallelismValue = assistant?.max_executor_groups
-  const proposedTaskValue = experimental?.auto_confirm_proposed_tasks
   const questionValue = experimental?.auto_question
 
   return {
@@ -20,10 +19,7 @@ export function composerRunControlState(config: unknown): ComposerRunControlStat
       typeof parallelismValue === "number" && Number.isInteger(parallelismValue) && parallelismValue >= 1
         ? parallelismValue
         : null,
-    unattended:
-      typeof proposedTaskValue === "boolean" && typeof questionValue === "boolean"
-        ? proposedTaskValue && questionValue
-        : null,
+    questionExpiry: typeof questionValue === "boolean" ? questionValue : null,
   }
 }
 
@@ -32,11 +28,6 @@ export function parallelismConfigPatch(value: number): Record<string, unknown> {
   return { assistant: { max_executor_groups: value } }
 }
 
-export function unattendedConfigPatch(enabled: boolean): Record<string, unknown> {
-  return {
-    experimental: {
-      auto_confirm_proposed_tasks: enabled,
-      auto_question: enabled,
-    },
-  }
+export function questionExpiryConfigPatch(enabled: boolean) {
+  return { experimental: { auto_question: enabled } }
 }

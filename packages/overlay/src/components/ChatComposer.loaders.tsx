@@ -24,7 +24,7 @@ interface ComposerAttachmentLoadersProps {
   anchorRef?: (element: HTMLDivElement) => void
   triggerRef?: (element: HTMLButtonElement) => void
   parallelism: number | null
-  unattended: boolean | null
+  questionExpiry: boolean | null
   runControlBusy: boolean
   parallelismFailure?: { cause: unknown }
   pickerTarget?: () => string
@@ -32,7 +32,7 @@ interface ComposerAttachmentLoadersProps {
   onFolder: () => void | Promise<void>
   onOpenReferences: () => void
   onParallelismChange: (value: number) => void
-  onUnattendedChange: (enabled: boolean) => void
+  onQuestionExpiryChange: (enabled: boolean) => void
   onGoal?: () => void
 }
 
@@ -333,19 +333,20 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
             </DropdownMenu.Sub>
             <DropdownMenu.CheckboxItem
               class="composer-attachment-menu-item composer-runtime-menu-item"
-              data-ui="composer-unattended-control"
-              checked={props.unattended === true}
-              disabled={props.unattended === null || props.runControlBusy}
+              data-ui="composer-question-expiry-control"
+              checked={props.questionExpiry === true}
+              disabled={props.questionExpiry === null || props.runControlBusy}
               aria-disabled={props.runControlBusy || undefined}
               aria-busy={props.runControlBusy || undefined}
               onChange={(checked) => {
-                if (!props.runControlBusy) props.onUnattendedChange(checked)
+                if (!props.runControlBusy) props.onQuestionExpiryChange(checked)
               }}
-              textValue={t("chat.unattended")}
-              title={t("chat.unattended_hint")}
+              textValue={t("chat.question_expiry")}
+              title={t("chat.question_expiry_hint")}
             >
               <Icon class="composer-runtime-menu-icon" name="avatar-assistant" size="medium" />
-              <span>{t("chat.unattended")}</span>
+              <span>{t("chat.question_expiry")}</span>
+              <Show when={props.questionExpiry}><Icon name="check" size="compact" /></Show>
             </DropdownMenu.CheckboxItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

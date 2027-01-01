@@ -15,7 +15,7 @@ import {
 import { appStore } from "../store/app"
 import { currentProjectConfigRequestOptions, patchConfig } from "../services/config"
 import {
-  composerRunControlState, parallelismConfigPatch, unattendedConfigPatch,
+  composerRunControlState, parallelismConfigPatch, questionExpiryConfigPatch,
 } from "../services/composer-run-controls"
 import {
   applyComposerMentionOption, composerMentionAtomicCaret, composerMentionAtomicEdit,
@@ -117,7 +117,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const [highlightedSlashKey, setHighlightedSlashKey] = createSignal("")
   const [slashReloadRevision, setSlashReloadRevision] = createSignal(0)
 
-  const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "unattended" | null>(null)
+  const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "questionExpiry" | null>(null)
   const [parallelismFailure, setParallelismFailure] = createSignal<{ cause: unknown }>()
   createEffect(
     on(
@@ -323,7 +323,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
     setHighlightedSlashKey(options[nextIndex]!.key)
   }
 
-  async function saveRunControl(owner: "parallelism" | "unattended", diff: Record<string, unknown>) {
+  async function saveRunControl(owner: "parallelism" | "questionExpiry", diff: Record<string, unknown>) {
     if (!runControlState().writable || savingRunControl()) return
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
@@ -350,10 +350,10 @@ export function createComposerCatalog(props: ChatComposerProps) {
     }
   }
 
-  function setUnattended(enabled: boolean) {
-    const current = runControlState().unattended
+  function setQuestionExpiry(enabled: boolean) {
+    const current = runControlState().questionExpiry
     if (current === null || current === enabled) return
-    void saveRunControl("unattended", unattendedConfigPatch(enabled))
+    void saveRunControl("questionExpiry", questionExpiryConfigPatch(enabled))
   }
 
   function setParallelism(value: number) {
@@ -497,7 +497,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
     selectSlashOption, resetSlashInteraction, retrySlashCommands,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, setFocused, setHighlightedMentionKey,
     savingRunControl, parallelismFailure, runControlState, activeSquadMentionQuery, squadMentionLoading,
-    activeMentionOptions, mentionPresentation, hasMentionPresentation, setUnattended, setParallelism,
+    activeMentionOptions, mentionPresentation, hasMentionPresentation, setQuestionExpiry, setParallelism,
     syncMentionPresentationScroll, submitErrorMessage, elements,
   }
 }

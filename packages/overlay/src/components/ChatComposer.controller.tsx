@@ -46,7 +46,7 @@ export function createChatComposerController(props: ChatComposerProps) {
     activeMentionOptions, mentionMenuOpen, selectedMentionOption, mentionPresentation,
     hasMentionPresentation, slashMenuOpen, activeSlashQuery, activeSlashOptions, selectedSlashOption, slashCatalogLoading,
     slashCatalogError, setHighlightedSlashKey, selectSlashOption, resetSlashInteraction, retrySlashCommands,
-    setUnattended, setParallelism, syncMentionPresentationScroll, writeDraftText,
+    setQuestionExpiry, setParallelism, syncMentionPresentationScroll, writeDraftText,
     resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, submitErrorMessage, elements,
   } = catalog
   const {
@@ -260,7 +260,7 @@ export function createChatComposerController(props: ChatComposerProps) {
       mentionPresentation, hasMentionPresentation, setComposing, prediction,
     },
     attachments: {
-      setUnattended, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
+      setQuestionExpiry, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
       writeDraftText, resetMentionInteraction, resetSlashInteraction, retrySlashCommands,
       updateCaretFromTextarea, selectMentionOption, selectSlashOption, removeAttachment,
       pickerTarget, addFiles, addFolder,

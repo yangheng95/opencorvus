@@ -27,7 +27,7 @@ export function ChatComposerToolbar(input: {
       models, reasoning, text, attachments, setCaretPosition, uploadingCount, savingRunControl, parallelismFailure,
       runControlState,
     },
-    attachments: { setUnattended, setParallelism, stopping, writeDraftText, pickerTarget, addFiles, addFolder },
+    attachments: { setQuestionExpiry, setParallelism, stopping, writeDraftText, pickerTarget, addFiles, addFolder },
     submission: {
       primaryAction, stopMode, stopLabel, stopDescription, sendDisabled, sendTitle, sendAriaLabel, sendLabel,
       launchModeOptions, selectedLaunchMode, activeLaunchModeOption, pickLaunchMode, toolbarContextLabel,
@@ -165,7 +165,7 @@ export function ChatComposerToolbar(input: {
           anchorRef={setLoaderAnchor}
           triggerRef={setLoaderTrigger}
           parallelism={runControlState().parallelism}
-          unattended={runControlState().unattended}
+          questionExpiry={runControlState().questionExpiry}
           runControlBusy={savingRunControl() !== null || !runControlState().writable}
           parallelismFailure={parallelismFailure()}
           onFiles={addFiles}
@@ -173,7 +173,7 @@ export function ChatComposerToolbar(input: {
           onFolder={addFolder}
           onOpenReferences={() => references.openIt()}
           onParallelismChange={setParallelism}
-          onUnattendedChange={setUnattended}
+          onQuestionExpiryChange={setQuestionExpiry}
           onGoal={props.onGoal}
         />
         <ComposerReferenceSelector

@@ -110,6 +110,9 @@ experimental: auto_question · memory{} · mcp_timeout · openTelemetry
 `rejected(origin=operator)` 或强制性失败。
 期限在 Question Request 创建时写为绝对 `timeExpires`，并随
 EngineInteraction 持久化；进程恢复复用同一 Request 创建时间与期限，不能重新计时。
+编写栏更多操作中的「问题自动过期」仅展示和修改当前项目的 `experimental.auto_question`。
+开启后新问题采用服务端期限（默认 5 分钟），关闭后新问题等待操作员回复。
+已创建问题的期限不随开关切换而变化。
 问题建立期间的基础设施失败形成 `abandoned(origin=infrastructure)` 物理清理事实，
 不属于回答、操作员拒绝或期限失效中的任何一种业务结果。
 
