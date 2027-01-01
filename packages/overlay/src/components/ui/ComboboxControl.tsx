@@ -1,5 +1,5 @@
 import * as Combobox from "@kobalte/core/combobox"
-import { createEffect, Show, splitProps, type JSX } from "solid-js"
+import { createEffect, createMemo, Show, splitProps, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
@@ -259,6 +259,17 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
     if (props.optionLabel) return String(option[props.optionLabel])
     return String(option)
   }
+  // Kobalte resets the input when the controlled selection changes. A refreshed
+  // list can rebuild the same option while the operator is searching for another.
+  const selection = createMemo(() => {
+    const option = props.value
+    if (option == null) return { option, key: option, label: undefined }
+    const value = props.optionValue
+    const key = String(typeof value === "function" ? value(option) : option[value])
+    return { option, key, label: optionLabel(option) }
+  }, undefined, {
+    equals: (previous, next) => previous.key === next.key && previous.label === next.label,
+  })
   const countAnnouncement = (count: number): string =>
     t(count === 1 ? "combobox.option_available" : "combobox.options_available", {
       count: count.toLocaleString(localeTag()),
@@ -379,7 +390,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
       optionValue={props.optionValue}
       optionTextValue={props.optionTextValue}
       optionLabel={props.optionLabel}
-      value={props.value}
+      value={selection().option}
       onChange={(next) => {
         props.onChange(next)
         if (next && props.disallowEmptySelection) {

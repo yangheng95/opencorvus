@@ -6339,6 +6339,11 @@ The same primitive retains its inline presentation for the command palette,
 conversation search and automation time zones. Popup chrome reuses the shared
 selection styles and page-owned portal boundary; no parallel project source is
 created.
+Live list refreshes can recreate the selected option while an operator types.
+ComboboxControl compares the canonical option key and displayed label before
+passing a new selection to Kobalte. Equivalent options preserve the active query
+and suggestions. A different key, a changed label or a cleared selection still
+updates the input, and choices always come from the current list.
 An open combobox consumes its first Escape while Kobalte closes suggestions and
 restores the selected label. Custom input handlers retain priority; a later
 Escape from a closed control can reach its surrounding page. This also applies
