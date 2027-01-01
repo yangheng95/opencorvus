@@ -145,15 +145,21 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     })
     fitGraph("search")
   }
-  const layoutOptions = () => {
+  const layoutOptions = (network: Core) => {
     const width = currentGraphViewport()?.width ?? host?.clientWidth ?? 0
     const narrow = width > 0 && width <= 380
     // Breadth-first overlap avoidance measures nodes, not midpoint captions.
     // Keep their spacing when the first mount is in the narrow dock.
     const layered = props.payload.layout === "breadthfirst"
+    // Undirected breadth-first puts every maximum-degree node at the root.
+    // A split and merge then collapses into a row of overlapping routes.
+    // Use directed layers only when every node is reachable from a source.
+    const roots = layered && network.edges("[!directed]").empty() ? network.nodes().roots() : undefined
+    const directed = roots && roots.nonempty() && roots.union(roots.successors().nodes()).length === network.nodes().length
     const compact = narrow && !(layered && props.payload.edges.some(edge => edge.label))
     return {
       name: props.payload.layout,
+      ...(layered ? { directed: !!directed } : {}),
       animate: false,
       fit: true,
       padding: narrow ? 20 : 48,
@@ -301,7 +307,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         appliedViewport = currentGraphViewport()
       })
       const layout = graph.layout(
-        position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions(),
+        position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions(graph),
       )
       layout.one("layoutstop", () => {
         syncNodeLabelPlacement()

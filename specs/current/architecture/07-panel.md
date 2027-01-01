@@ -8080,7 +8080,10 @@ reading, expansion and original-export controls. Inline readers and other Dialog
 forms retain their existing scroll owners.
 
 Native Network keeps the declared Cytoscape layout and includes node labels
-in native spacing. Narrow readers retain the same spacing as the inline reader
+in native spacing. Breadth-first graphs follow edge direction when all edges
+are directed and every node is reachable from a source. This separates the
+branches of a split and merge so their relationships can be selected individually.
+Narrow readers retain the same spacing as the inline reader
 for breadth-first graphs with relationship labels. Node and relationship
 labels offer Unicode word boundaries to the native line wrapper, including
 in continuous Chinese text. Relationship labels use a narrower line width
