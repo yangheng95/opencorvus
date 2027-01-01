@@ -110,7 +110,7 @@ test("a workbook quote carries the published identity and the current values of 
   }, ["day", "night"])
   const quote = formatArtifactSpaceQuoteForChat({
     item: {
-      title: "白鹭", sourceDownload: null,
+      title: "白鹭",
       locator: { kind: "interactive", sessionID: "ses_1", messageID: "msg_1", artifactID: "art_1", renderer: "spreadsheet@1" },
     },
     workbook: { label: "本地值", sheets: artifactSpreadsheetExports("白鹭", snapshot) },
@@ -120,6 +120,22 @@ test("a workbook quote carries the published identity and the current values of 
     '`白鹭 - 日场.csv`\n```plaintext\n"8","6","2"\n```',
     '`白鹭 - 夜场.csv`\n```plaintext\n"-4"\n```',
   ].join("\n\n"))
+})
+
+test("quoting same-named session workbooks retains the original file for each message", () => {
+  const filename = "值班表 80.xlsx"
+  const quote = (messageID: string, url: string) => formatArtifactSpaceQuoteForChat({
+    item: {
+      title: "最新排班记录",
+      locator: { kind: "session_file", sessionID: "ses_roster", messageID, url, filename, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    },
+  })
+  const draft = "/attachment/prj_roster/draft.xlsx"
+  const final = "/attachment/prj_roster/final.xlsx"
+  expect([quote("msg_final", final), quote("msg_draft", draft)]).toEqual([
+    { url: final, filename },
+    { url: draft, filename },
+  ])
 })
 
 test("a saved empty native worksheet exports an empty CSV with its worksheet identity", () => {

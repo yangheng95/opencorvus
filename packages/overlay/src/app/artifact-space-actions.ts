@@ -17,7 +17,7 @@ import {
 } from "./navigation"
 import { openSubagentConversation, requestSideChat } from "./dock"
 import { artifactSourceAnchor, requestConversationCardScroll, type ConversationCardScrollRequest } from "../services/conversation-scroll"
-import { documentChatTarget, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { documentChatTarget, sendContextToChat, type RightDockChatContext } from "../services/right-dock-chat-bridge"
 import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services/api"
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
@@ -207,13 +207,13 @@ export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promis
   await navigateToArtifact(item)
 }
 
-export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem, formatted: string): Promise<void> {
+export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem, context: RightDockChatContext): Promise<void> {
   if (item.archived !== null) return
   const receipt = await navigateToArtifact(item)
   if (!receipt?.target || !receipt.owns()) return
   let attempts = 0
   const retry = () => {
-    if (!receipt.owns() || sendContextToChat(formatted, receipt.target)) return
+    if (!receipt.owns() || sendContextToChat(context, receipt.target)) return
     if (++attempts < 60) window.setTimeout(retry, 100)
   }
   retry()

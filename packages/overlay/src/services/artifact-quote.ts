@@ -1,5 +1,5 @@
 import type { ArtifactSpaceItem } from "./artifact-space"
-import { formatFileContextForChat } from "./right-dock-chat-bridge"
+import { formatFileContextForChat, type RightDockChatContext } from "./right-dock-chat-bridge"
 import { markdownBacktickFence } from "../utils/markdown-fence"
 
 /**
@@ -36,15 +36,19 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
 }
 
 export function formatArtifactSpaceQuoteForChat(input: {
-  item: Pick<ArtifactSpaceItem, "title" | "locator" | "sourceDownload">
+  item: Pick<ArtifactSpaceItem, "title" | "locator">
   workbook?: { label: string; sheets: WorkbookSheets }
   localCodeDraft?: {
     source: string
     language?: string
     modifiedLabel: string
   }
-}): string {
+}): RightDockChatContext {
   const { item, localCodeDraft, workbook } = input
+  if (item.locator.kind === "session_file") {
+    const { url, filename } = item.locator
+    return { url, filename }
+  }
   if (item.locator.kind === "interactive") {
     const base = `${formatFileContextForChat({ path: item.title })} [${item.locator.artifactID}]`
     if (workbook) {
@@ -60,12 +64,7 @@ export function formatArtifactSpaceQuoteForChat(input: {
     const heading = label ? `${base} (${label})` : base
     return `${heading}\n${fence}${lang}\n${localCodeDraft.source}\n${fence}`
   }
-  const path =
-    item.locator.kind === "task_resource"
-      ? item.locator.path
-      : item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename
-        ? item.sourceDownload.filename
-        : item.title
+  const path = item.locator.path
   return item.title && item.title !== path
     ? `${formatFileContextForChat({ path })} (${item.title})`
     : formatFileContextForChat({ path })

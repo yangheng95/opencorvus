@@ -14,13 +14,14 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../service
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { replaceWorkspaceLocation } from "../services/workspace-location"
 import { activeDirectory } from "../services/workspace"
+import type { RightDockChatContext } from "../services/right-dock-chat-bridge"
 import { t } from "../utils/i18n"
 
 export interface ArtifactSpaceProps {
   active: () => boolean
   projectDirectories: readonly string[]
   onJumpToSource: (item: ArtifactSpaceItem) => void | Promise<void>
-  onQuoteInChat: (item: ArtifactSpaceItem, formatted: string) => void | Promise<void>
+  onQuoteInChat: (item: ArtifactSpaceItem, context: RightDockChatContext) => void | Promise<void>
 }
 
 export type SpaceGalleryTransition = "suspend" | "resume" | "reset"

@@ -602,14 +602,15 @@ export function createFileDraftActions(
   function addSelectionOrFileToChat(): void {
     if (detachedDraft() || !props.active() || fileEditorReserved()) return
     if (selection.snapshot()) return selection.send(selection.commenting())
-    const filePath = target()?.attachment?.filename || (target()?.sourceAbsolutePath ? fileTitle() : fileLocation())
+    const file = target()
+    const filePath = file?.attachment?.filename || (file?.sourceAbsolutePath ? fileTitle() : fileLocation())
     if (!filePath) return
     const info = selectionInfo()
     if (hasSourceSelection() && sourceTarget() !== documentChatTarget()) {
       selection.setError("document.stale")
       return
     }
-    const formatted =
+    const context =
       hasSourceSelection() && info
         ? formatFileContextForChat({
             path: filePath,
@@ -617,11 +618,11 @@ export function createFileDraftActions(
             startLine: info.startLine,
             endLine: info.endLine,
           })
-        : formatFileContextForChat({
+        : file?.attachment ?? formatFileContextForChat({
             path: filePath,
             startLine: inPreview() || (textContent() && info) ? activeLineReference()?.line : undefined,
           })
-    selection.setError(sendContextToChat(formatted) ? "" : "document.unavailable")
+    selection.setError(sendContextToChat(context) ? "" : "document.unavailable")
   }
 
   const saveAndLeave = () => leave.saveAndLeave(save)

@@ -1,5 +1,7 @@
 import { Match, Show, Switch, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
+import type { ArtifactSpaceProps } from "./ArtifactSpace.gallery"
+import type { RightDockChatContext } from "../services/right-dock-chat-bridge"
 import {
   artifactSpaceCategoryIcon,
   artifactSpaceActionSubject,
@@ -170,7 +172,7 @@ export interface ArtifactSpaceInspectorProps {
   onTogglePin: (item: ArtifactSpaceItem) => void
   onDownload: (item: ArtifactSpaceItem) => void
   onJumpToSource: (item: ArtifactSpaceItem) => void
-  onQuoteInChat: (item: ArtifactSpaceItem, formatted: string) => void
+  onQuoteInChat: ArtifactSpaceProps["onQuoteInChat"]
 }
 
 export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
@@ -253,7 +255,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
     const code = localCodeDraft()
     setQuoteFailure(undefined)
     setQuoting(true)
-    let formatted: string
+    let formatted: RightDockChatContext
     try {
       const sheets = read ? await read() : undefined
       if (!current()) return

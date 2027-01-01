@@ -4893,6 +4893,14 @@ Readers can copy the text, dismiss the dialog and return to the citation.
 Unavailable sources offer retry. A change of workspace selection or server
 retires the read. These internal citations never dispatch an external URL.
 
+Referencing an entire stored attachment from the file reader stages its
+original in the active composer. Quoting a session file from Artifact Space
+stages it in the owning conversation after navigation. Both pass the stored
+attachment address and original filename to the existing project-verified
+attachment flow. Equal filenames retain their individual files and selection
+order. Quoting a text selection still inserts the excerpt. Project files
+retain their workspace path and line references.
+
 Native Markdown tables share one intrinsic-width policy within a bounded local
 horizontal scroll surface. Headers keep Chinese, Japanese and Korean (CJK) character sequences together to
 provide their intrinsic column width, while body cells retain normal wrapping.
