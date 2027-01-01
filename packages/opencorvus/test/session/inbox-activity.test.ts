@@ -1,4 +1,5 @@
 import * as ManagedOwner from "@/worktree/managed-session-owner"
+import { Ownership } from "@/engine/ownership"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import { sql } from "drizzle-orm"
@@ -150,7 +151,9 @@ test("compound queue changes return the exact committed order and preserve origi
       const cleared = SessionInbox.clear({ sessionID })
       expect(cleared.removedCount).toBe(2)
       expect(SessionInbox.state(sessionID).activeClaim).toEqual(taken.claim)
-      const restored = SessionInbox.returnClaim({ sessionID, claimID: taken.claim.claimID, reason: "interrupted" })!
+      const restored = SessionInbox.returnClaim({
+        sessionID, claimID: taken.claim.claimID, reason: "aborted_before_admission", activeExecution: false,
+      })!
       expect(restored.nextTurn.map((item) => item.id)).toEqual([first.item.id])
       expect(restored).toEqual(SessionInbox.view(sessionID))
     },
@@ -367,21 +370,17 @@ test("interrupt covers accepted queue work before ownership and isolates later s
 }, 90_000)
 
 test("an early clear preserves only the passive input submitted after the interrupt", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Clear at startup" })
-      const port = SessionHarnessDriver.open(session.id)
-      await port.submit({ type: "steer", text: "old", wakeup: true })
-      const stopped = port.submit({ type: "interrupt", clearInbox: true })
-      const later = await port.submit({ type: "steer", text: "keep", lane: "next_turn", wakeup: false })
-      expect((await stopped).detail).toMatchObject({ interrupted: true, aborted: true })
-      expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 1 })
-      expect(SessionInbox.view(session.id)).toMatchObject({
-        parked: true, nextTurn: [{ id: later.detail?.itemID, textPreview: "keep" }],
-      })
-    },
+  await withInboxModel(async model => {
+    const session = await Session.create({ kind: "assistant", title: "Clear at startup" })
+    const port = SessionHarnessDriver.open(session.id)
+    await port.submit({ type: "steer", text: "old", wakeup: true, model })
+    const stopped = port.submit({ type: "interrupt", clearInbox: true })
+    const later = await port.submit({ type: "steer", text: "keep", lane: "next_turn", wakeup: false, model })
+    expect((await stopped).detail).toMatchObject({ interrupted: true, aborted: true })
+    expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 1 })
+    expect(SessionInbox.view(session.id)).toMatchObject({
+      parked: true, nextTurn: [{ id: later.detail?.itemID, textPreview: "keep" }],
+    })
   })
 })
 
@@ -426,8 +425,9 @@ test("normal release transfers only the latest outstanding wake after a prior re
         })
         SessionInbox.shouldWakeFromStandby(sessionID, owner)
         expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: 0 })
+        await SessionPromptState.enterStandby(sessionID, owner)
         revision = queued.view.revision
-        expect(SessionInboxRunner.resumeParked(target).view.revision).toBe(revision)
+        expect(SessionInboxRunner.resumeParked(target)).toMatchObject({ resumed: true, view: { revision } })
         expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: queued.view.revision })
       } finally {
         await SessionPromptState.finish(sessionID, owner, project.path)
@@ -750,11 +750,15 @@ test.each(["assistant", "mission"] as const)("%s publishes the parked inbox afte
             heldExpertSquadIDs: ["base"],
           })
         : await Session.create({ kind, title: "Queue exit" })
+      const owner = SessionPromptState.start(session.id, project.path)!
+      SessionStatus.markContinuingPromptGeneration(session.id, owner)
       const queued = SessionInbox.enqueue({
         sessionID: session.id,
         lane: "next_turn",
         parts: [{ type: "text", text: "Inspect the report" }],
-      })
+      }, { wakeup: false })
+      expect(queued.view.capabilities.steer).toBe(true)
+      await SessionPromptState.finish(session.id, owner, project.path)
       const unsubscribe = Bus.subscribe(SessionInbox.Event.Updated, ({ properties }) => {
         if (properties.sessionID === session.id) views.push(properties.view)
       })
@@ -831,6 +835,10 @@ test("a committed closing wake reaches one reply even when worktree release fail
   await withInboxModel(async (model, provider) => {
     const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Wake handoff" })
     const owner = SessionPromptState.start(sessionID, directory)!
+    await Ownership.Worktree.record({
+      taskID: Identifier.ascending("task"), sessionID, primaryWorktreeDir: Instance.worktree, worktreeDir: directory,
+      now: Date.now(),
+    })
     SessionPromptState.beginTermination(sessionID, owner, directory)
     const accepted = SessionInboxRunner.enqueueAndWake({
       sessionID, directory, model, agent: "chat", requestID: "handoff", parts: [{ type: "text", text: "Resume" }],

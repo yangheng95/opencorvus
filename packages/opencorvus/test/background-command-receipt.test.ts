@@ -546,7 +546,7 @@ test("a live command preview keeps whole characters in the first request after c
   })
 }, 120_000)
 
-test("a reopened mission receives the current command wake and retains earlier output for explicit reads", async () => {
+test("mission closure stops the first command and reopening delivers the new command's wake and output", async () => {
   await using project = await memoryProject("mission-command")
   await Instance.provide({ directory: project.path, fn: async () => {
     const missionID = "mission-command"
@@ -570,22 +570,20 @@ test("a reopened mission receives the current command wake and retains earlier o
     }
     await openMissionThroughRealWake({ ...target, source: "mission.dispatch", requestID: "launch" })
     const previous = await launch("PreviousReport")
+    const previousWait = BackgroundProcessRegistry.readOutput({
+      sessionID, processID: previous.id, cursor: 0, waitMs: 30_000,
+    })
     const closed = await closeMissionExecutionOperation({
       ...target, source: "mission.abort", requestID: "pause",
       provenance: { kind: "request", surface: "api", reason: "Pause the report" },
     })
     expect(closed.state).toBe("closed")
+    expect((await previousWait)?.snapshot).toMatchObject({ id: previous.id, status: "stopped" })
     await openMissionThroughRealWake({ ...target, source: "mission.wake", requestID: "resume" })
     const owner = SessionPromptState.start(sessionID, project.path)
     if (!owner) throw new Error("Expected the reopened mission owner")
     try {
       const limit = AbortSignal.timeout(30_000)
-      await fs.writeFile(flag, "release")
-      while (BackgroundProcessRegistry.find(sessionID, previous.id)?.status === "running") {
-        limit.throwIfAborted()
-        await Bun.sleep(25)
-      }
-      await fs.rm(flag)
       const current = await launch("CurrentReport")
       await fs.writeFile(flag, "release")
       const pending = () => SessionInbox.state(sessionID).nextTurn
@@ -593,9 +591,9 @@ test("a reopened mission receives the current command wake and retains earlier o
       while (!pending().some(item => item.requestID === request) && !limit.aborted) await Bun.sleep(25)
       expect(pending().map(item => item.requestID)).toEqual([request])
       expect(pending()[0]!.textPreview).toContain("CurrentReport")
-      const old = await (await ProcessTool.init()).execute({ action: "output", process_id: previous.id }, current.ctx)
-      expect(old.metadata.snapshot).toMatchObject({ id: previous.id, status: "exited", exitCode: 0 })
-      expect(old.output).toContain("PreviousReport")
+      const output = await (await ProcessTool.init()).execute({ action: "output", process_id: current.id }, current.ctx)
+      expect(output.metadata.snapshot).toMatchObject({ id: current.id, status: "exited", exitCode: 0 })
+      expect(output.output).toContain("CurrentReport")
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
       await SessionPromptState.finish(sessionID, owner, project.path)
@@ -1013,8 +1011,9 @@ test.each([
         } },
       },
     ])
-    expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
-      .toEqual(["FirstReport", mode === "unicode" ? "..." + suffix : text])
+    const reports = notices.map(notice => SessionInbox.literalText(notice.parts).split(/\r?\n/))
+    expect(reports[0]).toContain("FirstReport")
+    expect(reports[1]).toContain(mode === "unicode" ? "..." + suffix : text)
     const delivery = new ToolResultDelivery()
     const ctx = { ...call(), delivery }
     if (mode === "reset") {
