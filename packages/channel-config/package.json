@@ -1,6 +1,6 @@
 {
   "name": "@opencorvus-ai/channel-config",
-  "version": "0.3.20",
+  "version": "0.3.21",
   "private": true,
   "type": "module",
   "license": "MIT",

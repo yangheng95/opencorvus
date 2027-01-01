@@ -4,6 +4,54 @@
 
 ## 未发布
 
+## 0.3.21 - 2027-01-02
+
+### zh-CN
+
+#### 升级前请读
+
+- 使用 0.3.20 的桌面用户可以从侧栏或“设置 → 关于”点击“下载并安装更新”。签名验证通过后，请确认重启。应用仍只自动检查版本，下载由你发起。
+- 从 0.3.20 升级沿用 v45 数据库，无需清空数据。
+
+#### 新增
+
+- 发送或编辑排队消息前，可以先预览附件。还可以按文件名查找对话中的原始附件，从回答里直接打开引用的压缩包成员。
+- 工作列表会显示对话中待回答的问题和待处理的审批。聊天和多步任务都可以修改项目的问题有效期。
+
+#### 调整
+
+- 从阅读器或产物空间引用文件时，会把原件附到当前对话。引用已发布产物时也会带上发布内容。
+- 打开任务列表时只读取首条消息中的原始请求，减少重复扫描长对话。工作列表刷新时会保留项目搜索内容。
+
+#### 修复
+
+- 离开页面时会提醒保存尚未提交的任务修改和排队消息编辑。切换项目或转换项目时，文件保存结果和草稿会归到对应项目。
+- 粘贴文件夹时会保留其中可用的文件，粘贴表格后追加的指令也会保留。修复聊天和多步任务读取带批注的电子表格及独立网页中内嵌图片的问题。
+- 修复复制补丁时丢失文件移动信息、批量替换重试时丢失排除项，以及桌面端项目文件下载和压缩包保存结果提示不准确的问题。
+
+### en-US
+
+#### Before upgrading
+
+- On desktop version 0.3.20, choose **Download and install** from the sidebar or **Settings → About**. Confirm the restart after signature verification. The app continues to check for updates automatically and waits for you to start the download.
+- Upgrading from 0.3.20 keeps database schema v45. Keep your existing data.
+
+#### Added
+
+- Preview attachments in queued messages before editing or sending them. Find original conversation attachments by filename and open cited files inside archives directly from answers.
+- The work list now shows pending questions and approvals for conversations. Both Chat and Mission let you edit the project’s question expiry setting.
+
+#### Changed
+
+- Quoting a file from the reader or Space attaches the original to the active conversation. Quotes from published artifacts include the published content.
+- The Mission list reads the opening message to retrieve the original request, reducing repeated scans of long conversations. Work list refreshes preserve project searches.
+
+#### Fixed
+
+- Leaving a page prompts you to save pending edits to missions and queued messages. Drafts and file save results stay with the correct project when switching or converting projects.
+- Pasting folders keeps usable files, and instructions following pasted tables are preserved. Chat and Mission can read annotated workbooks and images embedded in standalone HTML documents.
+- Copied patches preserve file moves, and retrying a partial replacement retains excluded results. Desktop project downloads work again and archive notifications reflect the actual save outcome.
+
 ## 0.3.20 - 2027-01-01
 
 ### zh-CN
