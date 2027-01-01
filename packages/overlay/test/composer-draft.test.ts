@@ -1,5 +1,5 @@
 import { transferForkDraft } from "../src/services/composer-draft-records"
-import { projectLauncherIntent } from "../src/services/project-composer-preferences"
+import { launcherComposerIntent } from "../src/services/project-composer-preferences"
 import { setSettingsStore, settingsStore } from "../src/store/settings"
 import { turnForkDraft } from "../src/services/session-fork"
 import { formatQuotation } from "../src/services/quotation"
@@ -49,13 +49,27 @@ describe("composer draft records", () => {
       const identity = await composerSubmission(key, "Inventory")
       const saved = captureComposerDraftRevision(key)!.entry
       seedDrafts(parseComposerDraftRecords(JSON.stringify({ [key]: saved })))
-      expect(projectLauncherIntent(serverUrl, directory)).toEqual(chat)
+      expect(launcherComposerIntent(serverUrl, directory)).toEqual(chat)
       expect(await composerSubmission(key, "Inventory")).toEqual(identity)
       await settleAcceptedComposerDraft(captureComposerDraftRevision(key)!)
-      expect(projectLauncherIntent(serverUrl, directory)).toEqual(mission)
+      expect(launcherComposerIntent(serverUrl, directory)).toEqual(mission)
     } finally {
       setSettingsStore("projectComposerIntents", previous)
     }
+  })
+
+  test("a global draft keeps its launch choice across page navigation and allocation of a project", async () => {
+    const global = workspaceComposerDraftKey("", "", "")
+    const project = workspaceComposerDraftKey("", "", "/allocated")
+    const chat = { productPillar: "work", conversationTarget: "chat" } as const
+    const mission = { productPillar: "code", conversationTarget: "mission" } as const
+    setComposerDraft(global, "Count bookmarks", chat)
+    await retryDraftPersistence()
+    expect(launcherComposerIntent("local", "", mission)).toEqual(chat)
+    moveComposerDraft(global, project)
+    await retryDraftPersistence()
+    expect(launcherComposerIntent("local", "/allocated", mission)).toEqual(chat)
+    expect(launcherComposerIntent("local", "", mission)).toEqual(mission)
   })
 
   test("moving instructions to a Mission leaves the files in the author's chosen Chat mode", async () => {

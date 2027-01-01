@@ -20,7 +20,7 @@ export interface ComposerDraftAttachment {
 
 export interface ComposerDraftEntry {
   text: string
-  /** Project launcher only. Older drafts have no recorded choice. */
+  /** New requests only. Older drafts have no recorded choice. */
   intent?: ComposerIntent
   draftEpoch?: string
   quotationEpoch?: string
@@ -168,7 +168,7 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
     const { draftEpoch, quotationEpoch, model, variant, intent } = value as ComposerDraftEntry
     const choice = ComposerIntentSchema.safeParse(intent)
     records[key] = {
-      ...(choice.success && isProjectLauncher(key) ? { intent: choice.data } : {}),
+      ...(choice.success && launcherPrefix(key) ? { intent: choice.data } : {}),
       ...(typeof draftEpoch === "string" ? { draftEpoch } : {}),
       ...(typeof quotationEpoch === "string" ? { quotationEpoch } : {}),
       text,
@@ -440,11 +440,6 @@ export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerD
 
 export function launcherPrefix(key: string): string | undefined {
   return key.startsWith("launcher:new:") ? key.slice(0, key.lastIndexOf(":") + 1) : undefined
-}
-
-export function isProjectLauncher(key: string): boolean {
-  const prefix = launcherPrefix(key)
-  return !!prefix && prefix !== workspaceComposerDraftKey("", "", "", "")
 }
 
 /** Only unchanged, complete payloads keep their retry identity. A split

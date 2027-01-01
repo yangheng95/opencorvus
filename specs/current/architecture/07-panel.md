@@ -4148,11 +4148,13 @@ Work Ledger projections follows its new directory through normal Project
 selection. This requires the same connection, Project ID and creation time.
 It does not select a launcher over a conversation or a pending departure.
 On reload, the page resumes its identity from session storage. IndexedDB holds
-the draft itself. Version 5 records the Project draft's product pillar and
+the draft itself. Version 5 records a global or Project draft's product pillar and
 Chat or Mission target with authored content. A mode change updates an existing
 draft. The upgrade preserves authored parts and receipt identities, leaving the
-mode unspecified for older drafts. A Project preference change on another
-page can guide a new request but cannot retarget an existing draft.
+mode unspecified for older drafts. A preference change on another page can
+guide a new request but cannot retarget an existing draft. Reopening a global
+launcher uses its authored mode before the launch address. Allocating a Project
+for the first attachment carries the same choice with the draft.
 From an empty launcher the author can explicitly move an
 unchanged draft from another page of the same Project, or between two global
 launchers. A single transaction checks both drafts and moves the prose and

@@ -20,7 +20,7 @@ import { subscribeWorkLedgerChanges } from "../services/sse"
 import { handleWorkLedgerStreamEvent } from "./work-ledger-stream"
 import { createEffect, untrack, createRoot, onCleanup, on } from "solid-js"
 import { activeDirectory } from "../services/workspace"
-import { projectLauncherIntent } from "../services/project-composer-preferences"
+import { launcherComposerIntent } from "../services/project-composer-preferences"
 import { settingsStore } from "../store/settings"
 import { boardStore } from "../store/board"
 import { registerReviewPanelPresenter } from "../services/review-focus"
@@ -101,7 +101,7 @@ export function installHostBindings() {
     createRoot((dispose) => {
       createEffect(() => {
         const directory = activeDirectory()
-        const intent = projectLauncherIntent(settingsStore.serverUrl, directory)
+        const intent = launcherComposerIntent(settingsStore.serverUrl, directory)
         if (!boardStore.selectedSource) {
           const current = untrack(composerIntent)
           if (

@@ -140,9 +140,9 @@ export function projectComposerIntent(serverUrl: string, directory: string): Com
 }
 
 /** An authored request owns its route. A new page still follows the project preference. */
-export function projectLauncherIntent(serverUrl: string, directory: string): ComposerIntent {
-  const intent = directory.trim() && composerDraftStore.drafts[workspaceComposerDraftKey("", "", directory)]?.intent
-  return intent ? { ...intent } : projectComposerIntent(serverUrl, directory)
+export function launcherComposerIntent(serverUrl: string, directory: string, requested?: ComposerIntent): ComposerIntent {
+  const intent = composerDraftStore.drafts[workspaceComposerDraftKey("", "", directory)]?.intent
+  return intent ? { ...intent } : requested ?? projectComposerIntent(serverUrl, directory)
 }
 
 export async function rememberProjectComposerIntent(directory: string, intent: ComposerIntent): Promise<void> {

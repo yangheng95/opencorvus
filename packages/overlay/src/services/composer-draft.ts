@@ -7,7 +7,7 @@ import {
   type ComposerDraftAttachment, type ComposerDraftEntry, type ComposerDraftRecords,
   normalizeComposerDraftKey, workspaceComposerDraftKey, pruneComposerDraftRecords, nextComposerDraftRecords,
   reportDraftFailure, type ComposerDraftRevision, sameDraftAttachments, sameComposerDraftRevision,
-  launcherDraftTransfer, composerDraftStore, mutateComposerDrafts, MAX_COMPOSER_DRAFTS, launcherPrefix, isProjectLauncher,
+  launcherDraftTransfer, composerDraftStore, mutateComposerDrafts, MAX_COMPOSER_DRAFTS, launcherPrefix,
 } from "./composer-draft-records"
 
 export {
@@ -85,7 +85,7 @@ function mutateDraftContent(
   intent?: ComposerIntent,
   optimistic = true,
 ): Promise<boolean> {
-  const choice = intent && isProjectLauncher(key) ? { ...intent } : undefined
+  const choice = intent && launcherPrefix(key) ? { ...intent } : undefined
   const stage = stagedModel?.key === key && stagedModel.current() ? stagedModel : undefined
   const transaction = mutateComposerDrafts(key, records => {
     const next = change(records)
@@ -220,7 +220,7 @@ export function setComposerDraft(key: string | null | undefined, text: string, i
 }
 
 export function setComposerDraftIntent(key: string, intent: ComposerIntent): void {
-  if (!isProjectLauncher(key) || !composerDraftStore.drafts[key]) return
+  if (!launcherPrefix(key) || !composerDraftStore.drafts[key]) return
   const updated = Date.now()
   void mutateDraftContent(key, records => {
     const entry = records[key]
@@ -274,6 +274,7 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
         text: entry.text,
         draftEpoch: entry.draftEpoch,
         quotationEpoch: entry.quotationEpoch,
+        ...(entry.intent && launcherPrefix(target) ? { intent: entry.intent } : {}),
         ...(entry.quotation ? { quotation: entry.quotation } : {}),
         ...(entry.attachments?.length ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
         ...(entry.model !== undefined ? { model: entry.model } : {}),
@@ -319,7 +320,7 @@ export function otherLauncherDrafts(target: string): ComposerDraftRevision[] {
 export function takeLauncherDraft(source: ComposerDraftRevision, target: string, intent?: ComposerIntent): Promise<boolean> {
   const prefix = launcherPrefix(target)
   if (!prefix || launcherPrefix(source.key) !== prefix) return Promise.resolve(false)
-  const choice = intent && isProjectLauncher(target) ? { ...intent } : undefined
+  const choice = intent && launcherPrefix(target) ? { ...intent } : undefined
   return mutateComposerDrafts(source.key, (records) => {
     const current = records[source.key]
     if (records[target] || !current || !sameComposerDraftRevision(source, { key: source.key, entry: current })) {
