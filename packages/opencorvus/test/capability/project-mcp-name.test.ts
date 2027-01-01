@@ -100,8 +100,8 @@ test("executes each exact MCP parent and records its original provider identity"
   const fixture = path.resolve(import.meta.dir, "../fixture/search-native-mcp-server.mjs")
   const connections = [
     { name: "review-tools", version: 1, args: { value: "plain" } },
-    { name: "review-tools ", version: 2, args: { replacement: "trailing" } },
-    { name: "", version: 3, args: { replacement: "empty" } },
+    { name: "review tools", version: 2, args: { replacement: "single space" } },
+    { name: "review  tools", version: 3, args: { replacement: "double space" } },
   ]
   await Instance.provide({
     directory: project.path,

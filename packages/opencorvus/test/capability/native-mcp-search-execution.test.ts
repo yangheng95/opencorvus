@@ -17,6 +17,7 @@ import { Instance } from "../../src/project/instance"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
+import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
@@ -219,6 +220,14 @@ describe("native Session MCP search lifecycle", () => {
             payload: { tool: { lifecycle: { status: "completed", input: { value: "ping" },
               result: { content: [{ type: "text", text: "executed-v1" }] } } } },
           })
+          const projection = await Message.toModelProjection(messages, providerModel)
+          const echo = [...projection.toolResults.values()].find(({ part }) => part.callID === "call_exact_echo")
+          expect(echo?.result.output).toMatchObject({
+            type: "text",
+            value: `executed-v1\n\nPublished interactive artifact: ${JSON.stringify({
+              renderer: "mcp-app@1", id: displays[0]!.artifactID, title: "echo",
+            })}`,
+          })
         }
         const config = await Config.get()
         const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
@@ -402,7 +411,8 @@ describe("native Session MCP search lifecycle", () => {
         await fs.writeFile(statePath, JSON.stringify({ version: 1 }))
         await fs.writeFile(eventLogPath, "")
         await fixtureConfig(project.path, statePath, eventLogPath)
-        await Config.updateProjectPatch({ permission_mode: "ask" })
+        // Isolate the three foreground catalogs from background memory extraction.
+        await Config.updateProjectPatch({ permission_mode: "ask", experimental: { memory: { rollout_extraction: false } } })
         const providerModel = model()
         const initialDefinitions: string[][] = []
         using _model = await serveModel(providerModel, (_step, names) => {

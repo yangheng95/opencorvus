@@ -5388,6 +5388,11 @@ read the mounted editor state. MCP App actions read the current real Tool
 result; returned resources use the existing Host download protocol and App
 requests retain confirmation. Opening keeps the same mounted renderer and MCP
 authority. A source/data export does not replace a requested PDF or Word file.
+When replaying a completed MCP App tool result, the model receives the
+published renderer, artifact ID and title with that result. The session,
+assistant message, published part and tool call must identify the same
+completed application. The publication record establishes delivery only.
+The resource HTML and the live browser state stay outside this summary.
 The same action owner displays a short localized receipt after a successful copy
 or browser download handoff. Download feedback confirms initiation, rather than
 filesystem completion. It shares the existing feedback timer and current file,

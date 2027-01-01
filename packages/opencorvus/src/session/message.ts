@@ -7,6 +7,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { indexedUserParts, isTextAttachment, typedFileNote } from "./attachment-index"
 import { projectAttachmentReceipt } from "./read-receipt"
+import { publishedMcpApps } from "./interactive-artifact-evidence"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { toolFailureModelText } from "./tool-failure-cause"
 import { normalizeToolInput } from "./tool-input-norm"
@@ -186,6 +187,7 @@ export namespace Message {
     let lastUserID: string | undefined
     const toolNames = new Set<string>()
     const toolSources = new Map<string, ToolPart[]>()
+    const publishedApps = publishedMcpApps(input)
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
     const replay = createImageProjection(signal, options.stripMedia ? [] : input)
@@ -430,7 +432,8 @@ export namespace Message {
             }
             if (part.state.status === "completed") {
               const receipt = projectAttachmentReceipt(part.id, part.tool, part.state) ?? part.state
-              const outputText = receipt.output
+              const app = publishedApps.get(msg.info.id)?.get(part.callID)
+              const outputText = app ? [receipt.output, app].filter(Boolean).join("\n\n") : receipt.output
               const attachments = options.stripMedia ? [] : (part.state.attachments ?? [])
               const { metadata } = receipt
 

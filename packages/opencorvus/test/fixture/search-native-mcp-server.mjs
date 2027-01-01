@@ -71,6 +71,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       },
     })
   }
+  if (request.method === "resources/templates/list") {
+    return send({ jsonrpc: "2.0", id: request.id, result: { resourceTemplates: [] } })
+  }
   if (request.method === "resources/read") {
     return send({
       jsonrpc: "2.0",

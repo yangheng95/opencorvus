@@ -13,8 +13,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { createInstanceState } from "@/project/instance-state"
 import { Provider } from "@/provider/provider"
 import { Question } from "@/question"
-import { InteractiveArtifactTable } from "@/session/session.sql"
-import { Database, inArray } from "@/storage/db"
+import { loadInteractiveArtifactSummaries } from "./interactive-artifact-evidence"
 import { awaitWithAbort } from "@/util/abort"
 import { Token } from "@/util/token"
 import { Session } from "./index"
@@ -59,34 +58,6 @@ type InteractiveArtifactEvidenceSummary = Readonly<{
   renderer: string
   title?: string
 }>
-
-function loadInteractiveArtifactSummaries(
-  history: Message.WithParts[],
-): Map<string, InteractiveArtifactEvidenceSummary> {
-  const ids = [
-    ...new Set(
-      history.flatMap((entry) =>
-        entry.parts.flatMap((part) => (part.type === "interactive-artifact" ? [part.artifactID] : [])),
-      ),
-    ),
-  ]
-  const out = new Map<string, InteractiveArtifactEvidenceSummary>()
-  if (ids.length === 0) return out
-  const rows = Database.use((db) =>
-    db
-      .select({ id: InteractiveArtifactTable.id, payload: InteractiveArtifactTable.payload })
-      .from(InteractiveArtifactTable)
-      .where(inArray(InteractiveArtifactTable.id, ids))
-      .all(),
-  )
-  for (const row of rows) {
-    const payload = row.payload as { renderer?: unknown; title?: unknown } | undefined
-    const renderer = typeof payload?.renderer === "string" && payload.renderer.trim() ? payload.renderer.trim() : "artifact"
-    const title = typeof payload?.title === "string" && payload.title.trim() ? payload.title.trim() : undefined
-    out.set(row.id, { renderer, title })
-  }
-  return out
-}
 
 function formatInteractiveArtifactSummary(
   artifactID: string,
