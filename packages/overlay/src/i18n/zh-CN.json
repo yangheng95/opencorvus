@@ -675,6 +675,7 @@
   "chat.usage_aria": "会话模型用量",
   "chat.empty": "对话进展会显示在这里",
   "mission.conversation.context": "多步任务上下文",
+  "mission.conversation.return_to_mission": "返回多步任务",
   "mission.conversation.saved_request": "已保存的请求",
   "mission.conversation.draft_hint": "请求已保存，尚未开始。可在多步任务页面编辑请求或开始工作。",
   "mission.conversation.archived_hint": "此多步任务已归档。恢复后可在多步任务页面继续处理。",

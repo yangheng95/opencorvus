@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { AppDialogHost } from "./AppDialogHost"
 import { CommandPalette } from "./CommandPalette"
 import { openQuickOpenDialog, QuickOpenDialog } from "./QuickOpenDialog"
@@ -48,7 +48,10 @@ import { rightDockExpanded } from "../store/right-dock"
 import { rsiDockExpanded } from "../store/rsi-dock"
 import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
-import type { WorkLedgerChatRow, WorkLedgerItemRow, WorkLedgerMissionRow } from "../services/work-ledger"
+import {
+  workLedgerDisambiguatedItemTitle, workLedgerSessionExecution,
+  type WorkLedgerChatRow, type WorkLedgerItemRow, type WorkLedgerMissionRow, type WorkLedgerTaskRow,
+} from "../services/work-ledger"
 import { ChatViewTitle, type CopyConversationDebug } from "./App.chat-title"
 import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 
@@ -82,6 +85,7 @@ export interface AppProps extends AppSidebarProps {
   onSelectMission: (row: WorkLedgerMissionRow) => Promise<void>
   onSelectProject: (directory: string) => Promise<void>
   onSelectTask: (taskID: string, directory: string) => Promise<void>
+  onOpenRelatedWork: (row: WorkLedgerMissionRow | WorkLedgerTaskRow) => Promise<void>
   onSelectChat: (sessionID: string, directory: string, experience: "chat" | "work") => Promise<void>
   conversationExperience: () => "chat" | "work" | undefined
   conversationTitle: () => string
@@ -127,6 +131,24 @@ export function App(props: AppProps) {
   const openProjectFiles = () => {
     if (filesAvailable()) props.onOpenProjectFiles()
   }
+  const currentWork = () => {
+    if (props.homeActive || props.primarySurface() !== "conversation") return
+    const item = props.conversationItem()
+    return item?.archived === undefined ? item : undefined
+  }
+  const pendingTasks = createMemo(() => {
+    const item = currentWork()
+    const tasks = item?.kind === "mission" ? item.tasks : []
+    return new Map(tasks.filter(task => task.pendingInteractions > 0 && task.archived === undefined)
+      .map(task => [task.id, task] as const))
+  })
+  const parentMission = createMemo(() => {
+    const task = currentWork()
+    if (task?.kind !== "task" || !task.missionSessionID) return
+    const parent = workLedgerSessionExecution(task.missionSessionID)
+    if (parent?.kind === "mission" && parent.id === task.missionID && parent.archived === undefined &&
+      parent.tasks.some(child => child.id === task.id && child.directory === task.directory)) return parent
+  })
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const openGoalForm = () => setGoalOpenRequest((value) => value + 1)
   const goalOwnerItem = createMemo(() => {
@@ -281,6 +303,15 @@ export function App(props: AppProps) {
                                   onForkChat={props.onForkConversation}
                                 />
                                 <WorkOutcomeBadge item={props.conversationItem()} />
+                                <Show when={parentMission()}>
+                                  {(parent) => (
+                                    <Button type="button" variant="ghost" size="sm" tone="neutral"
+                                      title={t("mission_board.open_mission", { title: workLedgerDisambiguatedItemTitle(parent()) })}
+                                      onClick={() => void props.onOpenRelatedWork(parent())}>
+                                      {t("mission.conversation.return_to_mission")}
+                                    </Button>
+                                  )}
+                                </Show>
                                 <SessionForkLineagePill
                                   item={props.conversationItem}
                                   onSelectChat={props.onSelectChat}
@@ -457,6 +488,33 @@ export function App(props: AppProps) {
                                       )}
                                     </Feedback>
                                   )}
+                                </Show>
+                                <Show when={pendingTasks().size}>
+                                  <div class="mission-pending-tasks">
+                                    <For each={Array.from(pendingTasks().keys())}>
+                                      {(id) => (
+                                        <Show when={pendingTasks().get(id)}>
+                                          {(task) => {
+                                            const title = () => workLedgerDisambiguatedItemTitle(task())
+                                            const status = () => t("mission_board.pending_interactions", {
+                                              count: task().pendingInteractions.toLocaleString(localeTag()),
+                                            })
+                                            return (
+                                              <Feedback tone="warning" title={title()} actions={
+                                                <Button type="button" size="sm" variant="solid" tone="accent"
+                                                  aria-label={t("mission_board.open_task", { title: title(), status: status() })}
+                                                  onClick={() => void props.onOpenRelatedWork(task())}>
+                                                  {t("mailbox.open_task")}
+                                                </Button>
+                                              }>
+                                                {status()}
+                                              </Feedback>
+                                            )
+                                          }}
+                                        </Show>
+                                      )}
+                                    </For>
+                                  </div>
                                 </Show>
                                 <div class="conversation-body" id="conversationBody">
                                   <div class="conversation-scroll-shell">

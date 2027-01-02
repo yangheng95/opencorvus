@@ -38,7 +38,7 @@ import { settingsStore, setSettingsStore } from "../store/settings"
 import { conversationSourceExperience, isConversationSource } from "../services/conversation-session"
 import { conversationExperienceFromProductPillar } from "@opencorvus-ai/transport-protocol"
 import { boardStore, activeTaskID, activeSessionID } from "../store/board"
-import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle, workLedgerDisambiguatedItemTitleParts } from "../services/work-ledger"
+import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle, workLedgerDisambiguatedItemTitleParts, type WorkLedgerMissionRow, type WorkLedgerTaskRow } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { Button } from "../components/ui/Button"
 import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace, setNarrowSidebarExpanded } from "./layout"
@@ -61,6 +61,10 @@ import { createOverlayComposer } from "./OverlayComposer"
 
 export function OverlayRoot() {
   onCleanup(registerConversationSurfaceNavigator(openConversationsSurface))
+  const openLedgerWork = (row: WorkLedgerMissionRow | WorkLedgerTaskRow) =>
+    row.kind === "mission"
+      ? runUserNavigation("work-ledger.select-mission", () => openWorkLedgerMission(row))
+      : runUserNavigation("work-ledger.select-task", () => selectWorkLedgerTask(row))
   const state = createOverlayState()
   const {
     taskBrowserPreview, selection, selectionRead, readableSelectedItem, selectedItem, selectionReadError,
@@ -155,6 +159,7 @@ export function OverlayRoot() {
       onSelectMission={openWorkLedgerMission}
       onSelectProject={selectWorkLedgerProject}
       onSelectTask={selectTaskWithUILifecycle}
+      onOpenRelatedWork={openLedgerWork}
       onSelectChat={(sessionID, directory, experience) =>
         selectConversationWithUILifecycle(sessionID, directory, experience)
       }
@@ -302,8 +307,8 @@ export function OverlayRoot() {
               openArtifactSpace()
             })
           }
-          onSelectMission={(row) => runUserNavigation("work-ledger.select-mission", () => openWorkLedgerMission(row))}
-          onSelectTask={(row) => runUserNavigation("work-ledger.select-task", () => selectWorkLedgerTask(row))}
+          onSelectMission={openLedgerWork}
+          onSelectTask={openLedgerWork}
           onSelectChat={(row) => runUserNavigation("work-ledger.select-chat", () => openWorkLedgerChat(row))}
           onAbortMission={abortWorkLedgerMission}
           onDownloadMission={downloadWorkLedgerMission}

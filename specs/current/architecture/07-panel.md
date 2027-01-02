@@ -10517,6 +10517,12 @@ and question projection. Each project contributes only standalone requests in
 that conversation tree. Task-owned requests remain with the Task. An unanswered
 question stays pending until its recorded answer, dismissal, expiry or abandonment.
 The sidebar shows this count independently of the conversation activity indicator.
+The selected Mission also lists child Tasks that need input above its transcript,
+including when the sidebar is closed. Each action opens the owning Task through
+Work Ledger navigation. Only that Task's pending count is shown for the action.
+The Mission's aggregate includes both its own and its children's requests.
+An active Task with a matching Mission binding in the current ledger offers
+a return action in its header. Decisions stay in the owning interaction surface.
 The palette keeps its existing parent/child relevance selection when expanding
 a Mission's complete Task collection. Accepted ledger items proceed directly
 to the visible command list; local action commands retain their text filter.

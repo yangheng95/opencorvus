@@ -6,6 +6,23 @@
   opacity: var(--ui-opacity-full);
 }
 
+.mission-pending-tasks {
+  max-block-size: 25%;
+  overflow-y: auto;
+  padding: var(--ui-gap-xs) var(--ui-gap-lg);
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.mission-pending-tasks .oc-feedback {
+  align-items: center;
+  padding-block: var(--ui-gap-sm);
+}
+
+.mission-pending-tasks .oc-feedback__title {
+  overflow-wrap: anywhere;
+}
+
 /* Chat scroll: the message column flow. Conversation owns the inline
    card contract so ordinary agent bubbles and structured execution
    cards cannot drift into separate widths. */

@@ -675,6 +675,7 @@
   "chat.usage_aria": "Session model usage",
   "chat.empty": "Conversation updates will appear here",
   "mission.conversation.context": "Mission context",
+  "mission.conversation.return_to_mission": "Back to Mission",
   "mission.conversation.saved_request": "Saved request",
   "mission.conversation.draft_hint": "Your request is saved and ready to start. Edit it or start work from the Missions page.",
   "mission.conversation.archived_hint": "This Mission is archived. Restore it to continue from Missions.",
