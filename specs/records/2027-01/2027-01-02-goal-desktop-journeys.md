@@ -1072,3 +1072,29 @@
 - 保留了 B-before.jpg 原版点击无响应对照。替换旧的半截匹配和按字符串长度算列的路径，在同一终端链接工具使用 xterm 公开缓冲数据。更新 07-panel，对应纯数据契约补充成对引号、中文、软折行宽格、组合字符和完整范围。19:42:45 在 packages/overlay 执行 bun test ./test/terminal-links.test.ts，6 项通过。19:43:35 前端类型检查、19:44:42 构建和渲染器公开面通过。19:42:56 共享目录 bun run docs:check 因并行修改的 /vcs/stage 和 /experimental/workspace/{id} 与生成文档不一致而失败，此次未改这些接口或文件。推送需在提交树另验。
 - 19:44:49 核实两个项目空闲、零终端、零占用，仅更新本任务 21951，19:45:24 服务 69432 返回 main-C616CsMV.js。在展台 Code 首页打开终端运行原检查，点击“计价出错 重算/price.py:6:12”最后一位，可见目录重算、首行 PROJECT A 标牌以及第 6 行第 12 列，见 pricing177/A-after.jpg。19:46:03 核对连接、配置、投影与实际请求 openai/gpt-6.1-sol。在文件点引用追加要求，真实 Chat 会话 ubGl5S 回读包含完整重算/price.py:L6，单次允许目标编辑与 python check177.py，已打开编辑器同步更新。C177-result.jpg 中看到 1 条变更和 5 个金额，对话 stop。
 - 在 e019f8 项目 Work 首页点击同一位置带空格引号路径，准确跳到活动 乙/price.py 第 6 行第 12 列，首行 PROJECT B 票务，见 B-after.jpg。引用后选 Code Mission，19:47:34 再次核实 Sol。真实 Mission GGKZMR 请求包含完整引用和票务增量，同样只批准该文件和验收命令。19:48:28 在两目录独立运行原始 python check177.py，展台 12、13、0、6、1 件分别为 34、51、0、17、17，票务 11、20、0、10、9 张为 52、70、0、50、45。两份根文件、两份实际验收程序与事先保存的原件逐字节相同，目标按行比较均仅第 6 行变化。核实后单次允许完成，完成工具到回复最后几个字符间显示运行中，19:48:51 自然结束仅显示 Completed，正文和变更卡片与实际结果相符，消息 stop，见 M177-result.jpg。回到终端点击英文对照，编辑器定位 check177.py 第 5 行第 1 列。未测未加引号且含空格的歧义路径，未扩大解析范围。
+
+## 第 148 轮 · 两场培训的收件登记
+
+### Recall
+
+- 延续「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」「不要用6.2 astra.用6.1 sol」。优先从空白页、项目和工作列表处理真实的发错、漏发与丢稿风险，轮换到普通办公使用，不继续增加终端特例。沿用隔离可见的 21951 开发实例和已授权的 Sol 凭据及目录，不用界面自动化。上一轮 1fa58bb27 已提交，同一分支另一已授权的正式版准备提交正由其负责者推送，保留其他变动。
+- 已读 07-panel 的项目选择与首页、会话、消息引用、草稿归属及重载合同，检索 workspaceComposerDraftKey、openGlobalChatLauncher、composer-draft、composer-draft-records、ChatComposer.attachments、navigation、会话投递和前 35、128、129、143、146 轮。页面身份、当前工作身份、项目目录和浏览器存储影响恢复，项目偏好不能重定向已有模式。沿用先前用例设计的同名材料、不同项目和验收实物思路，未再委托。
+- 用不同场次同名登记单分别从全局 New chat 与项目入口起草，带不同名单与补充要求。切换找工作入口、模式或重新载入，再回到未发内容，检查找回、附件预览、移除和重选及实际请求，核查是否混发。上传只用合成文件。真实发送前逐项目复核模型和连接，逐次审阅实际请求权限。若发现误操作或流程中断，先按已知事实横向核查与补齐方案。
+
+### 登记与复核
+
+- 全局 New chat 从刚完成的项目恢复 Code Mission。查 07-panel、OverlayRoot、navigation、workspace、project-composer-preferences 和 a120f0501 的 12 月 18 日模式持久化要求，用户明确要求入口记住工作模式，保留现有行为。改为 Work 上传南门陶艺的登记单.csv，自动分配 591a98，留下容量 63 的 C178。进 e019f8 首页改为 Work Mission，有意选错南门单，点预览核实南门陶艺，移除输入区附件，再选北台同名同为 104 字节的登记单。点新附件打开第 2 份，三行均为北台木工，填容量 59 的 M178。见 pricing177 下 NewChat-fromMission、south-draft 与 north-draft。
+- 离开草稿进入 Space，中文搜装车清单，画廊 5 份缩到 1 份。转列表打开来源，进入第三项目 4ff0c0 的 M171，正文和审阅区都能核对桂厅 156 与榆厅 142 和合计 298，见 Space-source。后退列表仍是原搜索，后退回北台草稿，重载后点附件仍是北台三行。19:55:08 核对 Sol 并发 M178。任务执行中转回南门工作区，独立恢复 63 人的 Chat 草稿和附件，19:55:37 核对 Sol，点预览仍为南门单再发送。见 north-restored 和 south-restored。
+- 从两份真实用户消息各取唯一附件原件，19:56:01 和 19:56:09 分别与北、南原件逐字节一致。跨项目侧栏待审批计数为 1，从南门转回北台，核实后仅同意本次完成。Mission U2H9n 实到 51，递补 5、3、0，未录取 0、1、1，最终 59。Chat 7VD1M 实到 57，递补 4、2、0，最终 63。见 north-result 和 south-result，两个真实请求均为 gpt-6.1-sol。
+- 下一案读 07-panel 逐条消息分支、work-ledger-actions、session-fork、composer-draft-records 以及前期 110、117 轮，查 loadTurnForkDraft、transferForkDraft 和各分支入口。沿用南门原对话，先留原草稿，再从第一条用户输入进入共享项目分支编辑容量，检查真实人工上传文件恢复、两条独立草稿、结果与来源返回。仅使用产品内共享会话分支，不创建代码分支、工作树或副本。
+
+- 原 Chat 输入待回电文字后，在用户消息点 Fork and edit from here。草稿恢复原文和文件，19:57:45 复核 Sol。仅把容量改成 67 提交，分支 B8NEii 的可见用户消息与回读均为 67，唯一附件与南门原件逐字节一致。新增结果 4、2、4，合计 10 名递补，彩86 余 2。沿 Jump to source 回到 63 人的原会话，未发文字仍可编辑。见 fork-unsent、fork-result、original-unsent。
+- 通过 Ctrl+K 搜 C178，回车打开带分支标识的第一项。查 07-panel 搜索和设置、CommandPalette.commands、UsagePanel。再按 language theme 搜到 Appearance，切换为简体中文。用量统计从今年转到今天并刷新，下载模型明细原件，日界线按上海时区为前一日 16 时至当日 16 时（世界协调时），唯一 openai/gpt-6.1-sol，492 次、输入 2053661、输出 133680、推理 6482、缓存读 6369575、写 0，与页面总数 8563398 一致，见 usage-export。仅代表隔离实例当时的记录。设置搜「语言 主题」返回外观，恢复英语并返回应用，仍是 67 人分支且输入框获焦。
+
+### 同名技能的两份办班规则
+
+- 阅读 04-extensions 项目级 Mission Skill、07-panel 编排技能详情和检索，查 MissionSkillPanel、composer-mention、ComposerReferenceSelector、catalog、内置 general 及 M166 单项目历史。采用两个项目中同一名称的资格规则，分别有不同的附属文件，要求使用同一输入计算。测试配置来自隔离的合成项目，产品设置保持原状。经可见的项目技能筛选、引用菜单和工作模式入口选择，实际任务必须加载本项目的正文和材料，结果能区分两个项目。关注跨项目错用规则，禁止外部操作和另行委派。
+
+- 20:02:28 仅在两个本次验收项目新增合成的 .opencorvus/mission-skills/studio-packs-178，两个包分别有 SKILL.md 和 supply.txt。591a98 从全局搜索 Mission Skills，按 Project 筛选，详情为南门陶艺，核实来源，点 Copy invocation。20:03:15 预检 Sol，普通 Work 首页粘贴实际复制的 @mission("studio-packs-178") 指令及报名 43 人。直达多步任务 twOR5U，实际两次 mission_skill 读取到南门陶艺和每包 4 人、13 元、另备 2 包。复核后仅同意本次结项，11 + 2 包计 169 元。见 skill-scope、south-skill-final。
+- 切到 e019f8 的 Work Mission，手输 @studio 出现北台木工和 Research Studio，点前者，20:04:24 复核 Sol，附相同请求后发送。任务 7WLb0q 的两次 mission_skill 实际读到北台木工、每包 6 人、19 元、另备 1 包。单次同意本次结项，8 + 1 包计 171 元。两任务原始用户正文完全相同，实际均 gpt-6.1-sol，工具与最终消息分别完成并 stop。见 north-menu、north-skill-final。看板搜索 M179，两个项目带各自标识和结果。搜索 M179 黏土只保留南门，按下方向键和回车到 twOR5U，返回仍保留条件。最后在 21951 留双项目查询。截图 M179-board。
+- 20:03:23 上轮修复 1fa58bb27 已推送 main。提交树文档检查 487 项、29 组，9 项类型任务与拓扑检查通过。共享工作目录两处并行接口变动仍在，未纳入本次。两轮证据在本机临时目录 oc-journey-01a2c81c/reopen151/pricing177。此次只验本地登记、交付复核、分支、设置和项目技能路径。真实对外通道收发、用户现用浏览器及桌面独占入口均未作验收。继续轮换尚未实测入口，不作整体无缺陷结论。
