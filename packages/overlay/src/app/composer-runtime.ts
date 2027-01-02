@@ -15,7 +15,7 @@ import { setComposerQuotation, workspaceComposerDraftKey } from "../services/com
 import { rightDockExpanded, setRightDockExpanded, setRightDockVisible } from "../store/right-dock"
 import { projectComposerIntent } from "../services/project-composer-preferences"
 import { settingsStore } from "../store/settings"
-import { type WorkLedgerChangeIdentity, workLedgerRefreshScope } from "../services/work-ledger"
+import { type WorkLedgerChangeIdentity, type WorkLedgerListRefresh, workLedgerRefreshScope } from "../services/work-ledger"
 import { type ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { cardTreeStore } from "../store/card-tree"
 import type { BrowserDockMode } from "../utils/browser-dock"
@@ -83,7 +83,7 @@ export const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryC
   initialComposerIntent.conversationTarget === "mission" ? "mission" : "chat",
 )
 
-export const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal(0)
+export const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal<WorkLedgerListRefresh>({ revision: 0 })
 
 const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
 export { missionBoardRefreshToken }
@@ -100,7 +100,7 @@ export function setSelectedForkSourceSessionID(sourceSessionID: string | undefin
 export function refreshWorkLedgerViews(change?: WorkLedgerChangeIdentity): void {
   const scope = workLedgerRefreshScope(change, boardStore.selectedSource, currentSelectedForkSourceSessionID)
   batch(() => {
-    setWorkLedgerListRefreshToken((value) => value + 1)
+    setWorkLedgerListRefreshToken(({ revision }) => ({ revision: revision + 1, addedDirectory: scope.addedDirectory }))
     if (scope.missionBoard) setMissionBoardRefreshToken((value) => value + 1)
     if (scope.selection) setWorkLedgerSelectionRefreshToken((value) => value + 1)
   })

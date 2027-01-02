@@ -165,7 +165,7 @@ export function createOverlayState() {
       if (!owns()) return
       await refreshSelection()
       if (owns()) {
-        setWorkLedgerListRefreshToken((value) => value + 1)
+        setWorkLedgerListRefreshToken(({ revision }) => ({ revision: revision + 1 }))
         const current = selectedItem()
         if (
           current &&

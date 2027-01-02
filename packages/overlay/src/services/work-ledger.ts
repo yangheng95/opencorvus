@@ -54,6 +54,9 @@ export type WorkLedgerItemRow = WorkLedgerMissionRow | WorkLedgerTaskRow | WorkL
 export type WorkLedgerKind = WorkLedgerItemRow["kind"]
 export type WorkLedgerPresentationStatus = "active" | "inactive"
 export type WorkLedgerChangeIdentity = {
+  sourceType?: string
+  projectID?: string
+  directory?: string
   sessionID?: string
   taskID?: string | null
   conversationExperience?: WorkLedgerChatRow["experience"]
@@ -117,7 +120,17 @@ export function workLedgerRefreshScope(
   change: WorkLedgerChangeIdentity | undefined,
   selected: Pick<BoardSource, "kind" | "id"> | null,
   selectedForkSourceID?: string | null,
-): { selection: boolean; missionBoard: boolean } {
+  knownProjects?: readonly Pick<WorkLedgerProjectRow, "id" | "directory">[],
+): { selection: boolean; missionBoard: boolean; addedDirectory?: string } {
+  if (change?.sourceType === "project.updated" && change.projectID && change.directory && !change.sessionID && !change.taskID) {
+    const projects = knownProjects ?? workLedgerProjects()
+    const key = projectDirectoryKey(change.directory)
+    // A move retains the ID and a replacement can retain the path. Both need
+    // the complete list to retire stale owners and update selection.
+    if (projects.length && projects.every(row => row.id !== change.projectID && projectDirectoryKey(row.directory) !== key)) {
+      return { selection: false, missionBoard: false, addedDirectory: change.directory }
+    }
+  }
   const sessionOnly = Boolean(change?.sessionID && !change.taskID)
   const matchesSelected =
     selected !== null &&
@@ -308,7 +321,10 @@ export function retireWorkLedgerProjection(): void {
   setRuntimeProjection(undefined)
 }
 
+export type WorkLedgerListRefresh = { revision: number; addedDirectory?: string }
+
 type WorkLedgerPageInput = {
+  directory?: string
   search?: string
   limit?: number
   cursor?: WorkLedgerCursor | null
@@ -318,6 +334,7 @@ type WorkLedgerPageInput = {
 
 function readWorkLedgerPage(path: "work-ledger" | "work-ledger/archive", input: WorkLedgerPageInput): Promise<unknown> {
   const params = new URLSearchParams()
+  if (input.directory) params.set("directory", input.directory)
   const search = normalizeWorkLedgerSearch(input.search ?? "")
   if (search) params.set("search", search)
   if (typeof input.limit === "number") params.set("limit", String(input.limit))

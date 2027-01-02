@@ -7200,6 +7200,14 @@ remains presentation-owned: selecting a descendant neither collapses nor
 expands the Project, while an already visible selected Mission child keeps its
 Mission drawer open after pointer and keyboard focus leave.
 
+When a project update identifies both a new project and a new directory
+against the accepted Work Ledger, the list reads that directory through
+the existing paginated service and merges the rows by work identity.
+Existing selections and the Mission Board keep their current owners.
+An existing project ID or directory, a deletion, a reconnect, or coalesced
+list changes require a complete read. Session and Task notifications retain
+their own selection and Mission refresh scopes.
+
 Keyboard or assistive activation of a Work Ledger row-list expansion focuses
 the first newly visible work button in that same list. Project, Pinned and
 combined views resolve the stable row identity within their own disclosure.

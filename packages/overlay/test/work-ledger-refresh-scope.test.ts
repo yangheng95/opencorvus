@@ -32,3 +32,15 @@ test("connection and project notifications refresh the selected and global proje
   expect(workLedgerRefreshScope({}, selected)).toEqual({ selection: true, missionBoard: true })
   expect(workLedgerRefreshScope(undefined, null)).toEqual({ selection: false, missionBoard: true })
 })
+
+test("a new project refreshes its own directory while a moved or reused project needs a complete read", () => {
+  const existing = [{ id: "prj_north", directory: "C:/events/north" }]
+  const added = { sourceType: "project.updated", projectID: "prj_south", directory: "C:/events/south" }
+  const scope = (change: typeof added) => workLedgerRefreshScope(change, selected, undefined, existing)
+  expect(scope(added)).toEqual({ selection: false, missionBoard: false, addedDirectory: "C:/events/south" })
+  const complete = { selection: true, missionBoard: true }
+  expect(scope({ ...added, projectID: "prj_north" })).toEqual(complete)
+  expect(scope({ ...added, directory: "C:\\events\\north" })).toEqual(complete)
+  expect(scope({ ...added, sourceType: "project.deleted" })).toEqual(complete)
+  expect(workLedgerRefreshScope(added, selected, undefined, [])).toEqual(complete)
+})

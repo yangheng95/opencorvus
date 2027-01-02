@@ -247,7 +247,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     controller = null
   }
 
-  async function reload(authority: ApiAuthority = captureApiAuthority()): Promise<void> {
+  async function reload(authority: ApiAuthority = captureApiAuthority(), addedDirectory?: string): Promise<void> {
     if (!isApiAuthorityCurrent(authority)) return
     clearReloadTimer()
     if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
@@ -272,9 +272,15 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
             sequence === loadSequence && controller === nextController && isApiAuthorityCurrent(currentAuthority)
           try {
             const merged = new Map<string, WorkLedgerRow>()
+            // Only a new directory is additive. A queued invalidation (or a
+            // retry) must read a complete projection on the following pass.
+            const directory = addedDirectory
+            addedDirectory = undefined
+            if (directory) for (const row of loadedRows) merged.set(ledgerRowKey(row), row)
             let cursor: WorkLedgerCursor | null = null
             do {
               const result = await loadWorkLedger({
+                directory,
                 limit: WORK_LEDGER_PAGE_SIZE,
                 cursor,
                 signal: nextController.signal,
@@ -327,7 +333,8 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   createEffect((previousKey: string | undefined) => {
     const authority = captureApiAuthority()
     const connectionStatus = appStore.connectionStatus
-    const key = `${authority.revision}:${connectionStatus}:${props.refreshToken ?? 0}`
+    const { revision, addedDirectory } = props.refreshToken
+    const key = `${authority.revision}:${connectionStatus}:${revision}`
     if (key === previousKey) return key
     if (!previousKey?.startsWith(`${authority.revision}:`)) {
       if (previousKey) retireWorkLedgerProjection()
@@ -348,6 +355,10 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       return key
     }
     if (reloadTimer === null) {
+      if (addedDirectory && previousKey === `${authority.revision}:online:${revision - 1}` && !untrack(error)) {
+        void reload(authority, addedDirectory)
+        return key
+      }
       reloadTimer = setTimeout(() => {
         reloadTimer = null
         if (disposed || !isApiAuthorityCurrent(authority) || appStore.connectionStatus !== "online") return

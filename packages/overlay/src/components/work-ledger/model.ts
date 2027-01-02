@@ -5,6 +5,7 @@ import {
   type WorkLedgerChatRow,
   type ConversationStopTarget,
   type WorkLedgerItemRow,
+  type WorkLedgerListRefresh,
   type WorkLedgerMissionRow,
   type WorkLedgerMissionTaskRow,
   type WorkLedgerProjectRow,
@@ -50,7 +51,7 @@ export interface WorkLedgerProps {
   primarySurface: "conversation" | "mission-board" | "space"
   selectedTaskID?: string
   selectedSessionID?: string
-  refreshToken?: number
+  refreshToken: WorkLedgerListRefresh
   missionBoardRefreshToken: number
   onOpenMissionBoard: () => void | Promise<void>
   onOpenArtifactSpace: () => void | Promise<void>
