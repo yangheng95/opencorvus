@@ -152,6 +152,14 @@ lease; nested accepted callbacks settle before release, and retired descendants 
 not introduce a second owner or resource authority. Task/Mission/Session initialization
 and restart share this same Instance mechanism.
 
+An existing registered directory can gain a standalone Git repository during
+a serving request. When the physical directory, registered Project, repository
+root and local common directory still match, peers can finish outstanding
+interactions under that same occurrence. Exclusive capability refresh waits
+for other serving leases to finish. A successful in-place Git upgrade records
+the current repository observation so the next request observes the refreshed
+owner. Replacing a directory or an existing repository still requires teardown.
+
 Engine Git checkpoint commands retain one frozen repository authority. Their
 single explicit argument encoding uses `-C <dirname(git_dir)>`,
 `--git-dir=<basename(git_dir)>` and `--work-tree=<workspace>`. The host process

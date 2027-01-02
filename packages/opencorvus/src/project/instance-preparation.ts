@@ -3,6 +3,7 @@ import { withCatalogMutationOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
 import { Log } from "@/util/log"
 import { Project } from "./project"
+import { captureDotGitFingerprint } from "./project-identity"
 import { State } from "./state"
 import { Filesystem } from "@/util/filesystem"
 import { ProjectRuntimePaths } from "./runtime-paths"
@@ -237,6 +238,9 @@ export function createInstancePreparation(
     )
     assertReplayOwner(next.project.worktree, next.replayRunID, current.replayRunID)
     const replace = !sameOccurrence(entry, next)
+    if (!replace && !current.git && next.git) {
+      entry.dotGitFingerprint = await captureDotGitFingerprint(current.directory)
+    }
     if (metadataOnly && !replace) {
       updateMetadata(current, next)
       return current
@@ -284,7 +288,7 @@ export function createInstancePreparation(
     const current = await entry.context
     // Retire obsolete owners before running health checks or bootstrapping a
     // previously identity-only entry against a superseded registration.
-    if (needsProjectRefresh(current, entry)) {
+    if (needsProjectRefresh(current, entry, chain)) {
       SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance refresh")
       if (otherServingOpen(entry, chain)) return TEARDOWN_REQUIRED
       return await refreshContextInTurn(key, entry, lease, init)
@@ -388,10 +392,10 @@ export function createInstancePreparation(
   /** Whether this entry still owes exclusive context preparation. Single source
    *  for `prepareContext`'s early return and for the admission fast path, so the
    *  two can never disagree about whether a tail turn is required. */
-  function contextPreparationRequired(entry: CacheEntry, current: Context, init?: InstanceInit): boolean {
+  function contextPreparationRequired(entry: CacheEntry, current: Context, init?: InstanceInit, chain?: Lease): boolean {
     if (entry.rollback) return true
     if (!entry.initialized) return true
-    if (needsProjectRefresh(current, entry)) return true
+    if (needsProjectRefresh(current, entry, chain)) return true
     return Boolean(init) && !entry.initRuns.has(init!)
   }
 
@@ -404,7 +408,7 @@ export function createInstancePreparation(
   ): Promise<Context> {
     const current = await entry.context
     if (entry.rollback) throw rollbackError(entry.rollback)
-    if (!contextPreparationRequired(entry, current, init)) {
+    if (!contextPreparationRequired(entry, current, init, chain)) {
       assertContextHealthy(entry)
       return current
     }
@@ -474,7 +478,7 @@ export function createInstancePreparation(
     })
   }
 
-  function needsProjectRefresh(ctx: Context, entry?: CacheEntry) {
+  function needsProjectRefresh(ctx: Context, entry?: CacheEntry, chain?: Lease) {
     if (entry?.persisted === false) return false
     if (
       Project.occurrence(ctx.project.id)?.generation !== ctx.projectGeneration ||
@@ -482,6 +486,11 @@ export function createInstancePreparation(
     )
       return true
     const projectHasGit = Project.isGitRepo(ctx.project.worktree)
+    // The physical Git probe remains authoritative. Rebuilding capabilities
+    // must wait for the serving owner to finish receiving its decisions.
+    if (entry?.dotGitFingerprint === "none" && !ctx.git && projectHasGit && otherServingOpen(entry, chain)) {
+      return false
+    }
     return (
       projectHasGit !== ctx.git ||
       ((ctx.project.id === "global" || ctx.worktree === "/") && Project.isGitRepo(ctx.directory))

@@ -310,7 +310,7 @@ for (const gate of ["project", "process"] as const) {
     )
     const error =
       gate === "project"
-        ? { name: "Error", message: `Project ${projectID} instance admission is closed during deletion` }
+        ? { name: "ProjectAdmissionClosedError", message: `Project ${projectID} instance admission is closed during deletion` }
         : {
             name: "InstanceProcessAdmissionClosedError",
             message: "Instance process admission is closed during runtime settlement",

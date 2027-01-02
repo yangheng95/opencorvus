@@ -15,6 +15,49 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("a live non-Git project can receive an independent decision after local Git initialization", async () => {
+  declareNativeTaskProcessDeployment()
+  const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
+  if (!root) throw new Error("Project refresh tests require the repository test preload")
+  const directory = await createManagedTemporaryDirectory(path.join(root, "fixtures"), "instance-decision-")
+  const ready = Promise.withResolvers<string>()
+  const decision = Promise.withResolvers<string>()
+  const init = async () => {}
+  const owner = Instance.provide({
+    directory, init,
+    fn: async () => {
+      const result = await hostGit(["init"], { cwd: directory, timeoutProfile: "default" })
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim() || "git init failed")
+      ready.resolve(Instance.project.id)
+      return await decision.promise
+    },
+  })
+  let peer: Promise<string> | undefined
+  try {
+    const projectID = await Promise.race([ready.promise, owner])
+    const identity = Instance.provideProjectIdentity({ directory, fn: () => Instance.project.id })
+    expect(await withTimeout(identity, 3000, "identity while awaiting a decision")).toBe(projectID)
+    peer = Instance.provide({
+      directory, init,
+      fn: () => {
+        decision.resolve("answered")
+        return Instance.project.id
+      },
+    })
+    expect(await withTimeout(peer, 3000, "independent decision")).toBe(projectID)
+    expect(await owner).toBe("answered")
+    expect(await Instance.provide({
+      directory, init,
+      fn: () => ({ id: Instance.project.id, git: Instance.current()?.git }),
+    })).toEqual({ id: projectID, git: true })
+  } finally {
+    decision.resolve("released")
+    await Promise.allSettled([owner, peer])
+    await Instance.disposeAll()
+    await removeManagedDirectoryTree(directory)
+  }
+})
+
 test("a non-Git to Git refresh revalidates capability authority before admitting a peer lease", async () => {
   declareNativeTaskProcessDeployment()
   const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT

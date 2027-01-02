@@ -1,6 +1,4 @@
-import { assertDirectoryIntegrity } from "./project-identity"
-import { readFile, stat } from "node:fs/promises"
-import path from "node:path"
+import { assertDirectoryIntegrity, captureDotGitFingerprint, isLocalGitInitialization } from "./project-identity"
 import { disposeEntry, rollbackError } from "./instance-rollback"
 import { hasCatalogOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
@@ -31,6 +29,7 @@ import {
   runTeardownTurn,
   waitForLifecycleQuiet,
   lifecycleQuiet,
+  otherServingOpen,
 } from "./instance-turns"
 import {
   cache,
@@ -120,36 +119,6 @@ export function createInstanceAdmission(
     })
   }
 
-  async function captureDotGitFingerprint(directory: string): Promise<string> {
-    const dotGitPath = path.join(directory, ".git")
-    let info
-    try {
-      info = await stat(dotGitPath, { bigint: true })
-    } catch (error) {
-      const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
-      if (code === "ENOENT" || code === "ENOTDIR") return "none"
-      throw error
-    }
-    const base = `${info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"}:${info.dev}:${info.ino}:${info.birthtimeNs}`
-    if (info.isFile()) {
-      const pointer = await readFile(dotGitPath, "utf8").catch(() => "")
-      return `${base}:${pointer.trim()}`
-    }
-    if (info.isDirectory()) {
-      // Track canonical repository identity (`.git` directory + OpenCorvus marker +
-      // common-dir pointer) rather than mutable `.git/HEAD`, which ordinary
-      // operations like `git branch -m` or `git checkout` replace atomically.
-      const markerPath = path.join(dotGitPath, "opencorvus")
-      const [markerInfo, markerContent, commonDir] = await Promise.all([
-        stat(markerPath, { bigint: true }).catch(() => undefined),
-        readFile(markerPath, "utf8").catch(() => ""),
-        readFile(path.join(dotGitPath, "commondir"), "utf8").catch(() => ""),
-      ])
-      return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}:${markerContent.trim()}` : "none"}:c=${commonDir.trim()}`
-    }
-    return base
-  }
-
   async function getOrCreateCacheEntry(
     directory: string,
     key: string,
@@ -182,11 +151,15 @@ export function createInstanceAdmission(
           ProjectDirectoryAdmission.observeDirectory(directory),
           captureDotGitFingerprint(directory),
         ])
-        const replaced =
-          (existing.directoryOccurrence !== undefined &&
-            !ProjectDirectoryAdmission.sameOccurrence(existing.directoryOccurrence, currentOccurrence)) ||
-          (existing.dotGitFingerprint !== undefined && existing.dotGitFingerprint !== currentDotGit)
-        if (replaced) {
+        const directoryChanged = existing.directoryOccurrence !== undefined &&
+          !ProjectDirectoryAdmission.sameOccurrence(existing.directoryOccurrence, currentOccurrence)
+        const gitChanged = existing.dotGitFingerprint !== undefined && existing.dotGitFingerprint !== currentDotGit
+        // A prompt can be waiting for this very request to review or stop it.
+        // Keep that occurrence reachable until a local Git upgrade can refresh exclusively.
+        const servingUpgrade = !directoryChanged && gitChanged && existing.dotGitFingerprint === "none" &&
+          existing.persisted && otherServingOpen(existing) &&
+          await isLocalGitInitialization(directory, (await existing.context).project)
+        if (directoryChanged || (gitChanged && !servingUpgrade)) {
           // Physical directory or `.git` root changed in place; retire the stale
           // cached entry and re-enter authoritative cold discovery (`409` on conflict).
           await disposeInvalidDirectory(key, existing)

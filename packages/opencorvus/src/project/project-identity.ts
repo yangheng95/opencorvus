@@ -3,7 +3,7 @@ import { Global } from "../global"
 import path from "path"
 import { Database, eq } from "../storage/db"
 import { ProjectTable, registeredProject } from "./project.sql"
-import { readFile, realpath, stat } from "fs/promises"
+import { lstat, readFile, realpath, stat } from "fs/promises"
 import { hostGit as git } from "../util/git"
 import { whichAsync } from "@/util/which"
 import { Identifier } from "@/id/id"
@@ -83,6 +83,48 @@ async function gitRepositoryPaths(directory: string) {
     })
   }
   return { top: paths[0]!, common: paths[1]! }
+}
+
+export async function captureDotGitFingerprint(directory: string): Promise<string> {
+  const dotGitPath = path.join(directory, ".git")
+  let info
+  try {
+    info = await stat(dotGitPath, { bigint: true })
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
+    if (code === "ENOENT" || code === "ENOTDIR") return "none"
+    throw error
+  }
+  const base = `${info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"}:${info.dev}:${info.ino}:${info.birthtimeNs}`
+  if (info.isFile()) {
+    const pointer = await readFile(dotGitPath, "utf8").catch(() => "")
+    return `${base}:${pointer.trim()}`
+  }
+  if (info.isDirectory()) {
+    // Track canonical repository identity (`.git` directory + OpenCorvus marker +
+    // common-dir pointer) rather than mutable `.git/HEAD`, which ordinary
+    // operations like `git branch -m` or `git checkout` replace atomically.
+    const markerPath = path.join(dotGitPath, "opencorvus")
+    const [markerInfo, markerContent, commonDir] = await Promise.all([
+      stat(markerPath, { bigint: true }).catch(() => undefined),
+      readFile(markerPath, "utf8").catch(() => ""),
+      readFile(path.join(dotGitPath, "commondir"), "utf8").catch(() => ""),
+    ])
+    return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}:${markerContent.trim()}` : "none"}:c=${commonDir.trim()}`
+  }
+  return base
+}
+
+/** Only a standalone repository rooted at the same registered directory can
+ *  add Git capabilities to an existing non-Git project in place. */
+export async function isLocalGitInitialization(directory: string, project: { id: string; worktree: string }) {
+  if (!samePath(directory, project.worktree)) return false
+  const dotGit = path.join(directory, ".git")
+  if (!(await lstat(dotGit)).isDirectory()) return false
+  const repository = await discoverGitDirectory(directory)
+  if (!repository || !samePath(repository.sandbox, directory) || !samePath(repository.common, dotGit)) return false
+  const registered = await findExactWorktreeRow(directory)
+  return registered?.id === project.id
 }
 
 export async function discoverGitDirectory(directory: string) {
