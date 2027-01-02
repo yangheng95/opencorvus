@@ -4,20 +4,10 @@ import type { Quotation } from "../services/quotation"
 import { draftStorageUpgrade } from "../services/composer-draft"
 import { t } from "../utils/i18n"
 import { isPlainEscapeKey } from "../utils/keyboard"
-import { serializeQuotationFragment } from "../utils/quotation-selection"
+import { serializeQuotationRange } from "../utils/quotation-selection"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
-
-function serializeQuotationRange(range: Range, fallbackText: string): string {
-  const element = (node: Node) => (node instanceof Element ? node : node.parentElement)
-  const ancestorMath = element(range.commonAncestorContainer)?.closest<HTMLElement>("[data-math-source]")
-  if (ancestorMath?.dataset.mathSource) return ancestorMath.dataset.mathSource
-  const fragment = range.cloneContents()
-  const hasMath = Boolean(fragment.querySelector("[data-math-source], .katex, .katex-mathml"))
-  if (!hasMath) return fallbackText
-  return serializeQuotationFragment(fragment, fallbackText)
-}
 
 export function QuotationSelection(props: {
   children: JSX.Element

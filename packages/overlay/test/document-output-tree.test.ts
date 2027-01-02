@@ -15,6 +15,14 @@ test("one semantic document produces heading, task, code and table text", () => 
   expect(tree.output(new Map()).text).toBe("## Plan\n\n## Plan\n\nNext\n\n3. [x] Done\n4. [ ] Todo\nx  < y\n\nA\tB")
 })
 
+test("document clipboard text separates cancelled quantities from current quantities", () => {
+  const tree = documentOutputTree([{
+    html: "<ul><li><del>West <strong>125</strong></del></li><li>South 19</li></ul>" +
+      "<table><tr><td>Entry</td><td><s>26</s> <b>8</b></td></tr></table>",
+  }])
+  expect(tree.output(new Map()).text).toBe("- ~~West 125~~\n- South 19\nEntry\t~~26~~ 8")
+})
+
 test("extracts approved document text and validates external links", () => {
   const tree = documentOutputTree([{ html: '<form>private</form><button>Open</button><script>run()</script><iframe>embed</iframe>' +
     '<p style="color:red" onclick="run()"><a href="javascript:run()">label</a> <a href="#">local</a> ' +

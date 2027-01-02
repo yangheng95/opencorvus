@@ -49,6 +49,18 @@ const BLOCK_TAGS = new Set([
 
 const CELL_TAGS = new Set(["TD", "TH"])
 
+export function taskMarker(checked: boolean): string {
+  return checked ? "[x]" : "[ ]"
+}
+
+export function deletedText(text: string): string {
+  return text.trim() ? "~~" + text + "~~" : text
+}
+
+function isDeletion(tag: string) {
+  return tag === "DEL" || tag === "S"
+}
+
 function isStructuralOrBlock(node: QuotationTreeNode | undefined): boolean {
   return node?.kind === "element" && (BLOCK_TAGS.has(node.tag) || STRUCTURAL_WHITESPACE_CONTAINERS.has(node.tag))
 }
@@ -74,7 +86,8 @@ function serializeInline(nodes: readonly QuotationTreeNode[], inPre: boolean): s
       continue
     }
     const childPre = inPre || node.tag === "PRE"
-    out.push(serializeInline(node.children, childPre))
+    const inner = serializeInline(node.children, childPre)
+    out.push(isDeletion(node.tag) ? deletedText(inner) : inner)
   }
   return out.join("")
 }
@@ -105,8 +118,8 @@ function serializeTableRow(rowChildren: readonly QuotationTreeNode[]): string {
 }
 
 /**
- * Pure single-source serializer for message quotation selections containing math
- * nodes alongside tables, lists, paragraphs, and preformatted code blocks.
+ * Serialize selections containing math, deleted text or task markers alongside
+ * tables, lists, paragraphs, and preformatted code blocks.
  * Substitutes `[data-math-source]`, drops `.katex-mathml`, ignores HTML
  * structural formatting whitespace, joins table cells with `\t`, separates
  * rows/blocks with `\n`, and preserves literal `<pre>` indentation.
@@ -156,6 +169,10 @@ export function serializeQuotationTree(root: QuotationTreeNode, fallbackText: st
         chunks.push("\n")
         continue
       }
+      if (isDeletion(child.tag)) {
+        chunks.push(serializeInline([child], inPre))
+        continue
+      }
       if (child.tag === "TR") {
         const rowText = serializeTableRow(child.children)
         if (rowText) {
@@ -189,6 +206,10 @@ export function serializeQuotationTree(root: QuotationTreeNode, fallbackText: st
   }
 
   if (root.kind === "fragment") {
+    // Selecting across cells of one row leaves the TR outside the fragment.
+    if (root.children.some(child => child.kind === "element" && CELL_TAGS.has(child.tag))) {
+      return serializeTableRow(root.children)
+    }
     walkChildren(root.children, "", false)
   } else {
     walkChildren([root], "", false)
@@ -212,6 +233,9 @@ function domNodeToQuotationTree(node: Node): QuotationTreeNode | undefined {
   }
   if (node.nodeType === Node.ELEMENT_NODE) {
     const el = node as HTMLElement
+    if (el instanceof HTMLInputElement && el.type === "checkbox") {
+      return { kind: "text", text: taskMarker(el.checked) }
+    }
     const katexMathml = el.classList.contains("katex-mathml")
     const mathSource = el.dataset?.mathSource
     const children: QuotationTreeNode[] = []
@@ -232,8 +256,24 @@ function domNodeToQuotationTree(node: Node): QuotationTreeNode | undefined {
   return undefined
 }
 
-export function serializeQuotationFragment(fragment: DocumentFragment, fallbackText: string): string {
-  const tree = domNodeToQuotationTree(fragment)
-  if (!tree) return fallbackText
-  return serializeQuotationTree(tree, fallbackText)
+export function serializeQuotationRange(range: Range, selectedText: string): string {
+  const element = (node: Node) => node instanceof Element ? node : node.parentElement
+  const ancestor = element(range.commonAncestorContainer)
+  const math = ancestor?.closest<HTMLElement>("[data-math-source]")?.dataset.mathSource
+  let text = math || selectedText
+  if (!math && range.commonAncestorContainer.nodeType !== Node.TEXT_NODE) {
+    const fragment = range.cloneContents()
+    if (fragment.querySelector('[data-math-source], .katex, .katex-mathml, del, s, input[type="checkbox"]')) {
+      const tree = domNodeToQuotationTree(fragment)
+      if (tree) text = serializeQuotationTree(tree, selectedText)
+    }
+  }
+  // cloneContents omits a common ancestor and the marker preceding a selected label.
+  if (ancestor?.closest("del, s")) text = deletedText(text)
+  const firstItem = element(range.startContainer)?.closest("li")
+  const box = firstItem?.querySelector<HTMLInputElement>(
+    ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]',
+  )
+  if (box && !range.intersectsNode(box)) text = taskMarker(box.checked) + " " + text.trimStart()
+  return text
 }

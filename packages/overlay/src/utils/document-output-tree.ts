@@ -1,6 +1,7 @@
 import { parseFragment, type DefaultTreeAdapterMap } from "parse5"
 import { externalUrl } from "./external-url"
 import { markdownSections } from "./markdown-section"
+import { deletedText, taskMarker } from "./quotation-selection"
 
 type Node = string | {
   tag: string
@@ -24,7 +25,7 @@ export function documentOutputTree(blocks: readonly Source[]) {
     if (!("tagName" in node) || node.namespaceURI !== "http://www.w3.org/1999/xhtml") return []
     const tag = node.tagName
     const attr = (name: string) => node.attrs.find(a => a.name === name)?.value
-    if (tag === "input" && attr("type") === "checkbox") return [attr("checked") === undefined ? "[ ]" : "[x]"]
+    if (tag === "input" && attr("type") === "checkbox") return [taskMarker(attr("checked") !== undefined)]
     const children = () => node.childNodes.flatMap(child => rebuild(child, block))
     if (tag === "button" && attr("data-image-preview-trigger") !== undefined)
       return node.childNodes.flatMap(child => "tagName" in child && child.tagName === "img" ? rebuild(child, block) : [])
@@ -115,6 +116,7 @@ function plain(node: Node, depth = 0): string {
     return (depth ? "\n" : "") + rows.join("\n") + "\n"
   }
   const inner = children.map(child => plain(child, depth)).join("")
+  if (tag === "del" || tag === "s") return deletedText(inner)
   if (heading.test(tag)) return "#".repeat(Number(tag[1])) + " " + inner.trim() + "\n\n"
   if (tag === "blockquote") return inner.trim().split("\n").map(line => "> " + line).join("\n") + "\n\n"
   return tag === "p" ? inner.trim() + "\n\n" : inner

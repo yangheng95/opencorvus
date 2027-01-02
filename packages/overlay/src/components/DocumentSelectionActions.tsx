@@ -7,6 +7,7 @@ import {
 } from "../utils/document-selection"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
+import { serializeQuotationRange } from "../utils/quotation-selection"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { TextField } from "./ui/TextField"
@@ -349,6 +350,6 @@ export function observeMarkdownSelection(region: HTMLElement, controller: Docume
     const lines = a && b && a.sourceLine === a.sourceEnd && b.sourceLine === b.sourceEnd
       ? [Number(a.sourceLine), Number(b.sourceEnd)] as const : undefined
     onActive?.()
-    return { kind: "markdown", name, text, heading: heading?.textContent?.trim(), lines }
+    return { kind: "markdown", name, text: serializeQuotationRange(range, text), heading: heading?.textContent?.trim(), lines }
   })
 }

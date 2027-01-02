@@ -55,6 +55,23 @@ describe("Round 40 Wave 196 overlay pure contracts (EW-02, EW-03, EX-01, EX-05)"
     })
   })
 
+  test("quotation data retains cancellation boundaries across items and a partial table row", () => {
+    const removed: QuotationTreeNode = {
+      kind: "element", tag: "DEL",
+      children: [{ kind: "element", tag: "STRONG", children: [{ kind: "text", text: "125" }] }],
+    }
+    const items: QuotationTreeNode = { kind: "fragment", children: [
+      { kind: "element", tag: "LI", children: [removed] },
+      { kind: "element", tag: "LI", children: [{ kind: "text", text: "19" }] },
+    ] }
+    const cells: QuotationTreeNode = { kind: "fragment", children: [
+      { kind: "element", tag: "TD", children: [{ kind: "text", text: "Entry" }] },
+      { kind: "element", tag: "TD", children: [removed, { kind: "text", text: " 8" }] },
+    ] }
+    expect(serializeQuotationTree(items, "125\n19")).toBe("~~125~~\n19")
+    expect(serializeQuotationTree(cells, "Entry\t125 8")).toBe("Entry\t~~125~~ 8")
+  })
+
   test("EW-03: quotation tree serializer preserves table tabs, math source, and code indentation without phantom blank lines", () => {
     const tree: QuotationTreeNode = {
       kind: "fragment",
