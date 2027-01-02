@@ -267,13 +267,31 @@ test("proxy drafts isolate per project scope, survive project round-trips, and r
   expect(cache.size).toBe(0)
 })
 
+test("an activity read merges the owning directory in global order and preserves other draft receipts", async () => {
+  const stale = { sessionID: "ses_n", directory: "/north", updated: 1, boardLane: "running", tasks: [] }
+  const draft = { sessionID: "ses_s", directory: "/south", updated: 3, pendingPrompt: { text: "inspect" }, tasks: [] }
+  const next = { ...stale, updated: 4, boardLane: "attention", pendingInteractions: 1 }
+  const other = { ...stale, updated: 3, sessionID: "ses_z" }
+  const reads: unknown[] = []
+  transport(request => {
+    reads.push([request.path, request.query?.directory])
+    return { body: request.query?.directory === "/north" ? [next, other] : [other, draft, stale] }
+  })
+  await reloadMissionBoard()
+  const savedAt = missionBoardStore.acceptedListRevision
+  await reloadMissionBoard(undefined, stale.sessionID)
+  expect(reads).toEqual([["mission", undefined], ["mission", "/north"]])
+  expect(missionBoardStore.records).toEqual([next, other, draft])
+  expect(missionDraftPending("ses_waiting_for_full_read", savedAt)).toBe(true)
+})
+
 test("only accepted complete mission lists advance draft retirement, including an empty first refresh", async () => {
   const savedAt = missionBoardStore.acceptedListRevision
   let savedRevision = savedAt
   const replies: Reply[] = [
     { status: 503, body: { message: "offline" } }, { body: [] },
-    { body: [{ sessionID: "s", pendingPrompt: { text: "saved" } }] },
-    { body: [{ sessionID: "s", pendingPrompt: null }] },
+    { body: [{ sessionID: "s", pendingPrompt: { text: "saved" }, tasks: [] }] },
+    { body: [{ sessionID: "s", tasks: [] }] },
   ]
   transport(() => replies.shift()!)
   const observations: unknown[] = []

@@ -55,6 +55,9 @@ export type WorkLedgerKind = WorkLedgerItemRow["kind"]
 export type WorkLedgerPresentationStatus = "active" | "inactive"
 export type WorkLedgerChangeIdentity = {
   sourceType?: string
+  titleChanged?: boolean
+  archiveUpdated?: boolean
+  sessionArchived?: boolean
   projectID?: string
   directory?: string
   sessionID?: string
@@ -116,12 +119,20 @@ export function workLedgerActionFailureText(action: string, error: unknown, titl
   }
 }
 
+// These publications refer to an existing root. Creation, lineage, title
+// disambiguation and archival can change other rows in the same projection.
+const sessionActivityEvents = new Set([
+  "session.updated", "agent.execution.lifecycle", "message.updated",
+  "permission.asked", "permission.replied", "permission.terminated",
+  "question.asked", "question.replied", "question.rejected", "question.expired", "question.abandoned",
+])
+
 export function workLedgerRefreshScope(
   change: WorkLedgerChangeIdentity | undefined,
   selected: Pick<BoardSource, "kind" | "id"> | null,
   selectedForkSourceID?: string | null,
   knownProjects?: readonly Pick<WorkLedgerProjectRow, "id" | "directory">[],
-): { selection: boolean; missionBoard: boolean; addedDirectory?: string } {
+): { selection: boolean; missionBoard: boolean; addedDirectory?: string; sessionID?: string } {
   if (change?.sourceType === "project.updated" && change.projectID && change.directory && !change.sessionID && !change.taskID) {
     const projects = knownProjects ?? workLedgerProjects()
     const key = projectDirectoryKey(change.directory)
@@ -132,6 +143,8 @@ export function workLedgerRefreshScope(
     }
   }
   const sessionOnly = Boolean(change?.sessionID && !change.taskID)
+  const sessionActivity = sessionOnly && change?.sourceType && sessionActivityEvents.has(change.sourceType) &&
+    !change.titleChanged && !change.archiveUpdated && !change.sessionArchived && !change.forkSourceSessionID
   const matchesSelected =
     selected !== null &&
     selected.kind === "session" &&
@@ -144,6 +157,7 @@ export function workLedgerRefreshScope(
     // and fork archive/delete/restore events change the selected parent's forkCount (R11-04).
     selection: selected !== null && (!sessionOnly || matchesSelected),
     missionBoard: !sessionOnly || !change?.conversationExperience,
+    ...(sessionActivity ? { sessionID: change.sessionID } : {}),
   }
 }
 
@@ -321,7 +335,7 @@ export function retireWorkLedgerProjection(): void {
   setRuntimeProjection(undefined)
 }
 
-export type WorkLedgerListRefresh = { revision: number; addedDirectory?: string }
+export type WorkLedgerListRefresh = { revision: number; addedDirectory?: string; sessionID?: string }
 
 type WorkLedgerPageInput = {
   directory?: string
@@ -382,6 +396,25 @@ export async function loadWorkLedgerSelection(input: WorkLedgerSelectionTarget):
     directoryScopedPath(`work-ledger/selection/${input.kind}/${encodeURIComponent(input.id)}`, input.directory),
     { authority: input.authority, signal: input.signal },
   ))
+}
+
+export async function refreshWorkLedgerSession(
+  rows: readonly WorkLedgerRow[], sessionID: string, authority: ApiAuthority, signal: AbortSignal,
+): Promise<WorkLedgerRow[] | undefined> {
+  const owner = rows.find((row): row is WorkLedgerMissionRow | WorkLedgerChatRow =>
+    (row.kind === "mission" || row.kind === "chat") && row.sessionID === sessionID)
+  if (!owner) return
+  let current: WorkLedgerItemRow
+  try {
+    current = await loadWorkLedgerSelection({ kind: "session", id: sessionID, directory: owner.directory, authority, signal })
+  } catch (error) {
+    // Deletion can race the activity event. Reconcile membership from the list.
+    if (error instanceof ApiError && error.status === 404) return
+    throw error
+  }
+  if (current.kind !== owner.kind || current.id !== owner.id || current.sessionID !== sessionID ||
+    current.directory !== owner.directory || current.archived !== undefined || current.title !== owner.title) return
+  return rows.map(row => row === owner ? current : row)
 }
 
 export class ArchiveDeletionTargetChangedError extends Error {

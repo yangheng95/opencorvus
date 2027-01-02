@@ -85,7 +85,8 @@ export const [primaryCenterPanel, setPrimaryCenterPanel] = createSignal<PrimaryC
 
 export const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal<WorkLedgerListRefresh>({ revision: 0 })
 
-const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
+const [missionBoardRefreshToken, setMissionBoardRefreshToken] =
+  createSignal<Pick<WorkLedgerListRefresh, "revision" | "sessionID">>({ revision: 0 })
 export { missionBoardRefreshToken }
 
 const [workLedgerSelectionRefreshToken, setWorkLedgerSelectionRefreshToken] = createSignal(0)
@@ -100,8 +101,10 @@ export function setSelectedForkSourceSessionID(sourceSessionID: string | undefin
 export function refreshWorkLedgerViews(change?: WorkLedgerChangeIdentity): void {
   const scope = workLedgerRefreshScope(change, boardStore.selectedSource, currentSelectedForkSourceSessionID)
   batch(() => {
-    setWorkLedgerListRefreshToken(({ revision }) => ({ revision: revision + 1, addedDirectory: scope.addedDirectory }))
-    if (scope.missionBoard) setMissionBoardRefreshToken((value) => value + 1)
+    setWorkLedgerListRefreshToken(({ revision }) => ({
+      revision: revision + 1, addedDirectory: scope.addedDirectory, sessionID: scope.sessionID,
+    }))
+    if (scope.missionBoard) setMissionBoardRefreshToken(({ revision }) => ({ revision: revision + 1, sessionID: scope.sessionID }))
     if (scope.selection) setWorkLedgerSelectionRefreshToken((value) => value + 1)
   })
 }

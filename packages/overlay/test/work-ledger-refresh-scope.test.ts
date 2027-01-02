@@ -27,6 +27,29 @@ test("Task events can refresh a selected Mission and its child projections", () 
   }, selected)).toEqual({ selection: true, missionBoard: true })
 })
 
+test("activity targets the emitting root across foreground, pending input and final status", () => {
+  for (const sourceType of ["session.updated", "question.asked", "question.replied", "agent.execution.lifecycle"]) {
+    const change = { sessionID: selected.id, sourceType }
+    expect(workLedgerRefreshScope(change, selected)).toEqual({
+      selection: true, missionBoard: true, sessionID: selected.id,
+    })
+    expect(workLedgerRefreshScope({ ...change, conversationExperience: "work" }, null)).toEqual({
+      selection: false, missionBoard: false, sessionID: selected.id,
+    })
+  }
+})
+
+test("membership changes and child activity invalidate the complete list", () => {
+  const activity = { sessionID: selected.id, sourceType: "session.updated" }
+  for (const change of [
+    { ...activity, titleChanged: true }, { ...activity, archiveUpdated: true },
+    { ...activity, sourceType: "session.created" }, { ...activity, sourceType: "session.deleted" },
+    { ...activity, taskID: "tsk_child" }, { ...activity, forkSourceSessionID: "ses_parent" },
+  ]) {
+    expect(workLedgerRefreshScope(change, selected)).toEqual({ selection: true, missionBoard: true })
+  }
+})
+
 test("connection and project notifications refresh the selected and global projections", () => {
   expect(workLedgerRefreshScope(undefined, selected)).toEqual({ selection: true, missionBoard: true })
   expect(workLedgerRefreshScope({}, selected)).toEqual({ selection: true, missionBoard: true })

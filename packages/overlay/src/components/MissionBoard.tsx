@@ -292,7 +292,7 @@ export function MissionBoard(props: MissionBoardProps) {
       </Show>
 
       <MissionBoardLanes
-        accepted={hasAcceptedBoard()} readIssue={showReadIssue()} visible={visibleMissions().length > 0}
+        accepted={hasAcceptedBoard()} loading={readBusy()} readIssue={showReadIssue()} visible={visibleMissions().length > 0}
         filtered={missionBoardStore.records.length > 0 && filtersActive()}
         layout={layout()} search={search()} projectLabel={selectedProject()?.label}
         canBrowse={canBrowseSearchResults()} projects={projectContexts()} pendingAction={pendingAction}

@@ -89,9 +89,12 @@ export function retireMissionBoardProjection(clear = true): void {
   })
 }
 
-/** Whether this read published a complete current list. */
-export async function reloadMissionBoard(authority = captureApiAuthority()): Promise<boolean> {
+/** Only an idle, accepted board can supply the directory for a single owner's activity. */
+export async function reloadMissionBoard(authority = captureApiAuthority(), sessionID?: string): Promise<boolean> {
   assertApiAuthorityCurrent(authority)
+  const directory = sessionID && !controller && missionBoardStore.accepted && !missionBoardStore.error
+    ? missionBoardStore.records.find(record => record.sessionID === sessionID)?.directory
+    : undefined
   controller?.abort()
   const nextController = new AbortController()
   controller = nextController
@@ -100,10 +103,16 @@ export async function reloadMissionBoard(authority = captureApiAuthority()): Pro
   setMissionBoardStore("loading", true)
   try {
     const records = new Map<string, MissionRecord>()
+    if (directory) {
+      for (const record of missionBoardStore.records) {
+        if (record.directory !== directory) records.set(record.sessionID, record)
+      }
+    }
     let cursor: { updated: number; sessionID: string } | undefined
     while (true) {
       const page = await loadMissions({
         authority,
+        directory,
         limit: MISSION_BOARD_PAGE_SIZE,
         cursorUpdated: cursor?.updated,
         cursorSessionID: cursor?.sessionID,
@@ -115,9 +124,12 @@ export async function reloadMissionBoard(authority = captureApiAuthority()): Pro
       const last = page.at(-1)!
       cursor = { updated: last.updated, sessionID: last.sessionID }
     }
+    const next = [...records.values()]
+    // The global list orders equal timestamps by descending Session ID.
+    if (directory) next.sort((a, b) => b.updated - a.updated || (a.sessionID < b.sessionID ? 1 : a.sessionID > b.sessionID ? -1 : 0))
     batch(() => {
-      setMissionBoardStore("records", reconcile([...records.values()], { key: "sessionID" }))
-      setMissionBoardStore("acceptedListRevision", revision => revision + 1)
+      setMissionBoardStore("records", reconcile(next, { key: "sessionID" }))
+      if (!directory) setMissionBoardStore("acceptedListRevision", revision => revision + 1)
       setMissionBoardStore({ accepted: true, error: undefined })
     })
     return true

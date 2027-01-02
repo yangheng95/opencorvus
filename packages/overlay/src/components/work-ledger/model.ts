@@ -52,7 +52,7 @@ export interface WorkLedgerProps {
   selectedTaskID?: string
   selectedSessionID?: string
   refreshToken: WorkLedgerListRefresh
-  missionBoardRefreshToken: number
+  missionBoardRefreshToken: Pick<WorkLedgerListRefresh, "revision" | "sessionID">
   onOpenMissionBoard: () => void | Promise<void>
   onOpenArtifactSpace: () => void | Promise<void>
   onSelectMission: (row: WorkLedgerMissionRow) => void | Promise<void>

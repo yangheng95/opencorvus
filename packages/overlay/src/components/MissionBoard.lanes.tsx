@@ -10,6 +10,7 @@ import { Icon } from "./ui/Icon"
 
 export function MissionBoardLanes(props: {
   accepted: boolean
+  loading: boolean
   readIssue: boolean
   visible: boolean
   filtered: boolean
@@ -37,7 +38,7 @@ export function MissionBoardLanes(props: {
   const { laneMissions, pendingAction, laneHeadings, jumpToLane, openCreateDialog, resetFilters } = props
   return (
     <Show
-      when={props.accepted}
+      when={props.accepted && (props.visible || (!props.loading && !props.readIssue))}
       fallback={
         <Show when={!props.readIssue}>
           <div class="mission-board__state" role="status" aria-live="polite">

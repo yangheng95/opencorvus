@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } fro
 import { createStore, reconcile } from "solid-js/store"
 import type { WorkLedgerOrganization, WorkLedgerSort } from "@opencorvus-ai/transport-protocol"
 import {
-  loadWorkLedger, setWorkLedgerRuntimeRows, retireWorkLedgerProjection, setWorkLedgerProjectPinned,
+  loadWorkLedger, refreshWorkLedgerSession, setWorkLedgerRuntimeRows, retireWorkLedgerProjection, setWorkLedgerProjectPinned,
   workLedgerConversationOrdinals, workLedgerPresentationStatus, type WorkLedgerCursor, type WorkLedgerItemRow,
   type WorkLedgerProjectRow, type WorkLedgerRow,
 } from "../../services/work-ledger"
@@ -92,8 +92,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let reloadPending: Promise<void> | null = null
   let reloadPendingAuthorityRevision: number | null = null
-  let reloadQueued = false
-  let reloadQueuedAuthority: ApiAuthority | null = null
+  let reloadQueued: { authority: ApiAuthority; sessionID?: string } | undefined
   let startGlobalChatAfterCreateMenuClose = false
   const refs: WorkLedgerController["refs"] = {}
   let disposed = false
@@ -238,8 +237,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
 
   function resetReloadLifecycle(): void {
     clearReloadTimer()
-    reloadQueued = false
-    reloadQueuedAuthority = null
+    reloadQueued = undefined
     reloadPending = null
     reloadPendingAuthorityRevision = null
     loadSequence += 1
@@ -247,12 +245,23 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     controller = null
   }
 
-  async function reload(authority: ApiAuthority = captureApiAuthority(), addedDirectory?: string): Promise<void> {
+  function queueReload(authority: ApiAuthority, sessionID?: string) {
+    // A full invalidation or changes for different owners need a fresh list.
+    if (reloadQueued && reloadQueued.sessionID !== sessionID) sessionID = undefined
+    reloadQueued = { authority, sessionID }
+  }
+
+  function takeQueuedReload() {
+    const queued = reloadQueued
+    reloadQueued = undefined
+    return queued
+  }
+
+  async function reload(authority: ApiAuthority = captureApiAuthority(), addedDirectory?: string, sessionID?: string): Promise<void> {
     if (!isApiAuthorityCurrent(authority)) return
     clearReloadTimer()
     if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
-      reloadQueued = true
-      reloadQueuedAuthority = authority
+      queueReload(authority, sessionID)
       return reloadPending
     }
     controller?.abort()
@@ -264,36 +273,41 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       setLoading(true)
       try {
         do {
-          reloadQueued = false
-          reloadQueuedAuthority = null
           const nextController = new AbortController()
           controller = nextController
           const ownsLoad = () =>
             sequence === loadSequence && controller === nextController && isApiAuthorityCurrent(currentAuthority)
           try {
-            const merged = new Map<string, WorkLedgerRow>()
-            // Only a new directory is additive. A queued invalidation (or a
-            // retry) must read a complete projection on the following pass.
+            const target = sessionID
+            sessionID = undefined
             const directory = addedDirectory
             addedDirectory = undefined
-            if (directory) for (const row of loadedRows) merged.set(ledgerRowKey(row), row)
-            let cursor: WorkLedgerCursor | null = null
-            do {
-              const result = await loadWorkLedger({
-                directory,
-                limit: WORK_LEDGER_PAGE_SIZE,
-                cursor,
-                signal: nextController.signal,
-                authority: currentAuthority,
-              })
-              if (!ownsLoad()) return
-              for (const row of result.rows) merged.set(ledgerRowKey(row), row)
-              cursor = result.nextCursor
-            } while (cursor)
+            let rows = target
+              ? await refreshWorkLedgerSession(loadedRows, target, currentAuthority, nextController.signal)
+              : undefined
+            if (!ownsLoad()) return
+            if (!rows) {
+              const merged = new Map<string, WorkLedgerRow>()
+              if (directory) for (const row of loadedRows) merged.set(ledgerRowKey(row), row)
+              let cursor: WorkLedgerCursor | null = null
+              do {
+                const result = await loadWorkLedger({
+                  directory,
+                  limit: WORK_LEDGER_PAGE_SIZE,
+                  cursor,
+                  signal: nextController.signal,
+                  authority: currentAuthority,
+                })
+                if (!ownsLoad()) return
+                for (const row of result.rows) merged.set(ledgerRowKey(row), row)
+                cursor = result.nextCursor
+              } while (cursor)
+              rows = [...merged.values()]
+            }
             if (!ownsLoad()) return
             if (refs.listRetryButton && refs.listRetryButton.ownerDocument.activeElement === refs.listRetryButton) refs.projectsHeading?.focus()
             batch(() => {
-              loadedRows = [...merged.values()]
+              loadedRows = rows
               syncWorkLedgerUnreadBaseline(loadedRows)
               setWorkLedgerRuntimeRows(loadedRows, currentAuthority)
               renderGroups()
@@ -310,10 +324,11 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
             }
             setError(formatErrorDetails(error) || String(error))
           }
-          if (reloadQueued && !disposed && appStore.connectionStatus === "online") {
-            const nextAuthority = reloadQueuedAuthority ?? captureApiAuthority()
-            if (!isApiAuthorityCurrent(nextAuthority)) break
-            currentAuthority = nextAuthority
+          const queued = takeQueuedReload()
+          if (queued && !disposed && appStore.connectionStatus === "online") {
+            if (!isApiAuthorityCurrent(queued.authority)) break
+            currentAuthority = queued.authority
+            sessionID = error() ? undefined : queued.sessionID
           } else {
             break
           }
@@ -333,7 +348,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   createEffect((previousKey: string | undefined) => {
     const authority = captureApiAuthority()
     const connectionStatus = appStore.connectionStatus
-    const { revision, addedDirectory } = props.refreshToken
+    const { revision, addedDirectory, sessionID } = props.refreshToken
     const key = `${authority.revision}:${connectionStatus}:${revision}`
     if (key === previousKey) return key
     if (!previousKey?.startsWith(`${authority.revision}:`)) {
@@ -349,14 +364,14 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       setLoading(connectionStatus === "connecting")
       return key
     }
+    const consecutive = previousKey === `${authority.revision}:online:${revision - 1}` && !untrack(error)
     if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
-      reloadQueued = true
-      reloadQueuedAuthority = authority
+      queueReload(authority, consecutive ? sessionID : undefined)
       return key
     }
     if (reloadTimer === null) {
-      if (addedDirectory && previousKey === `${authority.revision}:online:${revision - 1}` && !untrack(error)) {
-        void reload(authority, addedDirectory)
+      if ((addedDirectory || sessionID) && consecutive) {
+        void reload(authority, addedDirectory, sessionID)
         return key
       }
       reloadTimer = setTimeout(() => {
@@ -381,25 +396,33 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       reloadTimer = null
     }
     if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
-      reloadQueued = true
-      reloadQueuedAuthority = authority
+      queueReload(authority)
       return
     }
     void reload(authority)
   })
 
-  createEffect(() => {
+  let scheduledBoardRead: { sessionID?: string } | undefined
+  createEffect((previousKey: string | undefined) => {
     const authority = captureApiAuthority()
     const connectionStatus = appStore.connectionStatus
-    props.missionBoardRefreshToken
+    const { revision, sessionID } = props.missionBoardRefreshToken
+    const key = `${authority.revision}:${connectionStatus}:${revision}`
     if (connectionStatus !== "online") {
+      scheduledBoardRead = undefined
       cancelMissionBoardLoad(connectionStatus === "connecting")
-      return
+      return key
     }
+    const consecutive = previousKey === `${authority.revision}:online:${revision - 1}`
+    const sameOwner = !scheduledBoardRead || scheduledBoardRead.sessionID === sessionID
+    scheduledBoardRead = { sessionID: consecutive && sameOwner ? sessionID : undefined }
     const timer = setTimeout(() => {
-      if (isApiAuthorityCurrent(authority)) void reloadMissionBoard(authority)
+      const target = scheduledBoardRead?.sessionID
+      scheduledBoardRead = undefined
+      if (isApiAuthorityCurrent(authority)) void reloadMissionBoard(authority, target)
     }, PROJECTION_REFRESH_DELAY_MS)
     onCleanup(() => clearTimeout(timer))
+    return key
   })
 
   onCleanup(() => {

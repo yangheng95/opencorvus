@@ -7214,8 +7214,22 @@ against the accepted Work Ledger, the list reads that directory through
 the existing paginated service and merges the rows by work identity.
 Existing selections and the Mission Board keep their current owners.
 An existing project ID or directory, a deletion, a reconnect, or coalesced
-list changes require a complete read. Session and Task notifications retain
-their own selection and Mission refresh scopes.
+changes for different owners require a complete read. Activity, question,
+permission and ordinary update events on an existing Chat or Mission use
+the canonical selection read for that Session in its original directory.
+Only the matching active row and its nested Tasks are replaced. A missing
+owner or changed membership requires a complete projection. Task events,
+creation, deletion, archive, fork and title changes keep the complete read.
+Selection and Mission Board invalidation remain independent. An idle board
+with an accepted list may refresh the emitting Mission's directory through
+the same paginated list, preserving other directories and global cursor
+order. Explicit refresh, reconnection, an interrupted read, unresolved
+membership and conflicting invalidations require a complete list. Only
+complete list reads advance the revision used to retire missing draft receipts.
+
+The Mission Board keeps matching cards usable during a read. If the previous
+projection has no matching card, show loading or the current read error until
+the active read settles before offering an empty board or a filter reset.
 
 Keyboard or assistive activation of a Work Ledger row-list expansion focuses
 the first newly visible work button in that same list. Project, Pinned and
