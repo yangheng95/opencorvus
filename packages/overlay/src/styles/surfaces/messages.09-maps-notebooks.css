@@ -487,6 +487,12 @@
   background: var(--surface);
 }
 
+/* Univer needs a laid-out, editable input during initialization. An inert
+   ancestor can leave its cell editor with no line box after activation. */
+.msg-artifact-spreadsheet[aria-busy="true"] {
+  visibility: hidden;
+}
+
 /* Prevent Univer sheet-bar scroll arrows from spilling into adjacent footer controls,
    and let the sheet-tab strip use the full width remaining after its sibling controls
    instead of Univer's fixed calc(100% - 112px) cap, which prematurely spawns scroll

@@ -395,7 +395,6 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
             </p>
           </Show>
           <div
-            inert={!runtime()}
             aria-busy={!runtime()}
             class="msg-artifact-spreadsheet"
             role="region"
