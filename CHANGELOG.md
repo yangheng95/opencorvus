@@ -4,6 +4,56 @@
 
 ## 未发布
 
+## 0.3.22 - 2027-01-02
+
+### zh-CN
+
+#### 升级前请读
+
+- 从 0.3.21 升级沿用 v45 数据库，应用会按需重建产物空间的搜索索引。保留现有数据即可。
+- 桌面端仍会自动检查版本。请在侧栏或“设置 → 关于”点击“下载并安装更新”，签名验证通过后再确认重启。
+
+#### 新增
+
+- 在 Word 文档中查看审阅批注，跳转到批注对应的原文。聊天和多步任务读取文档时，也能将批注与原文中的段落或表格单元格关联起来。
+- 启动已保存的多步任务时，可以在输入框补充说明和附件，与原请求一起发送。子任务有问题待回答或权限待审批时，可从父任务对话中处理。
+- 已完成回复中链接的已保存文件也可以在产物空间中搜索。导入项目技能时可以选择文件或文件夹。
+
+#### 调整
+
+- 打开项目时按需加载任务看板。刷新活动工作时只更新相关项目，减少跨项目重复加载。
+- 清空排队消息、停止工作项和手动运行定时任务时，会核对你刚才查看的版本。内容或执行轮次变化后，需要重新确认，避免误删新消息或停止后续任务。
+
+#### 修复
+
+- 切换项目后，草稿会恢复原来的聊天或多步任务模式。其他窗口切换模式或升级本地存储时，尚未发送的输入会保留。
+- 修复文件在磁盘上被修改或移走后，聊天无法使用编辑器当前文本的问题。审阅已移动的文件时，批注会保留新旧路径和选中的一侧。
+- 修复电子表格首次点击或重新打开后无法直接输入、复制时取错工作表内容，以及更改 Office 搜索词后难以继续跳转的问题。
+
+### en-US
+
+#### Before upgrading
+
+- Upgrading from 0.3.21 keeps database schema v45. OpenCorvus rebuilds the Space search index as needed. Keep your existing data.
+- The desktop app still checks for updates automatically. Choose **Download and install** in the sidebar or **Settings → About**, then confirm the restart after signature verification.
+
+#### Added
+
+- View Word review comments and jump to the annotated text. Chat and Mission can associate comments with their source paragraphs or table cells when reading a document.
+- Add instructions and attachments in the composer when starting a saved Mission. They are sent with the original request. You can also handle questions and permission requests from child tasks in the parent conversation.
+- Find saved files linked from completed replies in Space. Project skill imports now offer both file and folder pickers.
+
+#### Changed
+
+- The Mission board loads on demand. Refreshing active work updates only the relevant projects, reducing repeated loading across projects.
+- Clearing queued messages, stopping a work item and starting a scheduled task manually now use the version you reviewed. If the content or execution has changed, you can review it again before proceeding.
+
+#### Fixed
+
+- Project drafts reopen in their original Chat or Mission mode. Unsent input survives mode changes and local storage upgrades in another window.
+- Chat can use the current editor text when the file on disk changes or moves. Comments on moved files preserve both paths and the selected side of the review.
+- Spreadsheet cells accept input on the first click and after reopening. Copying uses the active sheet, and search navigation remains usable after changing an Office search query.
+
 ## 0.3.21 - 2027-01-02
 
 ### zh-CN
