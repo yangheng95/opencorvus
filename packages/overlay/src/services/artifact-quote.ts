@@ -1,6 +1,6 @@
 import type { ArtifactSpaceItem } from "./artifact-space"
-import { artifactExports } from "./artifact-export"
-import type { InteractiveArtifactPayload } from "./interactive-artifact"
+import { artifactExports, artifactOriginalDocument } from "./artifact-export"
+import type { InteractiveArtifact, InteractiveArtifactPayload } from "./interactive-artifact"
 import { formatFileContextForChat, type RightDockChatContext } from "./right-dock-chat-bridge"
 import { markdownBacktickFence } from "../utils/markdown-fence"
 import { t } from "../utils/i18n"
@@ -38,6 +38,20 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
   return input.publishedBytes
 }
 
+export function formatPublishedArtifactQuote(artifact: InteractiveArtifact): RightDockChatContext {
+  const { id, payload, downloads } = artifact
+  if (payload.renderer === "file-preview@1" || payload.renderer === "presentation@1") {
+    const original = artifactOriginalDocument(downloads)
+    if (original) return originalContext(original)
+  }
+  return publishedContext(`${formatFileContextForChat({ path: payload.title })} [${id}]`, payload)
+}
+
+function originalContext(original: { url: string; filename?: string }): RightDockChatContext {
+  if (!original.filename) throw new Error(t("artifact.load_failed"))
+  return { url: original.url, filename: original.filename }
+}
+
 export function formatArtifactSpaceQuoteForChat(input: {
   item: Pick<ArtifactSpaceItem, "title" | "sourceKind" | "sourceDownload"> & {
     locator: Exclude<ArtifactSpaceItem["locator"], { kind: "task_resource" }>
@@ -55,8 +69,8 @@ export function formatArtifactSpaceQuoteForChat(input: {
   // original attachment, including its filename and project-scoped address.
   if (item.sourceKind === "work_office") {
     const original = item.sourceDownload
-    if (original?.kind !== "attachment" || !original.filename) throw new Error(t("artifact.load_failed"))
-    return { url: original.url, filename: original.filename }
+    if (original?.kind !== "attachment") throw new Error(t("artifact.load_failed"))
+    return originalContext(original)
   }
   if (item.locator.kind === "session_file") {
     const { url, filename } = item.locator
@@ -78,6 +92,10 @@ export function formatArtifactSpaceQuoteForChat(input: {
   }
   const { published } = input
   if (!published || published.renderer !== item.locator.renderer) throw new Error(t("artifact.load_failed"))
+  return publishedContext(base, published)
+}
+
+function publishedContext(base: string, published: InteractiveArtifactPayload): RightDockChatContext {
   // Quote the renderer's content, not a separate download supplied alongside it.
   const files = artifactExports(published)
   const primary = files[0]

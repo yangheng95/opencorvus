@@ -10,7 +10,7 @@ import {
   SpreadsheetExportLimitError,
 } from "../src/services/artifact-export"
 import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
-import { formatArtifactSpaceQuoteForChat } from "../src/services/artifact-quote"
+import { formatArtifactSpaceQuoteForChat, formatPublishedArtifactQuote } from "../src/services/artifact-quote"
 
 const base = { schemaVersion: "1" as const, title: "Acceptance" }
 
@@ -441,6 +441,17 @@ test("attachment exports retain their canonical bytes locator and name", () => {
     item: { title: base.title, locator, sourceKind: "interactive", sourceDownload: null },
     published: { ...base, renderer: locator.renderer, kind: "pdf", source },
   })).toEqual({ filename: source.filename, url: source.url })
+  const original = {
+    filename: "交接单.docx",
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    url: "/attachment/prj_review/original.docx",
+  }
+  expect(formatPublishedArtifactQuote({
+    id: locator.artifactID, sessionID: locator.sessionID, messageID: locator.messageID,
+    timeCreated: 1, timeUpdated: 1,
+    payload: { ...base, renderer: locator.renderer, kind: "pdf", source },
+    downloads: [original],
+  })).toEqual({ filename: original.filename, url: original.url })
 })
 
 test("notebooks export a standard notebook with actual cells and outputs", () => {

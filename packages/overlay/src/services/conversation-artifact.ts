@@ -116,6 +116,14 @@ async function readChunk(input: {
   }
 }
 
+export async function loadConversationArtifactFile(
+  input: Parameters<typeof loadConversationArtifactContent>[0] & { filename: string },
+): Promise<File> {
+  const content = await loadConversationArtifactContent(input)
+  input.signal?.throwIfAborted()
+  return new File([new Uint8Array(content.bytes).buffer], input.filename.split(/[\\/]/).at(-1)!, { type: content.mediaType })
+}
+
 export async function loadConversationArtifactContent(input: {
   authority?: ApiAuthority
   directory?: string

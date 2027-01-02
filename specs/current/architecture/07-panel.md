@@ -5696,7 +5696,10 @@ message-owned interactive artifacts. Environment Information exposes a counted
 shortcut to that same panel. The separate TaskBoard Goals panel shows Delivery
 Slice facts. Ordinary Chat/Work and Mission deliveries never require a synthetic Task.
 Both inventory entries open the same exact resources without another registry or
-publication protocol. Resource-free summaries retain their actual
+publication protocol. Referencing a delivery in chat reads the selected snapshot
+or the published interactive artifact. A document uses the original attachment
+available to the preview. The composer must still belong to the original
+selection when the read completes. Resource-free summaries retain their actual
 records, provider errors and stopped outcome. A settled summary with
 no resources, records or provider errors adds no file card to the original
 assistant reply; the actual narrative remains its message projection.

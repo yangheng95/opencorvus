@@ -4,6 +4,13 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { markdownLiteralBlock } from "../utils/markdown-fence"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "./interactive-artifact"
+import { isStoredAttachmentUrl } from "../utils/attachment-resource"
+import { isPreviewDocument } from "../utils/office-file"
+
+export function artifactOriginalDocument(downloads: InteractiveArtifact["downloads"]) {
+  return downloads?.find((file) =>
+    isStoredAttachmentUrl(file.url) && isPreviewDocument(file.filename || file.url, file.mime))
+}
 
 export type ArtifactExport = { filename: string; mime: string } & (
   | { text: string }

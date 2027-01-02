@@ -20,7 +20,7 @@ import {
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { apiJson, onAuthChange, assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsBlob, type ApiAuthority } from "./api"
-import { loadConversationArtifactContent } from "./conversation-artifact"
+import { loadConversationArtifactFile } from "./conversation-artifact"
 import { downloadBlob } from "./file-download"
 import { directoryScopedPath } from "./task-path"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
@@ -522,11 +522,9 @@ export async function loadArtifactSpaceTaskFile(
   options?: { authority?: ApiAuthority; signal?: AbortSignal },
 ): Promise<File> {
   const locator = taskResourceLocator(item, target.taskID, target.locator)
-  const content = await loadConversationArtifactContent({
-    taskID: target.taskID, locator, directory: item.directory, ...options,
+  return loadConversationArtifactFile({
+    taskID: target.taskID, locator, directory: item.directory, filename: locator.ref.path, ...options,
   })
-  options?.signal?.throwIfAborted()
-  return new File([new Uint8Array(content.bytes).buffer], locator.ref.path.split("/").at(-1)!, { type: content.mediaType })
 }
 
 function downloadTarget(item: ArtifactSpaceItem): ArtifactSpaceDownloadTarget | undefined {

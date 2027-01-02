@@ -1,11 +1,9 @@
 import type { DocumentOutputSource } from "../../services/document-output"
 import { createContext, createEffect, createSignal, on, onCleanup, onMount, Show, useContext, type JSX } from "solid-js"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
-import { artifactCopyKind, artifactExports, SpreadsheetExportLimitError, type ArtifactExport } from "../../services/artifact-export"
+import { artifactCopyKind, artifactExports, artifactOriginalDocument, SpreadsheetExportLimitError, type ArtifactExport } from "../../services/artifact-export"
 import { captureApiAuthority } from "../../services/api"
 import { openAttachmentPreview } from "../../services/attachment-preview"
-import { isStoredAttachmentUrl } from "../../utils/attachment-resource"
-import { isPreviewDocument } from "../../utils/office-file"
 import { fileIconName } from "../../utils/file-icon"
 import { boardStore } from "../../store/board"
 import { reportError } from "../../services/diagnostics"
@@ -95,8 +93,7 @@ export function ArtifactFrame(props: {
     const resolved = directDownloadFiles()
     return resolved !== undefined && resolved.length === 1 ? resolved[0] : undefined
   }
-  const original = () => props.downloads?.find((file) =>
-    isStoredAttachmentUrl(file.url) && isPreviewDocument(file.filename || file.url, file.mime))
+  const original = () => artifactOriginalDocument(props.downloads)
   const copiesFilename = () =>
     !props.copyText && props.payload && artifactCopyKind(props.payload, props.downloads) === "filename"
 

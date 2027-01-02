@@ -5,9 +5,10 @@ import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
 import { formatErrorDetails } from "../utils/error-details"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
-import { loadTurnCatalog, turnDetail, type TurnReceipt, type ArtifactReadLocator } from "../services/conversation-artifact"
+import { loadConversationArtifactFile, loadTurnCatalog, turnDetail, type TurnReceipt, type ArtifactReadLocator } from "../services/conversation-artifact"
 import {
   cachedSessionInteractiveArtifactSummary,
+  loadSessionInteractiveArtifact,
   loadSessionInteractiveArtifactSummary,
   type InteractiveArtifactSummary,
 } from "../services/interactive-artifact"
@@ -16,7 +17,9 @@ import {
   openInteractiveArtifactInRightDock,
   openTaskArtifactInRightDock,
 } from "../services/right-dock-artifact"
-import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { documentChatTarget, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { formatPublishedArtifactQuote } from "../services/artifact-quote"
+import { reportError } from "../services/diagnostics"
 import { openArtifactSpace } from "../app/artifact-space-actions"
 import { retrySelectedTaskSelection } from "../services/task"
 import { localeTag, t } from "../utils/i18n"
@@ -225,6 +228,43 @@ export function ProjectDeliveriesPanel() {
   )
   let disposed = false
   let summaryAbort: AbortController | undefined
+  const [quoting, setQuoting] = createSignal<string>()
+  let quoteController: AbortController | undefined
+  createEffect(() => {
+    boardStore.selectEpoch
+    activeProjectDirectory()
+    onCleanup(() => quoteController?.abort())
+  })
+  async function quoteDelivery(delivery: Delivery) {
+    const target = documentChatTarget()
+    if (!target || quoting()) return
+    const authority = captureApiAuthority()
+    const selection = boardStore.selectEpoch
+    const directory = activeProjectDirectory()
+    const controller = new AbortController()
+    quoteController = controller
+    const options = { authority, directory, signal: controller.signal }
+    const current = () => !disposed && !controller.signal.aborted && isApiAuthorityCurrent(authority) &&
+      selection === boardStore.selectEpoch && directory === activeProjectDirectory() && target === documentChatTarget()
+    setQuoting(delivery.id)
+    try {
+      const context = delivery.kind === "resource"
+        ? await loadConversationArtifactFile({
+            ...options, taskID: delivery.taskID, locator: delivery.locator, filename: delivery.title,
+          })
+        : formatPublishedArtifactQuote(await loadSessionInteractiveArtifact({
+            ...options, sessionID: delivery.sessionID, artifactID: delivery.artifactID,
+          }))
+      if (current() && !sendContextToChat(context, target)) throw new Error(t("artifact.actions.failed"))
+    } catch (error) {
+      if (current()) reportError({
+        id: "delivery-quote", title: t("artifact.actions.failed"), message: formatErrorDetails(error),
+      })
+    } finally {
+      quoteController = undefined
+      setQuoting(undefined)
+    }
+  }
   onCleanup(() => {
     disposed = true
     summaryAbort?.abort()
@@ -519,10 +559,9 @@ export function ProjectDeliveriesPanel() {
                       data-ui="delivery-quote-chat"
                       title={t("explorer.reference_in_chat")}
                       aria-label={`${t("explorer.reference_in_chat")}: ${presentation().headline}`}
-                      onClick={() => {
-                        const formatted = formatFileContextForChat({ path: title() })
-                        if (formatted) sendContextToChat(formatted)
-                      }}
+                      aria-busy={quoting() === delivery.id}
+                      disabled={!!quoting()}
+                      onClick={() => void quoteDelivery(delivery)}
                     >
                       <Icon name="quotation" size="compact" />
                     </Button>

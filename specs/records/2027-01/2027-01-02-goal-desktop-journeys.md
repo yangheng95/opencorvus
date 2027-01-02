@@ -1256,3 +1256,31 @@
 - 错误草稿已通过移除附件清空。重新构建 main-BGLFnzhx.js，再从 591a98 Vitc7P 进入产物空间，列表、表格、e019f8、C176、第二页、引用到对话继续修改。23:07:13 复核模型目录、配置、实际标识和实时连接均为 gpt-6.1-sol。草稿、发送回执和 user 消息 90a43d 都为 C176-中间结果复算.xlsx，回到同一会话 inwUS4。发送后附件与初次交付的可编辑原件定位相同，两次取回的 6356 字节逐字节一致。见 space-original192。
 - C192 只要求核实原件公式和变更算例。read、work_artifact_inspect 均成功，二表「15件装箱计算」三个实读公式为 '中间结果表'!D6、INT(A4/B4)、MOD(A4,B4)。另读原件工作表内容交叉核对，原始 127 件、每箱 15 件、8 箱余 7。A05 破损改为 11、每箱改 17，界面新列出 69+54=123，7 箱余 4。23:08:08 对话 stop，见 calculation192。未修改原文件。
 - artifact-spreadsheet-export 与 artifact-export 的 75 项纯数据测试、界面类型检查和构建均通过，未执行界面自动化。工作目录 docs:check 仍为其他路由的两处差异，上一批提交树文档检查通过。未另做演示文稿、文字处理文档的同路径引用，也未破坏原件模拟缺失。原有不可用数据的处理沿用项目和附件校验。
+
+## 第 157 轮 · 空项目的通用多步任务与真实交付引用
+
+### Recall
+
+- 用户要求「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」「不要用6.2 astra.用6.1 sol」。dcd13f090 正常推送成功，保留并行文件，继续隔离可见 /ui 与合成数据，逐项人工审批和截图核验。23:10:02 配对凭据、目录、连接和请求模型均为 Sol。M193 pX6rtU 在 591a98 通用多步任务中委派子任务 FGiGyZ，不建工作树。目标为制作并取回一份有原生表格和编号、分馆装袋的 Word 单。
+- 23:13:18 交付源为 6713 字节，直接读取 word/document.xml，四行五列表格及两个编号段落，51 和 35 件分别为 6、4 整袋各余 3。检查器给出页数 1，交付和原件回读成功。见 delivered193。右栏引用只得反引号内的标题，产物空间回到相同子任务得到晴港换班193.docx。见 right-quote193、space-quote193。两处核验后都清空未发草稿。父会话从命令失败的公开证据中发现合成请求不允许执行命令，23:17 真实标记受阻，见 partial-block193。保留这一历史事实。
+
+### 新建项目中的观察
+
+- 隔离库取证，派发 ulP0Ty 的部分结算指向 qD9U。构建角色在调用开始与结束分别用 read-tree HEAD 和 rev-parse --verify HEAD。尚无首次提交的 591a98 符号分支 master 两者均失败，误将合法初始状态升级为 collect-git-workspace 故障。未提交的项目也有真实文件，直接跳过快照会丢掉变更证据。分别核实 Git 瓷器协议第二版在该项目为 branch.oid (initial)、当前工作目录为完整提交。
+- 搜索全部 BuildAgent.run、build-tool、agent-preparation、pinBuildObservationTree、resolveRequiredGitHead、resolveExecutionContributionRefs、primaryBaseCommitRef、primaryTerminalCommitRef、terminal-fact-publication、persist-observations、git-source-stage、worktree/create、engine/git-repository-checkpoint、repository-tree、file/read、vcs-porcelain 以及 task-control-plane 和 07-panel。独立 Task、会话或 Mission 发起的任务共用构建派发，动态团队本次实际使用 build。Session 本身无独立构建观察。普通和协调交接在同一物理轮次发表，失败单独留痕，恢复及续办按 task 和 dispatch 身份使用新的观察引用和清理租约。观察错误导致部分结算，不存在漏唤醒证据，子任务 inactive 后父级正常接回、核验并按本次额外限制阻塞。并发使用每轮独立索引、目录和引用，不能用其他项目或旧轮次补齐。当前架构强制每轮构建观察，不按提示文案关闭它，也不隐瞒模型看到的证据。托管工作树建立和合并仍需真实提交。
+- 方案。从 Git 明确报告的初始状态建立空的临时索引，采集工作目录原有内容与本轮终态。已提交项目用原子读取的对象作种子，保留真实提交身份。初始提交发生于本轮时识别发布；观察失败、损坏仓库仍保留错误。验证首次提交前后、暂存隔离、物理差异、结束与清理。再做一次明确允许平台本地工作区观察的新交付，不把放宽合成限制后的结果冒充无命令模式。无需结构迁移或改变权限、调度与模型路径。
+
+### 交付物按钮
+
+- 查 07-panel 5016、5543、5693、8580、10923 和既有产物交接，检索 ProjectDeliveries、DeliveryRows、ArtifactResourceDownload、ArtifactFrame、artifact-quote、interactive-artifact、conversation-artifact、artifact-space-actions、right-dock-chat-bridge。现有行无论是否持有快照或真实交互卡片，直接将标题当路径。原件实际属于子会话 0Zph 的交付卡 eI2X8，接口的 downloads 已含晴港换班193.docx。标题既不唯一，也不携带内容。改为按当前选择与实际发布记录读取原件、交互内容或快照，复用已有导出、下载与内容交接，异步时绑定目录、服务和目标。取消切换后的旧操作，错误可见。无需新增接口、缓存或改变原始记录。手动核实原件的文件名、可读性和跨项目切换。
+
+- 23:25 新增的实际仓库测试首次超过默认 5 秒，使用同组 60 秒限时后单独运行 12 个断言通过。整组另有循环链接首次 Vcs.commit 超时，以及历史重命名期望仍为一条暂存。检查 vcs-status.ts:145 和 git-source-links.ts:153，界面状态明确逐路径读取删除和新增，后者保留原生重命名对。改正旧断言要求两条物理路径，保留原生记录和提交后状态验证，再重跑。
+
+- 扩展整组验证时，6 个旧正常结算案例通过 installPhysicalBuildSpies 绕过处理器，在已有本地提示所有权下用外部 Session.updatePart 写回复，message-mutations.assertPromptIdle 正确拒绝。对照同一套件已通过的当前项目、托管工作树、交接和重试均使用真正的处理器；M193 的生产链实际写完并唤醒。已查 session/loop-turn、message-mutations、fixture/prepared-stream、整个文件调用和统一的测试流式模型。删除过期处理器替身，复用同文件流式输入走生产写入，保留真实所有权和隔离判定。另有 Windows 上 File.status() 旧断言用了系统路径分隔符，而 file/indexing.ts:140、vcs-status 和同断言的文件差异均按仓库相对路径输出。对齐协议路径。两次首次完整 Vcs.commit 初始化均达 60 秒限时，延长冷启动用例和整组钩子限时并重跑。
+
+### 复测
+
+- 23:28:23 main-CUyeGbmM.js 在相同 FGiGyZ 子任务从「交付物」引用，输入框收到晴港换班193.docx，见 right-quote-fixed193。23:29:00 使用同一 591a98 工作区，分支状态 (initial)，仅限本机隔离平台正常 Git 观察，重查连接、配置、投影和实际 Sol。新建 M194 ORa3Av、子任务 KTqziw，派发 dynamic-builder，不开工作树，不改项目文件。23:31:16 运行中已见独立基线引用 65CZK3/base。23:31:59 核对 7301 字节白桥换班194.docx，四行五列表格，标题及批号 QH-194，北馆 68−3−2=63，南馆 46−4−1=41，合计 104。2 条编号分别 7 袋无余件、4 袋余 5，检查器一页。
+- 23:34:24 真实发布后右栏引用，点击草稿附件，原件可读且批号与表格完整，见 attached-open194。23:34:55 build_host_observation 已正式保存，两个工作目录树相同、零变更，结算 terminal_success。23:37:43 子任务 inactive，主会话完成且 stop；分支仍为 (initial)。完成页的交付物栏按当前会话作用域显示，成员制作的文件在子任务交付物及产物空间。点主会话末条文件链接能直接读原件，见 complete194、parent-doc194。原件地址返回 200，取回文件与交付时 7301 字节逐字节相同。从右栏下载菜单点下载后未在系统默认下载目录确认另存位置，未宣称桌面另存通过。未在外部 Word 中验分页。M193 仍按原限制受阻，未让构建角色绕过强制观察。
+- 另从市集187 任务引用文件快照，在售与已结算的两份备注可逐一移除。随后同一草稿引用两份西档.csv，第一份 MK187-B、19 箱，第二份 MK187-A、71 箱；切回第一份仍为 B。见 dock-pair-first194、dock-settled194、dock-open194。草稿已清空。截图在本机临时目录 oc-journey-01a2c81c/reopen151/kiosk188。
+- 4cab43c43 为空项目观察修复。bun test --timeout 120000 ./test/git-source-stage.test.ts ./test/build-terminal-fact-publication.test.ts ./test/build-observation-ref-cleanup.test.ts 全部 42 项、251 个断言通过，首次冷启动链接提交约 99 秒。artifact-export、artifact-spreadsheet-export 75 项 89 个断言通过。前后端类型检查、界面构建和公开面检查通过。工作目录 docs:check 的两条并行路由差异仍在，提交树另验。
