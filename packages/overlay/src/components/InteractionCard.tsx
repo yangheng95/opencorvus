@@ -108,7 +108,7 @@ export function InteractionCard(props: InteractionCardProps) {
     setSubmitting(false)
     setError("")
   })
-  const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint()) : undefined)
+  const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint(), props.interaction) : undefined)
   const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(props.interaction, replyTarget().directory))
   const deadline = () => draftOwner()?.deadline
   const automaticLabel = createMemo(() => {
@@ -424,7 +424,9 @@ export function InteractionCard(props: InteractionCardProps) {
                     </legend>
                     <Show when={opts.length > 0}>
                       <p id={`${questionID()}-mode`} class="interaction-card__question-hint">
-                        {t(multi ? "interaction.select_multiple" : "interaction.select_single")}
+                        {allowCustom()
+                          ? t(multi ? "interaction.select_multiple" : "interaction.select_single")
+                          : t(multi ? "interaction.require_multiple" : "interaction.require_single")}
                         <Show when={allowCustom()}>
                           {" "}{t("interaction.custom_answer_hint")}
                         </Show>

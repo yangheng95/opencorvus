@@ -1,1 +1,3 @@
-Ask 1-4 structured questions to clarify requirements or confirm choices. `custom` defaults true (omit "Other" options); set `multiple: true` for multi-select; put any recommended option first ending with `(Recommended)`. Decode JSON-escaped custom answers.
+Ask 1-4 structured questions to clarify requirements or confirm choices. Every question requires an answer. Skipping dismisses the entire request. Never tell the user to leave a question blank.
+Set `multiple: true` for multi-select. When choosing nothing is valid, include an explicit option such as "No extras" and ask the user to select it alone. With `custom: false` the user must select at least one enabled option.
+`custom` defaults to true and accepts text alone or alongside selected options. Omit redundant "Other" options. Put any recommended option first ending with `(Recommended)`. Decode JSON-escaped custom answers.

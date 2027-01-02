@@ -10,7 +10,7 @@ import {
   acknowledgeChatRequestMessage, beginCommandRequest, foregroundStop, messageStore, ownsForegroundInput, setChatRequest,
   type AcceptedSessionInput,
 } from "../src/store/messages"
-import { permissionDraft, retireMissingPermissions } from "../src/store/permission-draft"
+import { createPermissionDraftStore, permissionDraft, retireMissingPermissions } from "../src/store/permission-draft"
 import { createQuestionDraftStore } from "../src/store/question-draft"
 import { runningConversationInputs } from "../src/utils/agent-activity"
 import { parseComposerCommand } from "../src/utils/composer-command"
@@ -127,15 +127,40 @@ test("AE-06 Side Chat routes project commands with the side session, model, effo
   expect(classify()).toBe("not_found")
 })
 
-function tabStorage() {
+function tabDraftStorage() {
   const values = new Map<string, string>()
-  const storage = {
+  return {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value) },
     removeItem: (key: string) => { values.delete(key) },
   }
+}
+
+function tabStorage() {
+  const storage = tabDraftStorage()
   return () => createQuestionDraftStore(() => storage)
 }
+
+test("permission notes restore by original request and call while other replies retire independently", () => {
+  const storage = tabDraftStorage()
+  const reload = () => createPermissionDraftStore(() => storage)
+  const target = { id: "per_print", directory }
+  const owner: InteractionData = {
+    ...target, type: "permission", sessionID, status: "pending",
+    payload: { tool: { messageID: "msg_print", callID: "call_print" } },
+  }
+  const first = reload()
+  first.open(target, "permission", owner).write("梅林 ML-724\n改成每箱 21 册")
+  first.open(target, "interaction", owner).write("Task note")
+  const restored = reload()
+  expect(restored.open(target, "permission", structuredClone(owner)).read()).toBe("梅林 ML-724\n改成每箱 21 册")
+  const otherCall = { ...owner, payload: { tool: { messageID: "msg_print", callID: "call_other" } } }
+  expect(restored.open(target, "permission", otherCall).read()).toBe("")
+  restored.open(target, "permission").clear()
+  const next = reload()
+  expect(next.open(target, "interaction", owner).read()).toBe("Task note")
+  expect(next.open(target, "permission", owner).read()).toBe("")
+})
 
 const question: InteractionData = {
   type: "question", status: "pending", sessionID, id: "que_city", directory, replyEndpoint: "question",

@@ -4090,6 +4090,13 @@ The keyed accessor supplies current message data; removing a Message or changing
 the actual target retains the existing retirement behavior. Reconnection does
 not discard rendered history solely because its snapshot objects are new.
 Pending questions and permissions render through the existing InteractionCard.
+Unsubmitted permission rejection notes survive a refresh in the same tab.
+The shared pending draft store retains up to 32 notes separately from question
+answers. Each note belongs to its server, principal, directory, reply endpoint
+and request. Restoration matches the original session and tool call identity.
+Only text and identity are retained. Review and permission decisions still
+require an explicit operator action. Confirmed replies, terminal requests and
+connection authority changes retire the note.
 Pending Question surfaces share one selection and custom-answer draft per
 server, principal, project directory, session, reply endpoint and Interaction ID.
 Closing the dialog or switching conversations and projects keeps the draft.
@@ -4103,8 +4110,10 @@ custom input does not select an option; only actual answer input updates that
 draft. Mounting another surface retains the existing draft. Explicit automatic
 answers remain part of the original request and its existing timer contract.
 Question fieldsets identify their position within the original question array.
-Pending choice questions describe the original single/multiple selection mode
-and, where enabled, the existing combined option-and-custom-text reply behavior.
+Every question requires an answer. Closed choices explain the single selection
+or minimum one selection required. The question tool asks authors to offer an
+explicit choice when zero items is meaningful. When custom answers are enabled,
+the form explains that text may stand alone or accompany selected options.
 The fieldset references that localized hint as its accessible description.
 Text-only questions retain a direct custom-answer placeholder without implying
 that absent options must be replaced. These hints do not change drafts or replies.
