@@ -39,7 +39,9 @@ export function resolveArtifactSpaceDisplayedBytes(input: {
 }
 
 export function formatArtifactSpaceQuoteForChat(input: {
-  item: { title: string; locator: Exclude<ArtifactSpaceItem["locator"], { kind: "task_resource" }> }
+  item: Pick<ArtifactSpaceItem, "title" | "sourceKind" | "sourceDownload"> & {
+    locator: Exclude<ArtifactSpaceItem["locator"], { kind: "task_resource" }>
+  }
   published?: InteractiveArtifactPayload
   workbook?: { label: string; sheets: WorkbookSheets }
   localCodeDraft?: {
@@ -49,6 +51,13 @@ export function formatArtifactSpaceQuoteForChat(input: {
   }
 }): RightDockChatContext {
   const { item, localCodeDraft, workbook } = input
+  // The Office renderer can own a PDF preview. Editing uses the delivery's
+  // original attachment, including its filename and project-scoped address.
+  if (item.sourceKind === "work_office") {
+    const original = item.sourceDownload
+    if (original?.kind !== "attachment" || !original.filename) throw new Error(t("artifact.load_failed"))
+    return { url: original.url, filename: original.filename }
+  }
   if (item.locator.kind === "session_file") {
     const { url, filename } = item.locator
     return { url, filename }

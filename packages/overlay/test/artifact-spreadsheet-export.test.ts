@@ -112,6 +112,8 @@ test("a workbook quote carries the published identity and the current values of 
     item: {
       title: "白鹭",
       locator: { kind: "interactive", sessionID: "ses_1", messageID: "msg_1", artifactID: "art_1", renderer: "spreadsheet@1" },
+      sourceKind: "interactive",
+      sourceDownload: null,
     },
     workbook: { label: "本地值", sheets: artifactSpreadsheetExports("白鹭", snapshot) },
   })
@@ -122,11 +124,35 @@ test("a workbook quote carries the published identity and the current values of 
   ].join("\n\n"))
 })
 
+test("a delivered Office workbook stages its editable source from a PDF preview", () => {
+  const quote = formatArtifactSpaceQuoteForChat({
+    item: {
+      title: "装箱工作簿",
+      sourceKind: "work_office",
+      locator: { kind: "interactive", sessionID: "ses_pack", messageID: "msg_pack", artifactID: "art_pack", renderer: "file-preview@1" },
+      sourceDownload: {
+        kind: "attachment", url: "/attachment/prj_pack/original.xlsx", filename: "复算表.xlsx",
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+    },
+    published: {
+      schemaVersion: "1", title: "装箱工作簿", renderer: "file-preview@1", kind: "pdf",
+      source: {
+        url: "/attachment/prj_pack/preview.pdf", filename: "复算表-preview.pdf",
+        mime: "application/pdf", sha: "a".repeat(64), size: 1024,
+      },
+    },
+  })
+  expect(quote).toEqual({ url: "/attachment/prj_pack/original.xlsx", filename: "复算表.xlsx" })
+})
+
 test("quoting same-named session workbooks retains the original file for each message", () => {
   const filename = "值班表 80.xlsx"
   const quote = (messageID: string, url: string) => formatArtifactSpaceQuoteForChat({
     item: {
       title: "最新排班记录",
+      sourceKind: "session_file",
+      sourceDownload: null,
       locator: { kind: "session_file", sessionID: "ses_roster", messageID, url, filename, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
     },
   })

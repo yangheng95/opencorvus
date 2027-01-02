@@ -10923,7 +10923,12 @@ renderers. Its header actions download the editable original (preferring the
 linked `.pptx`/`.docx`/`.xlsx` source for merged `work_artifact_deliver`
 deliverables), jump directly to the producing Chat/Work/Mission/Task and scroll
 to highlight the owning `messageID`, or quote the artifact back into the
-conversation composer. All Space labels, category chips, filters, empty states,
+conversation composer. Quoting a merged Office delivery stages its editable
+original from the same source download as the inspector. Rendering its preview
+is independent of staging the original. If the original is missing, the
+inspector reports the error. An interactive spreadsheet quotes its current
+worksheet values.
+All Space labels, category chips, filters, empty states,
 and error notices follow the active UI locale (`zh-CN` / `en-US`), while
 preserving original artifact titles and filenames verbatim.
 Cards and the inspector identify copied messages as branches or side chats

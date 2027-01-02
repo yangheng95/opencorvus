@@ -18,7 +18,7 @@ test("a diagram quote carries the published source and the exact producing artif
   const source = "flowchart TD\n  A[复核] -->|不通过| B[排版]\n  B --> A"
   const locator = { kind: "interactive", sessionID: "ses_s", messageID: "msg_m", artifactID: "art_sheet", renderer: "diagram@1" } as const
   const quote = formatArtifactSpaceQuoteForChat({
-    item: { title: base.title, locator },
+    item: { title: base.title, locator, sourceKind: "interactive", sourceDownload: null },
     published: { ...base, renderer: locator.renderer, source },
   })
   expect(quote).toBe("`Acceptance` [art_sheet]\n\n`Acceptance.mmd`\n```plaintext\n" + source + "\n```")
@@ -438,7 +438,7 @@ test("attachment exports retain their canonical bytes locator and name", () => {
   ])
   const locator = { kind: "interactive", sessionID: "ses_s", messageID: "msg_m", artifactID: "art_doc", renderer: "file-preview@1" } as const
   expect(formatArtifactSpaceQuoteForChat({
-    item: { title: base.title, locator },
+    item: { title: base.title, locator, sourceKind: "interactive", sourceDownload: null },
     published: { ...base, renderer: locator.renderer, kind: "pdf", source },
   })).toEqual({ filename: source.filename, url: source.url })
 })

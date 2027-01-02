@@ -247,7 +247,8 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
     return () => setWorkbookReader((current) => current === read ? undefined : current)
   }
   const isWorkbook = () => props.item.locator.kind === "interactive" && props.item.locator.renderer === "spreadsheet@1"
-  const quoteReady = () => !interactivePart() || (isWorkbook() ? !!workbookReader() : !!publishedReader()?.())
+  const quoteReady = () => props.item.sourceKind === "work_office" || !interactivePart() ||
+    (isWorkbook() ? !!workbookReader() : !!publishedReader()?.())
   const quoteLabel = () => t(isWorkbook() ? "space.action.quote_workbook" : "space.action.quote_in_chat")
   const [quoteFailure, setQuoteFailure] = createSignal<{ cause: unknown }>()
 
@@ -273,7 +274,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
         const sheets = read ? await read() : undefined
         if (!current()) return
         formatted = formatArtifactSpaceQuoteForChat({
-          item: { title: item.title, locator: item.locator },
+          item: { ...item, locator: item.locator },
           published: publishedReader()?.(),
           workbook: sheets ? { sheets, label: t("space.quote.workbook_values") } : undefined,
           localCodeDraft: code ? { ...code, modifiedLabel: t("artifact.code.modified") } : undefined,
