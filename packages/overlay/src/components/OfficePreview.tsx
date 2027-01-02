@@ -321,6 +321,24 @@ export function OfficePreview(
           <p>{notes()}</p>
         </div>
       </Show>
+      <Show when={ready() && !error() && state.comment()} keyed>
+        {(comment) => (
+          <div class="office-preview__notes">
+            <div class="office-preview__group">
+              <strong>{t("docx.comment", {
+                current: (state.commentIndex() + 1).toLocaleString(localeTag()),
+                total: word()!.comments.length.toLocaleString(localeTag()),
+              })}</strong>
+              {action("nav-back", t("docx.comment_previous"), () => void state.locateComment(state.commentIndex() - 1), state.commentIndex() === 0)}
+              {action("nav-forward", t("docx.comment_next"), () => void state.locateComment(state.commentIndex() + 1), state.commentIndex() + 1 === word()!.comments.length)}
+              <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => void state.locateComment(state.commentIndex())}>
+                {t("docx.comment_locate")}
+              </Button>
+            </div>
+            <p>{comment.author && <strong>{comment.author} · </strong>}{comment.text}</p>
+          </div>
+        )}
+      </Show>
       <Show when={!ready() && !error()}>
         <div role="status" class="office-preview__loading">
           {t("common.loading")}

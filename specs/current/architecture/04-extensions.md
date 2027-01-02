@@ -1081,6 +1081,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   本次展示名只影响返回的文件引用与派生预览名称。交付按当前会话的已完成校验调用和实际回执确定名称，
   保留同一内容的不同下载名称。展示名不参与字节身份、原生工作目录路径和校验凭据，也不改写首次发布元数据。
   Word 原件 inspect 允许扩展样式、编号的 customXml 数据与属性、对应的关系文件和文档缩略图。
+  原件的 word/comments.xml 和对应内部关系也在读取范围内。有批注部件时，原生 query comment
+  返回 content.data.comments 中的文本和格式信息。format.anchoredTo 有值时指向原文，
+  包括从 1 起算的表、行、单元格和段落。保留未定位的意见，不按相同正文或序号猜测归属。
   这些部件与正文共用包限额、文本和关系检查，缩略图按包内图片检查。
   原件读取与创作、交付校验的用途由调用方指定，创作与交付仍遵循生成格式的部件范围。
   PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，

@@ -674,6 +674,8 @@ ready, so measuring the next run does not reflow the conversation. Office Open X
 files use the format-specific @silurus/ooxml browser reader, loaded on demand
 with its local WebAssembly parser. Word uses continuous pages, Excel uses the
 native sheet viewport, and PowerPoint uses individual slides with speaker notes.
+Word review comments use the reader's original text and anchors. Users can
+read and locate each comment, including matches after body search results.
 Search, zoom and navigation address the opened original. The bounded reading
 store keys page, sheet and viewport intent by resource and API authority.
 Expanding the File pane promotes the same mounted reader to the in-app

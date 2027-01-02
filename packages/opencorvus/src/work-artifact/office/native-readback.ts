@@ -133,6 +133,33 @@ export async function readOfficeSpreadsheetSheet(
   return { cells, charts, ...(stored.comments && { comments: stored.comments }) }
 }
 
+export async function readOfficeDocumentComments(native: ReturnType<typeof createOfficeRunner>, filename: string) {
+  const query = await native.json(["query", filename, "comment", "--json"])
+  const { matches, results } = z
+    .object({
+      matches: z.number().int().nonnegative(),
+      results: z.array(z.object({
+        path: z.string(),
+        type: z.literal("comment"),
+        text: z.string(),
+        format: z.object({
+          id: z.string(),
+          author: z.string().optional(),
+          date: z.string().optional(),
+          done: z.string().optional(),
+          anchoredTo: z.string().optional(),
+        }),
+      })),
+    })
+    .parse(query.data)
+  if (matches !== results.length || new Set(results.map((comment) => comment.format.id)).size !== matches)
+    throw new WorkArtifactRuntimeError("Office document returned an invalid comment inventory", {
+      matches,
+      paths: results.map((comment) => comment.path),
+    })
+  return results
+}
+
 export async function readOfficeDocumentBody(
   native: ReturnType<typeof createOfficeRunner>,
   filename: string,

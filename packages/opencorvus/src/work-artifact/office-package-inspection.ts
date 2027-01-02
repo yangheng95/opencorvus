@@ -126,6 +126,7 @@ export const OfficePackageInspection = z.object({
   unitCount: z.number(),
   entryCount: z.number(),
   uncompressedBytes: z.number(),
+  hasWordComments: z.literal(true).optional(),
   worksheets: z.array(z.object({
     name: z.string(),
     values: z.record(z.string(), z.number().finite()),
@@ -282,6 +283,8 @@ export async function inspectOfficePackageUnsafe(
               /^word\/(?:document|styles|settings|fontTable|webSettings|numbering|footnotes)\.xml$/.test(name) ||
               (wordSource && (
                 name === "word/stylesWithEffects.xml" ||
+                name === "word/comments.xml" ||
+                name === "word/_rels/comments.xml.rels" ||
                 /^customXml\/item(?:Props)?[1-9][0-9]*\.xml$/.test(name) ||
                 /^customXml\/_rels\/item[1-9][0-9]*\.xml\.rels$/.test(name)
               )) ||
@@ -362,6 +365,7 @@ export async function inspectOfficePackageUnsafe(
       unitCount,
       entryCount: entries.length,
       uncompressedBytes,
+      ...(wordSource && names.has("word/comments.xml") && { hasWordComments: true as const }),
       ...(workbook && { worksheets: workbook.resolve(notes) }),
       ...(storedFunctions ? { storedFunctionCounts: Object.fromEntries(storedFunctions) } : {}),
     }

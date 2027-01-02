@@ -151,6 +151,18 @@ export function createOfficePreview(props: {
   const [notes, setNotes] = createSignal("")
   const [presentation, setPresentation] = createSignal<PptxPresentation>()
   const [word, setWord] = createSignal<DocxDocument>()
+  const [commentIndex, setCommentIndex] = createSignal(0)
+  const comment = () => word()?.comments[commentIndex()]
+  const locateComment = async (position: number) => {
+    const active = viewer
+    const target = word()?.comments[position]
+    if (!active || !("scrollToPage" in active) || !target) return
+    setLinkError("")
+    setCommentIndex(position)
+    props.selection.clear()
+    const located = await active.goToComment(target.id, { behavior: "auto" }).catch(() => false)
+    if (!located && viewer === active && commentIndex() === position) setLinkError("docx.comment_missing")
+  }
   const [outline, setOutline] = createSignal(false)
   const [outlineHeadings, setOutlineHeadings] = createSignal<readonly DocxHeading[]>([])
   const [activeHeadingIndex, setActiveHeadingIndex] = createSignal<number | undefined>()
@@ -546,6 +558,10 @@ export function createOfficePreview(props: {
         return
       }
       const context = active.getSelectionContext({ maxTextCharacters: 8000, maxRunLocators: 256 })
+      if (context?.kind === "comment" && context.format === "docx") {
+        const position = word()?.comments.findIndex((item) => item.id === context.commentId)
+        if (position !== undefined && position >= 0) setCommentIndex(position)
+      }
       if (context?.kind !== "text" || !context.text.trim()) return props.selection.capture(undefined, host)
       const pages = selectionPages("pageIndexes" in context ? context.pageIndexes : context.slideIndexes)
       if ("slideIndex" in active && !pages.includes(active.slideIndex + 1))
@@ -629,6 +645,7 @@ export function createOfficePreview(props: {
         if (model.partFailures.length) setPartial(true)
         active = reader.DocxScrollViewer.fromDocument(mount, model, {
           ...scroll,
+          comments: { cards: false, markers: true, includeResolved: true },
           findHighlightColors: DOCX_FIND_HIGHLIGHT_COLORS,
           onVisiblePageChange: visible,
           enableHyperlinks: true,
@@ -772,6 +789,7 @@ export function createOfficePreview(props: {
         setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
       })
       setWord(undefined)
+      setCommentIndex(0)
       setPresentation(undefined)
       cleanup(() => active?.destroy())
       cleanup(() => model?.destroy())
@@ -882,8 +900,10 @@ export function createOfficePreview(props: {
     setQuery("")
     if (host?.isConnected) host.focus({ preventScroll: true })
   }
+  let commentMatches: number[] = []
   createEffect(() => {
     const value = query().trim()
+    commentMatches = []
     const revision = ++searchRevision
     setResult(undefined)
     setFindFailed(false)
@@ -896,6 +916,10 @@ export function createOfficePreview(props: {
         .findText(value)
         .then(async (matches) => {
           if (revision !== searchRevision) return
+          const needle = value.toLowerCase()
+          commentMatches = word()?.comments.flatMap((item, i) =>
+            item.text.toLowerCase().includes(needle) ? [i] : [],
+          ) ?? []
           const first = matches.length ? await active.findNext() : null
           if (revision !== searchRevision) return
           if (first && "page" in first.location) setIndex(first.location.page)
@@ -903,7 +927,9 @@ export function createOfficePreview(props: {
             first && "ref" in first.location && typeof (first.location as { ref?: unknown }).ref === "string"
               ? { ref: (first.location as { ref: string }).ref, revision }
               : undefined
-          setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
+          const total = matches.length + commentMatches.length
+          setResult({ current: first ? first.matchIndex + 1 : total ? 1 : 0, total })
+          if (!first && commentMatches.length) await locateComment(commentMatches[0]!)
           if (first) {
             revealStage()
             if ("page" in first.location) revealDocxMatch(first.location.page, revision)
@@ -916,9 +942,25 @@ export function createOfficePreview(props: {
     onCleanup(() => clearTimeout(timer))
   })
   const nextMatch = async (previous: boolean) => {
-    if (!viewer || !result()?.total) return
+    const current = result()
+    if (!viewer || !current?.total) return
     const revision = searchRevision
     try {
+      if (commentMatches.length) {
+        const bodyCount = current.total - commentMatches.length
+        const next = (current.current - 1 + (previous ? -1 : 1) + current.total) % current.total
+        if (next >= bodyCount) {
+          viewer.clearFind()
+          setResult({ ...current, current: next + 1 })
+          await locateComment(commentMatches[next - bodyCount]!)
+          return
+        }
+        // Re-enter native search at its first or last match after leaving a comment.
+        if (current.current > bodyCount) {
+          await viewer.findText(query().trim())
+          if (revision !== searchRevision) return
+        }
+      }
       const match = await (previous ? viewer.findPrev() : viewer.findNext())
       if (match && revision === searchRevision) {
         if ("page" in match.location) setIndex(match.location.page)
@@ -938,6 +980,7 @@ export function createOfficePreview(props: {
   return {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
+    comment, commentIndex, locateComment,
     activeHeadingIndex, setOutlineHeadings, selectOutlineHeading,
     finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
     get root() { return root },

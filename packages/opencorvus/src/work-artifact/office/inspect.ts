@@ -7,6 +7,7 @@ import {
   mime,
   format,
   readOfficeDocumentBody,
+  readOfficeDocumentComments,
   readOfficeWorkbook,
   readOfficeSpreadsheetSheet,
 } from "./native-readback"
@@ -47,7 +48,8 @@ export async function inspectOfficeArtifact(input: Operation) {
           .parse(content.data).elements
         const body = await readOfficeDocumentBody(native, sourcePath, elements)
         const charts = await readOfficeDocumentCharts(native, sourcePath)
-        return { ...content, data: { ...(content.data as Record<string, unknown>), ...body, charts } }
+        const comments = inspected.hasWordComments ? await readOfficeDocumentComments(native, sourcePath) : []
+        return { ...content, data: { ...(content.data as Record<string, unknown>), ...body, charts, comments } }
       }
       const { dateSystem, sheets: nodes } = await readOfficeWorkbook(native, sourcePath, "sheets")
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
