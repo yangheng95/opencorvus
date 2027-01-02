@@ -2,6 +2,7 @@ import { ApiError, apiJson, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 import { t } from "../utils/i18n"
 import type { ComposerLocalCommandKind } from "../utils/composer-command"
+import type { ConversationExperience } from "../store/conversation-session"
 
 interface ServerSlashCommandArgument {
   name: string
@@ -260,12 +261,13 @@ function normalizeServerSlashCommand(raw: unknown): ServerSlashCommand | null {
 
 export async function loadServerSlashCommands(
   directory: string,
+  experience: ConversationExperience,
   authority?: ApiAuthority,
 ): Promise<ServerSlashCommand[]> {
   const trimmed = directory.trim()
   if (!trimmed) return []
   const response = await apiJson<unknown>(
-    directoryScopedPath("command?catalog=true", trimmed, "command catalog"),
+    directoryScopedPath(`command?catalog=true&experience=${experience}`, trimmed, "command catalog"),
     { authority },
   )
   if (!Array.isArray(response)) return []

@@ -146,7 +146,7 @@ export class AcpEvents {
   }
 
   protected async projectAvailableCommands(sessionId: string): Promise<AvailableCommand[]> {
-    const commands = await Command.catalog(sessionId)
+    const commands = await Command.catalog({ sessionID: sessionId })
     const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
       const command = { name, description: description ?? "" }
       const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))

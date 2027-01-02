@@ -560,7 +560,7 @@ export function createSideChatSession(props: {
     setError("")
     let submittedMessageID: string | undefined
     try {
-      const catalog = command.kind === "slash" ? await loadServerSlashCommands(target.directory, authority) : []
+      const catalog = command.kind === "slash" ? await loadServerSlashCommands(target.directory, "chat", authority) : []
       if (!owns() || readyConfig() !== submissionConfig) return
       const dispatch = sideChatDispatch(target, command, catalog, submissionConfig.model, variant, quoted)
       const submission = await composerSubmission(draftKey, quotedPrompt(text, quoted))

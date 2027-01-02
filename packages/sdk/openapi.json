@@ -49487,6 +49487,18 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "Limit project MCP prompts to connections assigned to this conversation product.",
+            "in": "query",
+            "name": "experience",
+            "schema": {
+              "enum": [
+                "chat",
+                "work"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

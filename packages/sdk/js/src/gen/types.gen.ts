@@ -14990,6 +14990,10 @@ export type CommandListData = {
      * Strict HTTP query boolean. Accepts only "true" or "false".
      */
     catalog?: "true" | "false"
+    /**
+     * Limit project MCP prompts to connections assigned to this conversation product.
+     */
+    experience?: "chat" | "work"
   }
   url: "/command"
 }

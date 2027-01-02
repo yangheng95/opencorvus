@@ -9811,6 +9811,16 @@ The settings host owns the one-shot focus handoff until the assignment section
 mounts. It respects subsequent tab, project, or focus changes. Opening an
 assignment section does not connect, assign, or change access to a server.
 
+The slash menu and first-message validation request the command catalog for
+the current project and conversation experience (`chat` for Code, `work` for
+Work). A product change retires the previous catalog and its outstanding reads.
+For a product-scoped command list, catalog or exact lookup, the server matches
+each project MCP prompt's bound connection against the same effective server
+assignments as the product settings. Dispatch takes that scope from the stored
+conversation identity. Side chats use Chat. Project-wide inventory remains
+available to product-independent clients, and host-attached prompts keep their
+session ownership.
+
 General presents Permissions first, followed by one compact Preferences and
 diagnostics group for desktop notifications, Git preferences and log export.
 The group's localized heading also supplies the General page's search terms.

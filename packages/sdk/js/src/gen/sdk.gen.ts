@@ -3640,6 +3640,7 @@ export class Command extends HeyApiClient {
       "x-opencorvus-command-resolve"?: string
       directory?: string
       catalog?: "true" | "false"
+      experience?: "chat" | "work"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -3652,6 +3653,7 @@ export class Command extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-command-resolve" },
             { in: "query", key: "directory" },
             { in: "query", key: "catalog" },
+            { in: "query", key: "experience" },
           ],
         },
       ],

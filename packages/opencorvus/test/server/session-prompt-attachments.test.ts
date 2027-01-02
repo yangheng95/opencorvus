@@ -13,6 +13,7 @@ import {
   LocalFileContextMetadataSchema,
 } from "@opencorvus-ai/transport-protocol"
 import { Command } from "../../src/command"
+import { rightSidebarConversationMetadata } from "../../src/chat/identity"
 import { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
 import { MCP } from "../../src/mcp"
@@ -144,6 +145,55 @@ test("project MCP discovery returns shared commands and restores resource reads 
   } finally {
     await Instance.disposeAll()
     await resources.close()
+  }
+}, 30_000)
+
+test("project prompts follow product assignments in discovery and persisted conversation dispatch", async () => {
+  await using project = await memoryProject()
+  const office = resourceServer([], { description: "Office report", render: subject => `Office: ${subject}` })
+  const studio = resourceServer([], { description: "Studio report", render: subject => `Studio: ${subject}` })
+  try {
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const app = AppRoutes()
+        await Config.updateProjectPatch({
+          mcp: {
+            office: { type: "remote", url: office.url, transport: "streamable-http" },
+            studio: { type: "remote", url: studio.url, transport: "streamable-http" },
+          },
+          primary_assistant_capabilities: {
+            chat: { mcp_servers: { policy: "explicit", enabled: ["studio"] } },
+            work: { mcp_servers: { disabled: ["studio"] } },
+          },
+        })
+        const officeName = "office:public-instructions"
+        const studioName = "studio:public-instructions"
+        for (const [experience, available, unavailable] of [
+          ["work", officeName, studioName],
+          ["chat", studioName, officeName],
+        ] as const) {
+          const url = `/command?experience=${experience}`
+          const catalog = await app.request(url + "&catalog=true")
+          expect(catalog.status).toBe(200)
+          const commands = await catalog.json() as Array<{name: string; arguments?: unknown[]}>
+          expect(commands.filter(item => item.arguments).map(item => item.name)).toEqual([available])
+          const exact = await app.request(url, { headers: { "x-opencorvus-command-resolve": encodeURIComponent(available) } })
+          expect(await exact.json()).toMatchObject([{ name: available, source: "mcp" }])
+          const session = await Session.create({ kind: "assistant", metadata: rightSidebarConversationMetadata(experience) })
+          const result = await app.request(`/session/${session.id}/command`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ command: unavailable, arguments: "weekend", messageID: Identifier.ascending("message") }),
+          })
+          expect(result.status).toBe(404)
+          expect(await result.json()).toMatchObject({ name: "NotFoundError", data: { message: `Command not found: ${unavailable}` } })
+        }
+      },
+    })
+  } finally {
+    await Instance.disposeAll()
+    await Promise.all([office.close(), studio.close()])
   }
 }, 30_000)
 

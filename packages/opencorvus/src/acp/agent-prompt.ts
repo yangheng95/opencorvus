@@ -235,7 +235,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     })()
 
     // Registered commands own their names, including "compact". Resolve before importing attachments.
-    if (cmd && !(await Instance.provide({ directory, fn: () => Command.find(cmd.name, sessionID) }))) {
+    if (cmd && !(await Instance.provide({ directory, fn: () => Command.find(cmd.name, { sessionID }) }))) {
       if (cmd.name !== "compact") {
         throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
       }

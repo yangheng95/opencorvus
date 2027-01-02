@@ -1,4 +1,6 @@
 import { BusEvent } from "@/bus/bus-event"
+import type { ConversationExperience } from "@/chat/identity"
+import { ConversationCapability } from "@/conversation/capability"
 import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -212,7 +214,9 @@ export namespace Command {
     }
   }
 
-  async function definitions(requested?: string, sessionID?: string) {
+  type Scope = { sessionID?: string; experience?: ConversationExperience }
+
+  async function definitions(requested?: string, { sessionID, experience }: Scope = {}) {
     const { config: cfg, commandDiagnostics } = await Config.getForProjectRuntimeState()
 
     const result: Record<string, Definition> = Object.create(null)
@@ -246,7 +250,16 @@ export namespace Command {
       // definitions instead of silently executing the built-in prompt.
       delete result[name]
     }
-    for (const [name, prompt] of entries({ ...await MCP.prompts(cfg), ...sessionID ? HostSessionMcpRuntime.attachedPrompts(sessionID) : {} })) {
+    // Filter by the bound connection, not the public command name. Attached
+    // prompts belong to their host session, not to project assignments.
+    const prompts = await MCP.prompts(cfg)
+    if (experience) {
+      const assigned = new Set(await ConversationCapability.effectiveMcpServerRefs(cfg, experience))
+      for (const [name, prompt] of entries(prompts)) {
+        if (!assigned.has(prompt.client)) delete prompts[name]
+      }
+    }
+    for (const [name, prompt] of entries({ ...prompts, ...sessionID ? HostSessionMcpRuntime.attachedPrompts(sessionID) : {} })) {
       if (requested !== undefined && requested !== name) continue
       const argumentsInfo = prompt.arguments ?? []
       result[name] = {
@@ -291,12 +304,12 @@ export namespace Command {
     return result
   }
 
-  export async function find(name: string, sessionID?: string): Promise<Definition | undefined> {
-    return (await definitions(name, sessionID))[name]
+  export async function find(name: string, scope?: Scope): Promise<Definition | undefined> {
+    return (await definitions(name, scope))[name]
   }
 
-  export async function get(name: string, sessionID?: string) {
-    const command = await find(name, sessionID)
+  export async function get(name: string, scope?: Scope) {
+    const command = await find(name, scope)
     if (command) return command
     const { commandDiagnostics } = await Config.getForProjectRuntimeState()
     const invalid = commandDiagnostics[name]
@@ -310,8 +323,8 @@ export namespace Command {
     throw new NotFoundError({ message: `Command not found: ${name}` })
   }
 
-  export async function resolveInfo(name: string, sessionID?: string): Promise<Info> {
-    const definition = await get(name, sessionID)
+  export async function resolveInfo(name: string, scope?: Scope): Promise<Info> {
+    const definition = await get(name, scope)
     if (definition.source !== "mcp") {
       const { worktree, ...command } = definition
       if (worktree) command.template = substitute(command.template, worktree)
@@ -330,8 +343,8 @@ export namespace Command {
     }
   }
 
-  export async function catalog(sessionID?: string) {
-    return objectValues(await definitions(undefined, sessionID)).map((definition) => ({
+  export async function catalog(scope?: Scope) {
+    return objectValues(await definitions(undefined, scope)).map((definition) => ({
       name: definition.name,
       description: definition.description,
       ...(definition.builtin ? { builtin: true } : {}),
@@ -340,8 +353,8 @@ export namespace Command {
     }))
   }
 
-  export async function list(): Promise<Info[]> {
-    const available = objectValues(await definitions())
+  export async function list(scope?: Scope): Promise<Info[]> {
+    const available = objectValues(await definitions(undefined, scope))
     return Promise.all(
       available.map(async (definition) => {
         if (definition.source !== "mcp") {

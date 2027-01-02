@@ -339,7 +339,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
           }
           resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
           if (slashCommand && directory) {
-            const catalog = await loadServerSlashCommands(directory, authority)
+            const catalog = await loadServerSlashCommands(directory, experience, authority)
             assertApiAuthorityCurrent(authority)
             requireServerSlashCommand(catalog, slashCommand.name)
           }

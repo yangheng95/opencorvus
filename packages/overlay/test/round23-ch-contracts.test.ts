@@ -81,7 +81,7 @@ test("CH-U5 exact whitespace and flags survive insertion, storage hydration and 
 test("CH-03 commands and completion belong to the exact directory, authority and load generation", async () => {
   let directory = "C:/A"
   const loads: ReturnType<typeof Promise.withResolvers<ServerSlashCommand[]>>[] = []
-  const catalog = createServerSlashCatalog(() => directory, () => {
+  const catalog = createServerSlashCatalog(() => ({ directory, experience: "chat" }), () => {
     const load = Promise.withResolvers<ServerSlashCommand[]>()
     loads.push(load)
     return load.promise

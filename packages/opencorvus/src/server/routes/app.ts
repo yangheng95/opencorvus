@@ -10,6 +10,7 @@ import { generateOpenApi } from "../openapi"
 import { HttpEmptyQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { Instance } from "@/project/instance"
 import { Command } from "@/command"
+import { ConversationExperience } from "@/chat/identity"
 import { Format } from "@/format"
 import { Log } from "@/util/log"
 import { buildLogSupportBundle } from "@/util/log-support-bundle"
@@ -452,8 +453,12 @@ export function AppRoutes() {
           500: namedErrorResponse("Command list failed", "UnknownError"),
         },
       }),
-      validator("query", z.object({ catalog: HttpQueryBoolean.optional() }).strict()),
+      validator("query", z.object({
+        catalog: HttpQueryBoolean.optional(),
+        experience: ConversationExperience.optional().describe("Limit project MCP prompts to connections assigned to this conversation product."),
+      }).strict()),
       async (c) => {
+        const { catalog, experience } = c.req.valid("query")
         const resolveHeader = c.req.header("x-opencorvus-command-resolve")
         if (resolveHeader !== undefined) {
           let requested: string
@@ -465,10 +470,10 @@ export function AppRoutes() {
           if (!requested) {
             return c.json(badRequestBody("x-opencorvus-command-resolve header must not be blank"), 400)
           }
-          const info = await Command.resolveInfo(requested)
+          const info = await Command.resolveInfo(requested, { experience })
           return c.json([info])
         }
-        return c.json(c.req.valid("query").catalog ? await Command.catalog() : await Command.list())
+        return c.json(catalog ? await Command.catalog({ experience }) : await Command.list({ experience }))
       },
     )
     .post(

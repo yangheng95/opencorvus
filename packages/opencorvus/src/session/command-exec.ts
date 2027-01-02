@@ -1,4 +1,5 @@
-import { conversationExecutionAgent, conversationExecutionPrompt } from "@/chat/identity"
+import { conversationExecutionAgent, conversationExecutionPrompt, rightSidebarConversationExperience } from "@/chat/identity"
+import { sideChatIdentity } from "@/chat/side-chat-identity"
 import z from "zod"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
 import { Identifier } from "../id/id"
@@ -223,7 +224,12 @@ export namespace SessionCommand {
       ) {
         throw new Error("Project initialization requires the active project's session and input message")
       }
-      const cmd = initializing ? Command.initialization() : await Command.get(input.command, input.sessionID)
+      const cmd = initializing
+        ? Command.initialization()
+        : await Command.get(input.command, {
+            sessionID: session.id,
+            experience: sideChatIdentity(session.metadata) ? "chat" : rightSidebarConversationExperience(session),
+          })
       const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
       const config = await layers.effective()
       const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))

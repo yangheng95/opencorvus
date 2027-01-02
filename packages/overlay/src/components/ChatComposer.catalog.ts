@@ -1,4 +1,6 @@
 import { settingsStore } from "../store/settings"
+import { conversationExperienceFromProductPillar } from "@opencorvus-ai/transport-protocol"
+import type { ConversationExperience } from "../store/conversation-session"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { createSignal, createMemo, createEffect, on, onCleanup, untrack } from "solid-js"
 import { t } from "../utils/i18n"
@@ -41,44 +43,48 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { composerSlashCatalogRevision } from "../services/composer-slash-refresh"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
+type SlashTarget = { directory: string; experience: ConversationExperience }
+
 export function createServerSlashCatalog(
-  currentDirectory: () => string,
+  currentTarget: () => SlashTarget | undefined,
   load: typeof loadServerSlashCommands = loadServerSlashCommands,
 ) {
   const [commands, setCommands] = createSignal<ServerSlashCommand[]>([])
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal<string>()
   let slashLoadGeneration = 0
-  let scope: { revision: number; directory: string; reload: number; catalog: number } | undefined
+  let scope: { revision: number; target?: SlashTarget; reload: number; catalog: number } | undefined
   let wasOpen = false
   let pending = false
 
   async function sync(open: boolean, reload: number) {
     const authority = captureApiAuthority()
-    const directory = currentDirectory()
+    const target = currentTarget()
+    const matches = (other?: SlashTarget) =>
+      target?.directory === other?.directory && target?.experience === other?.experience
     const catalog = composerSlashCatalogRevision()
-    const changed = scope?.revision !== authority.revision || scope.directory !== directory ||
+    const changed = scope?.revision !== authority.revision || !matches(scope.target) ||
       scope.reload !== reload || scope.catalog !== catalog
     const justOpened = open && !wasOpen
     wasOpen = open
     if (changed) {
-      scope = { revision: authority.revision, directory, reload, catalog }
+      scope = { revision: authority.revision, target, reload, catalog }
       ++slashLoadGeneration
       pending = false
       setCommands([])
       setLoading(false)
       setError(undefined)
     }
-    if (!directory || !open || pending || !(changed || justOpened)) return
+    if (!target?.directory || !open || pending || !(changed || justOpened)) return
 
     const generation = ++slashLoadGeneration
     const owns = () => generation === slashLoadGeneration && isApiAuthorityCurrent(authority) &&
-      directory === currentDirectory()
+      matches(currentTarget())
     pending = true
     setLoading(untrack(commands).length === 0 || Boolean(untrack(error)))
     setError(undefined)
     try {
-      const result = await untrack(() => load(directory, authority))
+      const result = await untrack(() => load(target.directory, target.experience, authority))
       if (owns()) setCommands(result)
     } catch (cause) {
       if (owns()) setError(cause instanceof Error && cause.message ? cause.message : String(cause))
@@ -240,17 +246,19 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const mentionPresentation = createMemo(() => composerMentionPresentationSegments(text()))
   const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
 
-  const slashCatalogDirectory = createMemo(() => {
-    if (composerContext()?.kind !== "chat") return ""
-    const inboxDir = props.sessionInbox?.directory?.trim()
-    if (inboxDir) return inboxDir
-    return activeProjectDirectory().trim()
+  const slashTarget = createMemo(() => {
+    const context = composerContext()
+    if (context?.kind !== "chat" || !context.productPillar) return
+    return {
+      directory: props.sessionInbox?.directory?.trim() || activeProjectDirectory().trim(),
+      experience: conversationExperienceFromProductPillar(context.productPillar),
+    }
   })
   const activeSlashQuery = createMemo(() => {
     if (!focused() || !composerEnabled() || busy() || mentionMenuOpen()) return null
     return findComposerSlashQuery(text(), caretPosition())
   })
-  const slash = createServerSlashCatalog(slashCatalogDirectory)
+  const slash = createServerSlashCatalog(slashTarget)
   const { commands: serverSlashCommands, loading: slashCatalogLoading, error: slashCatalogError } = slash
   createEffect(() => { void slash.sync(Boolean(activeSlashQuery()), slashReloadRevision()) })
   onCleanup(slash.dispose)
@@ -274,7 +282,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const slashMenuOpen = createMemo(() => {
     const query = activeSlashQuery()
     return !!query && composerSlashQueryKey(query) !== dismissedSlashQueryKey() &&
-      (!!slashCatalogDirectory() || localSlashOptions().length > 0)
+      (!!slashTarget()?.directory || localSlashOptions().length > 0)
   })
   const allSlashOptions = createMemo(() =>
     buildComposerSlashOptions({
