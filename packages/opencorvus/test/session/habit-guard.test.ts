@@ -216,7 +216,23 @@ test("review counts the written Mission runtime document once across initializat
   })
 })
 
-test("evidence retains steering, all tool totals, recent outcomes, exit codes, edits and redacted tails", async () => {
+test("review evidence preserves the source rule preceding a skill's supporting file list", async () => {
+  await withSession(async session => {
+    const source = await user(session.id, "Apply the gate packing instructions to seven bags.")
+    const message = await draft(source)
+    const rule = "One ribbon per three bags, rounded up. Batch ML-571."
+    const files = Array.from({ length: 24 }, (_, i) => `<file>references/gate-${i}.md</file>`).join("\n")
+    const output = `# Skill: gate-packing\n\n${rule}\n\n${files}`
+    await tool(message, "skill", { name: "gate-packing" }, output, {})
+    const evidence = collectHabitGuardEvidence({ source, message, replyText: "Three ribbons from batch ML-571." })
+    expect(evidence.tools).toMatchObject([{
+      tool: "skill", status: "completed",
+      output: { text: output, coverage: { complete: true, totalChars: output.length, omittedChars: 0 } },
+    }])
+  })
+})
+
+test("evidence retains steering, all tool totals, recent outcomes, exit codes, edits and redacted excerpts", async () => {
   await withSession(async session => {
     const original = await user(session.id, "Fix the build. token=example")
     const first = await draft(original)
@@ -235,8 +251,14 @@ test("evidence retains steering, all tool totals, recent outcomes, exit codes, e
     expect(evidence.tools).toHaveLength(32)
     expect(evidence.tools.slice(-3)).toMatchObject([
       { tool: "apply_patch", modifiedFiles: ["source.ts"] },
-      { status: "completed", input: "command=bun run --cwd app typecheck token=<redacted>", exit: 0, outputTail: "x".repeat(393) + " passed" },
-      { status: "error", exit: 2, outputTail: "failure password=<redacted>" },
+      {
+        status: "completed", input: "command=bun run --cwd app typecheck token=<redacted>", exit: 0,
+        output: {
+          text: "x".repeat(198) + "\n…\n" + "x".repeat(192) + " passed",
+          coverage: { complete: false, totalChars: 507, omittedChars: 110 },
+        },
+      },
+      { status: "error", exit: 2, output: { text: "failure password=<redacted>", coverage: { complete: true } } },
     ])
   })
 }, 30_000)

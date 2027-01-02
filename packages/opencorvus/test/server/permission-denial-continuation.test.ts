@@ -241,7 +241,10 @@ test("public denial reaches the next actual stream and a durable reply, then exa
       stream: true,
       evidence: {
         habits: expect.arrayContaining([expect.objectContaining({ source: "workspace_memory" })]),
-        tools: [{ tool: "read", status: "error", outputTail: "The operator denied this Tool call: Keep this public file unread." }],
+        tools: [{
+          tool: "read", status: "error",
+          output: { text: "The operator denied this Tool call: Keep this public file unread.", coverage: { complete: true } },
+        }],
         reply: "provider reply 2",
       },
     }])
