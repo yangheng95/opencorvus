@@ -354,7 +354,7 @@ test("automation service sends the full lifecycle through global target-aware HT
     .toMatchObject({ id: "atm_1", status: "paused", revisionId: "atm_revision_paused" })
   expect(await changeAutomationStatus("atm_1", "atm_revision_paused", "active"))
     .toMatchObject({ id: "atm_1", status: "active", revisionId: "atm_revision_resumed" })
-  expect(await runAutomationNow("atm_1", undefined, receipts)).toEqual([run])
+  expect(await runAutomationNow({ id: "atm_1", revisionId: "atm_revision_resumed" }, undefined, receipts)).toEqual([run])
   expect(await listAutomationRuns("atm_1")).toEqual([run])
   expect(await deleteAutomation({ id: "atm_1", revisionId: "atm_revision_resumed", name: input.name }, "confirmed-delete"))
     .toEqual({ id: "atm_1", name: input.name })
@@ -382,7 +382,7 @@ test("automation service sends the full lifecycle through global target-aware HT
   expect(requests[5]).toMatchObject({
     method: "POST",
     path: "global/automations/atm_1/run",
-    body: { kind: "json", value: { requestID: expect.any(String) } },
+    body: { kind: "json", value: { requestID: expect.any(String), expectedRevisionId: "atm_revision_resumed" } },
     timeoutMilliseconds: null,
   })
   expect(requests[7]?.query).toEqual({ expectedRevisionId: "atm_revision_resumed", requestID: "confirmed-delete" })
@@ -594,17 +594,21 @@ test("manual receipts separate principals and migrate an identified legacy recei
   configure({ serverUrl: origin, username: "one" })
   try {
     storage.set(JSON.stringify(["opencorvus.automation-manual-run.v1", origin, "/", "atm"]), "legacy-one")
-    const migrated = await receipts.acquire("atm", async () => true)
+    const migrated = await receipts.acquire("atm", "reviewed", async () => true)
     expect(migrated.requestID).toBe("legacy-one")
     configure({ username: "two" })
-    const second = await receipts.acquire("atm")
+    const second = await receipts.acquire("atm", "other")
     expect(second.requestID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
-    expect(storage.get(second.key)).toBe(second.requestID)
-    expect((await receipts.acquire("atm")).requestID).toBe(second.requestID)
+    expect(receipts.pendingRequestID("atm")).toBe(second.requestID)
+    expect(await receipts.acquire("atm", "changed")).toMatchObject({ requestID: second.requestID, expectedRevisionId: "other" })
     configure({ username: "one" })
-    expect((await receipts.acquire("atm")).requestID).toBe("legacy-one")
+    expect((await receipts.acquire("atm", "changed")).requestID).toBe("legacy-one")
     second.retire()
-    expect([...storage.values()]).toEqual(["legacy-one"])
+    expect([...storage.values()].map(value => JSON.parse(value))).toEqual([{ requestID: "legacy-one", expectedRevisionId: "reviewed" }])
+    const key = receipts.storageKey("prior")
+    storage.set(key.replace("automation-manual-run.v3", "automation-manual-run.v2"), "pending-v2")
+    expect(await receipts.acquire("prior", "shown")).toMatchObject({ requestID: "pending-v2", expectedRevisionId: "shown" })
+    expect(await receipts.acquire("prior", "newer")).toMatchObject({ requestID: "pending-v2", expectedRevisionId: "shown" })
   } finally {
     configure({ username: "opencorvus" })
   }
@@ -635,12 +639,12 @@ test("manual receipts follow managed port rotation and separate different server
   const paths = { home: "/local", data: "/data", database: "/data/one" }
   try {
     setAppStore({ serverPid: 1, enginePaths: { ...paths } })
-    const first = await receipts.acquire("atm")
+    const first = await receipts.acquire("atm", "reviewed")
     configure({ managedRotation: true, serverUrl: "http://127.0.0.1:28901" })
     setAppStore("serverPid", 2)
-    expect((await receipts.acquire("atm")).requestID).toBe(first.requestID)
+    expect((await receipts.acquire("atm", "reviewed")).requestID).toBe(first.requestID)
     setAppStore("enginePaths", "database", "/data/two")
-    const second = await receipts.acquire("atm")
+    const second = await receipts.acquire("atm", "reviewed")
     expect(new Set([first.requestID, second.requestID]).size).toBe(2)
   } finally {
     setAppStore(previous)

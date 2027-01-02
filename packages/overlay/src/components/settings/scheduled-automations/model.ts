@@ -246,7 +246,7 @@ export interface ScheduledAutomationsController {
   cancelForm: (destination?: "cancel" | "list") => void
   submitForm: (event: SubmitEvent) => Promise<void>
   stopWaiting: () => void
-  performRun: (id: string) => Promise<void>
+  performRun: (current: AutomationView) => Promise<void>
   performStatusChange: (current: AutomationView) => Promise<void>
   confirmRemoveAutomation: (automation: AutomationView, origin?: AutomationDeleteOrigin) => Promise<void>
   openRunSession: (session: AutomationRunSession) => Promise<void>

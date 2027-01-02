@@ -1040,6 +1040,8 @@ Scheduler 表按事实 owner 分层写入：Automation service 拥有 definition
 
 Automation target membership 属于 exact physical definition revision。当前投影的 `id` 是稳定 `definition_id`，`revision_id` 才是目标关系与 Fire 冻结的物理修订。展示、后续定义更新、manual/due claim 与 retry/restart execution 通过同一显式 revision target reader 读取关系；projected caller 必须传 `revision_id`，Tool immutable receipt 传其原始物理 `id`。两者不能互相 fallback，也不得由稳定 definition ID 读取首版本项目成员。目标顺序保留对应物理修订的 position；不同修订与历史 Fire 仍各自保留真实目标事实。
 
+公开手动运行先按定义与请求标识查已受理的 Fire，后续改派不改变已受理回执。新请求绑定调用方提交的 expectedRevisionId，未指定时绑定等待执行容量前读到的物理修订。领取写事务重验该修订，版本已变时返回 409 AutomationRevisionConflictError，由用户核对后发起新请求。
+
 公开 Automation 创建使用调用方请求标识派生独立命名空间内的首版物理 ID。首版定义及其项目位置关系绑定规范化输入，同一事务写入首个 Fire 和当前投递权威。写前重查同一首版使并发或重启后的原请求读回同一创建结果，现有后续版本保持各自的定义和目标。已提交的 tombstone 保留原身份并使创建回执返回 410。Tool 创建仍按工具调用身份及其已接收输入确认。
 
 公开 Automation 更新以定义和请求标识派生另一独立命名空间内的物理版本 ID。原观察版与相邻的已接收版共同验证规范化后的完整定义输入。首次写继续以当前物理版本和执行租约为准，同一写事务先检查已接收版本，再追加版本和更新 Fire 权威。原样重放读取已接收版本，保留后续定义及各版目标。使用已绑定标识更换版本或输入返回 409，原定义已删除返回 410。Tool 更新仍按工具调用身份及其已接收输入确认。

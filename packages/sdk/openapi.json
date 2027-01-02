@@ -84075,7 +84075,7 @@
     },
     "/global/automations/{id}/run": {
       "post": {
-        "description": "Reuse requestID to retrieve the same accepted manual Fire after a lost response. A new requestID starts a distinct run when the automation is available.",
+        "description": "Run the reviewed expectedRevisionId or the revision observed at request entry. A change before acceptance returns 409. Reuse requestID to retrieve an accepted manual Fire even after later edits.",
         "operationId": "global.automations.run",
         "parameters": [
           {
@@ -84093,6 +84093,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedRevisionId": {
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
@@ -84343,6 +84348,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/AutomationRevisionConflictError"
+                    },
+                    {
                       "$ref": "#/components/schemas/AutomationRunningConflictError"
                     },
                     {
@@ -84355,7 +84363,7 @@
                 }
               }
             },
-            "description": "An execution conflicts, or the accepted Fire has pending or unavailable target receipts"
+            "description": "The definition changed, an execution conflicts, or the accepted Fire has pending or unavailable target receipts"
           }
         },
         "summary": "Run a scheduled automation now",

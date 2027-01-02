@@ -4,6 +4,7 @@ import {
   AutomationManualRunReceiptUnavailableError,
   type AutomationFireHistoryView,
   AutomationRunningConflictError,
+  assertAutomationRevision,
   publishAutomationExecutionChange,
 } from "./contracts"
 import { Database, NotFoundError, eq } from "@/storage/db"
@@ -31,15 +32,16 @@ import {
 } from "../automation-fire-frontier"
 import { executeDueFire } from "./poll"
 
-/** Read only the exact already-accepted public Fire, even after a later
- * definition revision. The original frontier owns any remaining recovery. */
-function manualApiRunReceipt(id: string, fireID: string): AutomationRunView[] | undefined {
+/** An accepted Fire takes precedence over later edits. Otherwise pin the
+ * observed revision before waiting for execution capacity. */
+function readManualRun(id: string, fireID: string, expectedRevisionId?: string): { runs: AutomationRunView[] } | { revisionId: string } {
   const fire = Database.transaction((db) => {
     const stored = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, fireID)).get()
     if (!stored) {
       const current = latestAutomationDefinitionInTransaction(db, id)
       if (!current || current.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
-      return undefined
+      if (expectedRevisionId !== undefined) assertAutomationRevision(id, expectedRevisionId, current.id)
+      return { revisionId: current.id }
     }
     const owner = db
       .select({ id: AutomationTable.definition_id, kind: AutomationTable.kind })
@@ -56,7 +58,7 @@ function manualApiRunReceipt(id: string, fireID: string): AutomationRunView[] | 
     }
     return projectAutomationFireInTransaction(db, stored)
   })
-  if (!fire) return undefined
+  if ("revisionId" in fire) return fire
   const runs = listRunsForAutomation(id, fireID)
   const identity = { automationID: id, fireID, state: fire.state }
   if (fire.state === "scheduled" || fire.state === "running" || (fire.state === "retry_wait" && !runs.length)) {
@@ -71,13 +73,15 @@ function manualApiRunReceipt(id: string, fireID: string): AutomationRunView[] | 
       message: fire.error ?? `Automation ${id} Fire ${fireID} settled without target run records.`,
     })
   }
-  return runs
+  return { runs }
 }
 
-export async function runNow(id: string, requestID?: string, signal?: AbortSignal): Promise<AutomationRunView[]> {
+export async function runNow(
+  id: string, requestID?: string, signal?: AbortSignal, expectedRevisionId?: string,
+): Promise<AutomationRunView[]> {
   const fireID = manualApiFireID(id, requestID)
-  const replay = manualApiRunReceipt(id, fireID)
-  if (replay) return replay
+  const request = readManualRun(id, fireID, expectedRevisionId)
+  if ("runs" in request) return request.runs
   const release = await acquireExecutionPermit(signal)
   let handedOff = false
   try {
@@ -90,6 +94,7 @@ export async function runNow(id: string, requestID?: string, signal?: AbortSigna
         return execution
       },
       fireID,
+      request.revisionId,
     )
   } finally {
     if (!handedOff) release()
@@ -212,23 +217,24 @@ export async function runNowWithExecutor(
   id: string,
   executeFire: (job: AutomationRow, owner: string, now: number) => Promise<string>,
   fireID = manualApiFireID(id),
+  expectedRevisionId?: string,
 ): Promise<AutomationRunView[]> {
-  const replay = manualApiRunReceipt(id, fireID)
-  if (replay) return replay
+  const request = readManualRun(id, fireID, expectedRevisionId)
+  if ("runs" in request) return request.runs
   const automation = assertPublicAutomation(id)
   if (automation.pending_fire_id) {
-    const accepted = manualApiRunReceipt(id, fireID)
-    if (accepted) return accepted
+    const accepted = readManualRun(id, fireID, request.revisionId)
+    if ("runs" in accepted) return accepted.runs
     throw new AutomationRunningConflictError({
       message: `Automation ${id} already has unsettled fire ${automation.pending_fire_id}`,
       automationID: id,
     })
   }
   const owner = createProcessBoundLeaseOwnerOccurrenceID()
-  const row = claim(id, owner, true, fireID)
+  const row = claim(id, owner, true, fireID, undefined, request.revisionId)
   if (!row) {
-    const accepted = manualApiRunReceipt(id, fireID)
-    if (accepted) return accepted
+    const accepted = readManualRun(id, fireID, request.revisionId)
+    if ("runs" in accepted) return accepted.runs
     throw new AutomationRunningConflictError({
       message: `Automation ${id} is already running`,
       automationID: id,
@@ -236,7 +242,7 @@ export async function runNowWithExecutor(
   }
   const executedFireID = await executeFire(row, owner, row.claimedAt)
   if (executedFireID !== fireID) throw new Error(`Automation ${id} settled a different Fire ${executedFireID}`)
-  const runs = manualApiRunReceipt(id, fireID)
-  if (!runs) throw new Error(`Automation ${id} lost its accepted Fire ${fireID}`)
-  return runs
+  const receipt = readManualRun(id, fireID)
+  if ("runs" in receipt) return receipt.runs
+  throw new Error(`Automation ${id} lost its accepted Fire ${fireID}`)
 }

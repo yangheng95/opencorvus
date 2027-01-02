@@ -167,7 +167,7 @@ export function AutomationDetail(props: {
             : hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
           onClick={() => {
             if (!busyAction() && !checkingStatus() && !isAutomationTargetUnavailable(automation())) {
-              void performRun(automation().id)
+              void performRun(automation())
             }
           }}
         >

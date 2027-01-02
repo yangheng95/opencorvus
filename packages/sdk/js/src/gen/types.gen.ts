@@ -26472,6 +26472,7 @@ export type GlobalAutomationsFiresResponse = GlobalAutomationsFiresResponses[key
 
 export type GlobalAutomationsRunData = {
   body?: {
+    expectedRevisionId?: string
     requestID?: string
   }
   path: {
@@ -26504,9 +26505,13 @@ export type GlobalAutomationsRunErrors = {
     name: "NotFoundError"
   }
   /**
-   * An execution conflicts, or the accepted Fire has pending or unavailable target receipts
+   * The definition changed, an execution conflicts, or the accepted Fire has pending or unavailable target receipts
    */
-  409: AutomationRunningConflictError | AutomationManualRunPendingError | AutomationManualRunReceiptUnavailableError
+  409:
+    | AutomationRevisionConflictError
+    | AutomationRunningConflictError
+    | AutomationManualRunPendingError
+    | AutomationManualRunReceiptUnavailableError
 }
 
 export type GlobalAutomationsRunError = GlobalAutomationsRunErrors[keyof GlobalAutomationsRunErrors]

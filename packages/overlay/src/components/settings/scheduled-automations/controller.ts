@@ -92,7 +92,8 @@ export function createScheduledAutomationsController(
     })
   })
 
-  async function performRun(id: string): Promise<void> {
+  async function performRun(current: AutomationView): Promise<void> {
+    const { id } = current
     const surface = activeSurface()
     if (busyAction() || reads.disposed || !surface) return
     const runOrigin =
@@ -106,7 +107,7 @@ export function createScheduledAutomationsController(
     setMutationOwner(owner)
     setError(null)
     try {
-      await runAutomationNow(id, controller.signal, undefined, async () => {
+      await runAutomationNow(current, controller.signal, undefined, async () => {
         const result = await showAppDialog({
           title: t("automations.recover_title"), message: t("automations.recover_detail"),
           cancel: true, kind: "warning", signal: controller.signal,
@@ -120,7 +121,12 @@ export function createScheduledAutomationsController(
       if (!owns()) return
       if (cause instanceof DOMException && cause.name === "AbortError") return
       const failure = manualRunFailure(cause)
-      if (failure === "conflict") {
+      if (automationErrorName(cause) === "AutomationRevisionConflictError") {
+        await load(id, { background: true, authority })
+        if (owns()) setError({
+          messageKey: "automations.error.run_revision_conflict", details: formatErrorDetails(cause), tone: "warning",
+        })
+      } else if (failure === "conflict") {
         setError(automationFailure(cause, "automations.error.run_conflict"))
       } else if (hasPendingAutomationRun(id)) {
         setError({ ...automationFailure(cause, failure === "pending"

@@ -6335,6 +6335,7 @@
   "settings.notification_permission.default": "undecided",
   "settings.notification_permission.unsupported": "unavailable on this device",
   "automations.error.run_conflict": "This automation is already running. Wait for it to finish before starting another run.",
+  "automations.error.run_revision_conflict": "Run canceled because this scheduled task changed. Review the target and instructions before running it again.",
   "artifact.mcp_app.http_failed": "MCP App request failed with HTTP status {{status}}.",
   "artifact.mcp_app.retired": "This MCP App view has closed.",
   "artifact.mcp_app.download_count": "Choose between 1 and {{limit}} resources to download.",

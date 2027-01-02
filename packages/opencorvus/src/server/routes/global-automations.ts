@@ -144,7 +144,10 @@ const definitionBadRequest = {
   ])) } },
 }
 
-const RunAutomationBody = z.object({ requestID: AutomationRequestID.optional() }).strict().optional()
+const RunAutomationBody = z.object({
+  requestID: AutomationRequestID.optional(),
+  expectedRevisionId: AutomationRevisionID.optional(),
+}).strict().optional()
 
 export function GlobalAutomationRoutes() {
   return new Hono()
@@ -255,7 +258,7 @@ export function GlobalAutomationRoutes() {
       "/automations/:id/run",
       describeRoute({
         summary: "Run a scheduled automation now",
-        description: "Reuse requestID to retrieve the same accepted manual Fire after a lost response. A new requestID starts a distinct run when the automation is available.",
+        description: "Run the reviewed expectedRevisionId or the revision observed at request entry. A change before acceptance returns 409. Reuse requestID to retrieve an accepted manual Fire even after later edits.",
         operationId: "global.automations.run",
         responses: {
           200: {
@@ -264,8 +267,9 @@ export function GlobalAutomationRoutes() {
           },
           ...errors(400, 404),
           409: {
-            description: "An execution conflicts, or the accepted Fire has pending or unavailable target receipts",
+            description: "The definition changed, an execution conflicts, or the accepted Fire has pending or unavailable target receipts",
             content: { "application/json": { schema: resolver(z.union([
+              AutomationRevisionConflictError.Schema,
               AutomationRunningConflictError.Schema,
               AutomationManualRunPendingError.Schema,
               AutomationManualRunReceiptUnavailableError.Schema,
@@ -281,6 +285,7 @@ export function GlobalAutomationRoutes() {
             c.req.param("id"),
             resolveIdempotentRequestID(c, c.req.valid("json")?.requestID),
             c.req.raw.signal,
+            c.req.valid("json")?.expectedRevisionId,
           ),
         ),
     )

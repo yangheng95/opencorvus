@@ -216,6 +216,16 @@ export const AutomationRevisionConflictError = NamedError.create(
   }),
 )
 
+export function assertAutomationRevision(id: string, expectedRevisionId: string, currentRevisionId: string) {
+  if (currentRevisionId === expectedRevisionId) return
+  throw new AutomationRevisionConflictError({
+    message: `Automation ${id} changed from observed revision ${expectedRevisionId} to ${currentRevisionId}. Reload the current definition before applying your change.`,
+    automationID: id,
+    expectedRevisionId,
+    currentRevisionId,
+  })
+}
+
 const AutomationMutationRequestErrorData = z.object({ message: z.string(), automationID: z.string() })
 
 export const AutomationCreationConflictError = NamedError.create(

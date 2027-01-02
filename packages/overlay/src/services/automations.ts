@@ -181,16 +181,38 @@ function isValidManualRunReceipt(id: string, runs: AutomationRunView[]): boolean
   return Boolean(fireID) && runs.every((run) => run?.automationId === id && run.fireId === fireID && Boolean(run.id))
 }
 
+interface ManualRunRequest {
+  requestID: string
+  expectedRevisionId?: string
+}
+
 export function createManualRunReceipts(storage: ManualRunStorage, identity = manualRunIdentity) {
   function keys(id: string) {
     const { server, principal, origin, path } = identity()
+    const current = JSON.stringify(["opencorvus.automation-manual-run.v3", server, principal, id])
+    const previous = JSON.stringify(["opencorvus.automation-manual-run.v2", server, principal, id])
+    const pending = storage.getItem(previous)
+    if (pending && storage.getItem(current) === null) {
+      storage.setItem(current, JSON.stringify({ requestID: pending }))
+      storage.removeItem(previous)
+    }
     return {
-      current: JSON.stringify(["opencorvus.automation-manual-run.v2", server, principal, id]),
+      current,
       legacy: JSON.stringify(["opencorvus.automation-manual-run.v1", origin, path, id]),
     }
   }
+  function read(key: string): ManualRunRequest | null {
+    const raw = storage.getItem(key)
+    if (raw === null) return null
+    const value = JSON.parse(raw)
+    if (typeof value?.requestID !== "string" || !value.requestID ||
+        (value.expectedRevisionId !== undefined && typeof value.expectedRevisionId !== "string")) {
+      throw new Error("Invalid manual run receipt")
+    }
+    return value
+  }
   function retire(key: string, requestID: string) {
-    if (storage.getItem(key) === requestID) storage.removeItem(key)
+    if (read(key)?.requestID === requestID) storage.removeItem(key)
     if (settledManualReceipts.get(key)?.requestID === requestID) settledManualReceipts.delete(key)
   }
   return {
@@ -201,35 +223,34 @@ export function createManualRunReceipts(storage: ManualRunStorage, identity = ma
       return storage.getItem(keys(id).current) !== null
     },
     pendingRequestID(id: string) {
-      return storage.getItem(keys(id).current)
+      return read(keys(id).current)?.requestID ?? null
     },
     retireExact(id: string, requestID: string) {
       retire(keys(id).current, requestID)
     },
-    async acquire(id: string, confirmOwner?: () => Promise<boolean>) {
+    async acquire(id: string, revisionId: string, confirmOwner?: () => Promise<boolean>) {
       const { current, legacy } = keys(id)
-      let requestID = storage.getItem(current)
+      const pending = read(current)
       // v1 did not record a principal. Only migrate on explicit ownership confirmation.
-      const previous = storage.getItem(legacy)
-      if (!requestID && previous) {
+      const previous = pending ? null : storage.getItem(legacy)
+      if (previous) {
         if (!confirmOwner || !await confirmOwner() || keys(id).current !== current ||
             storage.getItem(legacy) !== previous || storage.getItem(current) !== null)
           throw new DOMException("Manual receipt ownership unconfirmed", "AbortError")
-        requestID = previous
-        storage.setItem(current, previous)
-        storage.removeItem(legacy)
       }
-      if (!requestID) {
-        requestID = randomUUID()
-        storage.setItem(current, requestID)
+      const requestID = pending?.requestID ?? previous ?? randomUUID()
+      const expectedRevisionId = pending?.expectedRevisionId ?? revisionId
+      if (pending?.expectedRevisionId === undefined) {
+        storage.setItem(current, JSON.stringify({ requestID, expectedRevisionId }))
+        if (previous) storage.removeItem(legacy)
       }
-      const receipt = requestID
       return {
         key: current,
-        requestID: receipt,
+        requestID,
+        expectedRevisionId,
         retire() {
           // An acquired receipt owns its captured principal's key across switches.
-          retire(current, receipt)
+          retire(current, requestID)
         },
       }
     },
@@ -286,20 +307,20 @@ function waitForManualReceipt<T>(response: Promise<T>, signal?: AbortSignal): Pr
 }
 
 export async function runAutomationNow(
-  id: string,
+  { id, revisionId }: Pick<AutomationView, "id" | "revisionId">,
   signal?: AbortSignal,
   receipts = manualReceipts(),
   confirmOwner?: () => Promise<boolean>,
 ): Promise<AutomationRunView[]> {
   const authority = captureApiAuthority()
   signal?.throwIfAborted()
-  const { key, requestID, retire } = await receipts.acquire(id, confirmOwner)
+  const { key, requestID, expectedRevisionId, retire } = await receipts.acquire(id, revisionId, confirmOwner)
   if (settledManualReceipts.get(key)?.requestID !== requestID) settledManualReceipts.delete(key)
   const response = apiJson<AutomationRunView[]>(automationPath(`/${encodeURIComponent(id)}/run`), serverSettledRequest({
     authority,
     method: "POST",
     headers: jsonHeaders,
-    body: JSON.stringify({ requestID }),
+    body: JSON.stringify({ requestID, expectedRevisionId }),
   }))
   try {
     const runs = await waitForManualReceipt(response, signal)

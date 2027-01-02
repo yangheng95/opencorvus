@@ -6335,6 +6335,7 @@
   "settings.notification_permission.default": "尚未决定",
   "settings.notification_permission.unsupported": "当前设备不支持",
   "automations.error.run_conflict": "此自动化正在运行。请在当前运行结束后再启动。",
+  "automations.error.run_revision_conflict": "定时任务已变更，本次未运行。请核对目标和指令后再运行。",
   "artifact.mcp_app.http_failed": "MCP 应用请求失败，HTTP 状态码为 {{status}}。",
   "artifact.mcp_app.retired": "此 MCP 应用视图已关闭。",
   "artifact.mcp_app.download_count": "请选择 1 至 {{limit}} 个资源下载。",

@@ -35,12 +35,12 @@ for (const kind of ["browser", "tauri"] as const) {
       error: null,
     }
     let received: { method?: string; path?: string; requestID: string; pendingIDs: string[] } | undefined
-    const { storage, receipts } = manualRunStorage()
+    const { receipts } = manualRunStorage()
     const server = createServer(async (request, response) => {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
       const { requestID } = JSON.parse(Buffer.concat(chunks).toString()) as { requestID: string }
-      received = { method: request.method, path: request.url, requestID, pendingIDs: [...storage.values()] }
+      received = { method: request.method, path: request.url, requestID, pendingIDs: [receipts.pendingRequestID("atm_long")!] }
       await new Promise(resolve => setTimeout(resolve, 17_000))
       response.setHeader("Content-Type", "application/json")
       response.end(JSON.stringify([receipt]))
@@ -52,7 +52,7 @@ for (const kind of ["browser", "tauri"] as const) {
     try {
       configure({ serverUrl: `http://127.0.0.1:${address.port}`, directory: "", password: "" })
       __setHostTransportForTest(createTauriTransport(kind))
-      const runs = await runAutomationNow("atm_long", undefined, receipts)
+      const runs = await runAutomationNow({ id: "atm_long", revisionId: "reviewed" }, undefined, receipts)
       expect(received).toMatchObject({ method: "POST", path: "/global/automations/atm_long/run" })
       expect(received?.requestID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
       expect(received?.pendingIDs).toEqual([received?.requestID])

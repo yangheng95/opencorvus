@@ -1,4 +1,5 @@
 import type { z } from "zod"
+import { createRightSidebarConversationSession } from "@/chat/session"
 import { AutomationCreated, AutomationView } from "@/server/routes/global-automations"
 import { InstanceBootstrap } from "@/project/initialization"
 import { EngineConfig } from "@/engine/config"
@@ -44,10 +45,13 @@ test("real HTTP scope edits project the exact physical revision and survive data
   await using second = await memoryProject("target-revision-http-second")
   const firstID = await register(first.path)
   const secondID = await register(second.path)
-  const session = await Instance.provide({ directory: first.path, fn: () => Session.create({ kind: "root", title: "First project conversation" }) })
+  const session = await Instance.provide({
+    directory: first.path,
+    fn: () => createRightSidebarConversationSession("chat", { title: "First project conversation" }),
+  })
   const otherSession = await Instance.provide({
     directory: second.path,
-    fn: () => Session.create({ kind: "root", title: "Second project conversation" }),
+    fn: () => createRightSidebarConversationSession("chat", { title: "Second project conversation" }),
   })
   const app = new Hono().onError(serverErrorResponse).route("/global", GlobalRoutes())
   const server = Bun.serve({
@@ -61,14 +65,24 @@ test("real HTTP scope edits project the exact physical revision and survive data
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })
-    const value = schema.parse(await response.json())
-    expect(response.status).toBe(method === "POST" ? 201 : 200)
-    return value
+    const value = await response.json()
+    expect(response.status, `${method} ${route}: ${JSON.stringify(value)}`).toBe(method === "POST" ? 201 : 200)
+    return schema.parse(value)
   }
   try {
     const created = await request(AutomationCreated, "/global/automations", "POST", definition("scope revision", { scope: "global" }))
     const route = `/global/automations/${created.id}`
     let current = await request(AutomationView, route, "PATCH", { expectedRevisionId: created.revisionId, status: "paused" })
+    const stale = await fetch(new URL(`${route}/run`, server.url), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestID: "reviewed-before-pause", expectedRevisionId: created.revisionId }),
+    })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({
+      name: "AutomationRevisionConflictError",
+      data: { automationID: created.id, expectedRevisionId: created.revisionId, currentRevisionId: current.revisionId },
+    })
     for (const target of [
       { scope: "project", projectIds: [secondID, firstID] },
       { scope: "project", projectIds: [secondID] },
@@ -150,7 +164,8 @@ test("retargeted manual and due runs bind exact revision members and retain hist
         definition("manual exact members", { scope: "project", projectIds: [firstID] }),
       )
       await AutomationService.update({ id: created.id, expectedRevisionId: AutomationService.list().find((row) => row.id === created.id)!.revisionId, status: "paused" })
-      const originalRun = await AutomationService.runNow(created.id)
+      const reviewed = latestMembership(created.id).revisionID
+      const originalRun = await AutomationService.runNow(created.id, "first-delivery")
       expect(originalRun.map((row) => row.targetProjectId)).toEqual([firstID])
       const resultSessionID = originalRun[0]!.session!.id
       expect(await Session.get(resultSessionID)).toMatchObject({
@@ -160,8 +175,23 @@ test("retargeted manual and due runs bind exact revision members and retain hist
       expect((await listWorkLedger({ directory: first.path, search: "manual exact members" })).rows).toEqual([
         expect.objectContaining({ kind: "chat", experience: "work", sessionID: resultSessionID }),
       ])
-      await AutomationService.update({ id: created.id, expectedRevisionId: AutomationService.list().find((row) => row.id === created.id)!.revisionId, target: { scope: "project", projectIds: [secondID, firstID] } })
+      using _capacity = AutomationService.TestHooks.installExecutionCapacity(1)
+      const release = await AutomationService.TestHooks.acquireExecutionPermit()
+      const queued = AutomationService.runNow(created.id, "waiting-for-capacity")
+      try {
+        await AutomationService.update({
+          id: created.id, expectedRevisionId: reviewed,
+          target: { scope: "project", projectIds: [secondID, firstID] }, prompt: "new assignment",
+        })
+      } finally {
+        release()
+      }
       const revision = latestMembership(created.id)
+      await expect(queued).rejects.toMatchObject({
+        name: "AutomationRevisionConflictError",
+        data: { automationID: created.id, expectedRevisionId: reviewed, currentRevisionId: revision.revisionID },
+      })
+      expect(await AutomationService.runNow(created.id, "first-delivery", undefined, reviewed)).toEqual(originalRun)
       const runs = await AutomationService.runNow(created.id)
       expect(runs.map((row) => row.targetProjectId).sort()).toEqual([firstID, secondID].sort())
       expect(runs.map((row) => row.outcome)).toEqual(["succeeded", "succeeded"])

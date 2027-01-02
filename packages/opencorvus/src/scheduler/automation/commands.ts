@@ -9,7 +9,7 @@ import {
   type AutomationView,
   AutomationUpdateConflictError,
   AutomationUpdateUnavailableError,
-  AutomationRevisionConflictError,
+  assertAutomationRevision,
   AutomationRunningConflictError,
   AutomationDeletionConflictError,
 } from "./contracts"
@@ -680,14 +680,7 @@ function definitionBeforeTombstone(
 function assertMutationDefinitionInTransaction(db: Database.TxOrDb, id: string, expectedRevisionId: string) {
   const latest = latestAutomationDefinitionInTransaction(db, id)
   if (!latest || latest.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
-  if (latest.id !== expectedRevisionId) {
-    throw new AutomationRevisionConflictError({
-      message: `Automation ${id} changed from observed revision ${expectedRevisionId} to ${latest.id}. Reload the current definition before applying your change.`,
-      automationID: id,
-      expectedRevisionId,
-      currentRevisionId: latest.id,
-    })
-  }
+  assertAutomationRevision(id, expectedRevisionId, latest.id)
   const frontier = projectAutomationFrontierInTransaction(db, latest)
   const lease = currentControlLeaseInTransaction(db, "automation", id)
   const hasLiveLease = Boolean(lease && lease.expires_at > Date.now())

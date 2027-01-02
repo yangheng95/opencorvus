@@ -8807,11 +8807,12 @@ export class Automations extends HeyApiClient {
   /**
    * Run a scheduled automation now
    *
-   * Reuse requestID to retrieve the same accepted manual Fire after a lost response. A new requestID starts a distinct run when the automation is available.
+   * Run the reviewed expectedRevisionId or the revision observed at request entry. A change before acceptance returns 409. Reuse requestID to retrieve an accepted manual Fire even after later edits.
    */
   public run<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
+      expectedRevisionId?: string
       requestID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -8822,6 +8823,7 @@ export class Automations extends HeyApiClient {
         {
           args: [
             { in: "path", key: "id" },
+            { in: "body", key: "expectedRevisionId" },
             { in: "body", key: "requestID" },
           ],
         },

@@ -174,22 +174,22 @@ test("late replies wake the mounted receipt observer only for a matching key and
     let index = 0
     transport(request => {
       const slot = index++
-      expect(request.body).toEqual({ kind: "json", value: { requestID: receipts.pendingRequestID("a") } })
+      expect(request.body).toEqual({ kind: "json", value: { requestID: receipts.pendingRequestID("a"), expectedRevisionId: "r1" } })
       dispatched[slot].resolve()
       return replies[slot].promise
     })
     const key = receipts.storageKey("a")
     for (const slot of [0, 1]) {
       const controller = new AbortController()
-      const pending = runAutomationNow("a", controller.signal, receipts)
+      const pending = runAutomationNow({ id: "a", revisionId: "r1" }, controller.signal, receipts)
       await dispatched[slot].promise
       controller.abort()
       await expect(pending).rejects.toMatchObject({ name: "AbortError" })
-      if (slot === 0) storage.set(key, "new-request")
+      if (slot === 0) storage.set(key, JSON.stringify({ requestID: "new-request", expectedRevisionId: "r1" }))
     }
     replies[0].resolve({ body: [completed("a")] })
     await Bun.sleep(0)
-    expect(storage.get(key)).toBe("new-request")
+    expect(receipts.pendingRequestID("a")).toBe("new-request")
     replies[1].resolve({ body: [completed("a")] })
     await Bun.sleep(0)
     expect({ events, revision: manualRunSettlementRevision(), pending: storage.size }).toEqual({
@@ -214,18 +214,23 @@ test("a stopped request and its retry share a receipt while a distinct automatio
     return { body: [completed(request.path.endsWith("/a/run") ? "a" : "b")] }
   })
   const firstWait = new AbortController()
-  const first = runAutomationNow("a", firstWait.signal, receipts)
+  const first = runAutomationNow({ id: "a", revisionId: "reviewed" }, firstWait.signal, receipts)
   await firstDispatch.promise
   const requestID = receipts.pendingRequestID("a")
   firstWait.abort()
   await expect(first).rejects.toMatchObject({ name: "AbortError" })
-  const other = await receipts.acquire("b")
+  const other = await receipts.acquire("b", "independent")
   const results = await Promise.all([
-    runAutomationNow("a", undefined, receipts), runAutomationNow("b", undefined, receipts),
+    runAutomationNow({ id: "a", revisionId: "changed" }, undefined, receipts),
+    runAutomationNow({ id: "b", revisionId: "independent" }, undefined, receipts),
   ])
   firstReply.resolve({ body: [completed("a")] })
   await Bun.sleep(0)
-  expect(requests).toEqual([requestID, requestID, other.requestID].map(id => ({ kind: "json", value: { requestID: id } })))
+  expect(requests).toEqual([
+    { kind: "json", value: { requestID, expectedRevisionId: "reviewed" } },
+    { kind: "json", value: { requestID, expectedRevisionId: "reviewed" } },
+    { kind: "json", value: { requestID: other.requestID, expectedRevisionId: "independent" } },
+  ])
   expect(results).toEqual([[completed("a")], [completed("b")]])
   expect(storage.size).toBe(0)
 })

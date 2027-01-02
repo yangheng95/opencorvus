@@ -182,7 +182,7 @@ test("L-07: reconcilePendingAutomationRun clears a settled manual run receipt af
   }))
 
   const controller = new AbortController()
-  const running = runAutomationNow("atm_l07", controller.signal, receipts)
+  const running = runAutomationNow({ id: "atm_l07", revisionId: "reviewed" }, controller.signal, receipts)
   controller.abort()
   await expect(running).rejects.toMatchObject({ name: "AbortError" })
 

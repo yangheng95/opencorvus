@@ -4,6 +4,7 @@ import { Database, eq } from "@/storage/db"
 import { AutomationFireTable, AutomationTable } from "../automation.sql"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { manualApiFireID } from "./manual-identity"
+import { assertAutomationRevision } from "./contracts"
 import {
   latestAutomationDefinitionInTransaction,
   projectAutomationFrontierInTransaction,
@@ -49,6 +50,7 @@ export function claim(
   force = false,
   requestedFireID?: string,
   clock = runtimeState.claimClockForTest ?? Date.now,
+  expectedRevisionId?: string,
 ) {
   const manualFireID = force ? (requestedFireID ?? manualApiFireID(id)) : undefined
   const retry = Symbol("automation-session-owner-observation-changed")
@@ -86,6 +88,9 @@ export function claim(
           .get()
       )
         return undefined
+      if (manualFireID && expectedRevisionId !== undefined) {
+        assertAutomationRevision(id, expectedRevisionId, persisted.id)
+      }
       const projected = projectAutomationFrontierInTransaction(db, persisted)
       if (!force && (!frontier || frontier.automation_revision_id !== persisted.id)) return undefined
       if (force && projected.pending_fire_id) return undefined

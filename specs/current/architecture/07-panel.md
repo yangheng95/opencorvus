@@ -3749,8 +3749,15 @@ original mutation owner and selected definition until the original response and
 canonical refresh settle. Returning during that request resumes its Running
 presentation and write exclusion. Connection authority still bounds retention;
 settling a hidden request releases its author when no form remains.
-An unconfirmed manual action keeps its author request identity in the current
-workbench tab and offers an explicit Retry same run. The server projects the
+Run now sends the selected definition's revision with the request identity.
+If that definition changes before acceptance, the panel refreshes the definition,
+shows the version conflict and leaves the choice to run again to the operator.
+An unconfirmed manual action keeps the original revision and request identity
+together in the current workbench tab and offers an explicit Retry same run.
+The version 3 receipt preserves the server and principal scope. An earlier
+request ID acquires the reviewed revision on its first retry, with explicit
+ownership confirmation for a receipt predating principal scoping.
+The server projects the
 same accepted Fire; the generic run-history refresh does not select the last
 entry as that action's receipt. After the exact result is confirmed, Run now
 starts a new independent action.
