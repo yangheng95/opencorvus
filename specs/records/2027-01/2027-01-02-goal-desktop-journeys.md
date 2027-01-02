@@ -1350,3 +1350,25 @@
 - 00:55:59 预检 Sol，原计划改成北场终检 M206，一次性 00:59 到期。00:56:41 预检，另建同目标同秒同名前缀的 M207 临时副本，核实其独立编号后从详情删除临时副本，持久化 6WXYlk 的第 2 版撤销记录。打开南场历史进入 fjDXQ7，展开定时指令核对 C204 21 包、话筒余 3 支、线缆余 0 根，较此前增 5 包。该两场没有另投收件箱消息，当前收件箱以实际任务邮件为准。用「影院团体」查最近完工通知，点开 97 变 96 未读，进入另一项目的原子任务 8clglG。见 history204、result204、inbox207。
 - 00:59:00.621 由时钟触发唯一有效的 1e109e 执行 7ea516。从历史 00:59 记录回到目标 Gv8uM1。唤醒消息 b863b466 同时带 panel 和 scheduler.automation。panel_query_task 回执 tasks 为空，真实权限请求显示 54 支话筒和 38 根线缆，可完成 27 包、线缆余 11 根。单次允许后 panel_complete_mission 完成，00:59:33.321 运行收据 succeeded，最终 stop，页面已完成。见 timer206。两项单次规则 nextRun 与 pendingState 为空。以上截图保存在隔离临时目录 oc-journey-01a2c81c/reopen151/kiosk188。
 - 从 packages/opencorvus 运行 bun test --timeout 90000，scheduler-automation-remediation 与 scheduler-event-durable-fire 两文件共 33 项通过。scheduler-claim-and-fire-identity、task-wait-fire-identity、scheduler-automation-target-revision 和 mission/scheduler-wake-closure 聚焦上述 10 项全通过。后端类型检查通过。事件用例在后端经过真实事件、保留、消息持久化，使用测试执行器止于模型循环，未将其视为真实界面事件验收。旧错误输入保留，未回填或重放旧业务。
+
+## 第 161 轮 · 从项目创建到跨模式交接
+
+### Recall
+
+- 用户要求全桌面界面持续以新任务覆盖、广度优先修复阻断用户工作的问题。最新要求「接下来你用agy cli进行工作，调用neon extra high测试和修复问题」。本机 agy 1.5.28 models 确认 gemini-4-neon-xhigh，可用 --effort xhigh。按照新增明确委托，限定一层、不再转派，先用 Neon 做相关数据流审查与后端验证方案，真实复现后由 Neon 修复并由主执行者复核。在受测 OpenCorvus 内继续只用 openai/gpt-6.1-sol，真实业务启动前复核凭据可用、目录与实际请求。使用隔离实例 21951 的可见界面手工操作及截图，禁止界面自动化。
+- 上轮已提交 8b07c76c5。01:11:30 重查 41680、main-CZjH55NG.js 和原有 16 个修改、两个未跟踪项。读 07-panel 工作区与交接、任务导出、上次第 84 轮、ProjectLedgerGroup、ledger-projects、promotion-operation、session-relocation、project-archive，查具名转换、归档、重新打开与项目资料下载。第 84 轮已修启动草稿迁移，现重点检查真实已交付物和历史会话能否跨工作目录继续使用。已点「创建项目 → 从头开始」，当前入口为全局通用多步任务。
+- 本次只在新建合成项目内规划、交付、重命名和转换，涉及的目标父目录为隔离实例下的独立空目录。先让 Mission 交付供 Chat 接手的表格，将项目正式命名，再依次查原件、下载、引用及跨会话重新读取。发现阻断先核查真实路径与归属、恢复及共用实现，补记根因方案后再修。
+
+### Neon 审查与修复计划
+
+- 01:15:28 核实全局 Sol，创建 M208 fi7dHB。d4d39c 项目再核实连接、目录和请求，子任务 IPmQKH 使用同一型号。第一次脚本误把缺省自动重算模式限定为显式 auto，任务读回实际工作簿配置后更正判断并重新制作，报告与快照入库。手工读回 6221 字节原件、8 个公式、120/120/113 和合计 353。点击子任务链接可预览「本周清点」，在更多菜单可下载，浏览器收到内部存储名，需另核对后续跨项目交接是否影响使用。
+- 用户明确指定的 agy 会话显示 Gemini Neon · xhigh。最初的无界面命令不能确认读取权限，改用交互终端逐项审批。在附加沙箱内运行测试遇到 EPERM，按相同目录重新从普通交互终端限项批准，Neon 运行 project-promoted-source-content 两项通过。其定位到 mappedMetadata 与 relocatedMetadata 只在含 __opencorvusCreateIntent 的会话上发生恢复投影分歧。还提出旧绝对路径重读、交付栏绑定问题，尚待实际界面验证。
+- 复核。Session.createWithRequestID 按项目和请求保存含目录的创建意图，普通 Session.create 不写该字段。当前 M208 原始归属与库中子任务均无该字段，不能把它当成中断复现。promotion-operation 在提交事务内由 Session.relocateProject 更新目录、mission.cwd 及创建意图，之后才清理和结算。此间中断后 promotion-recovery 的前滚与回滚均通过 assertDatabaseProjection 检查，后者仅更新 mission.cwd，与实际元数据冲突而阻塞恢复。上次重开测试使用无该字段的普通工作，覆盖不到这个边界。全仓查 Session 创建、重放、重定位、恢复日志、PromotionJournal 的测试和断言、现有撤销路径。不涉及调度、数据库格式、权限或服务接口。
+- 由 Neon 先在隔离测试项目中复现数据库已移动但结算尚未写入时的正向恢复和同一请求重放。确认红灯后复用已有会话重定位函数，为数据库预期和实际移动保留一个实现，删除不完整的元数据映射，保留原有严格相等和目录校验。使用真实服务及页面验证正常交接。禁止故意中断用户服务或复用生产项目做崩溃测试。
+
+### 恢复与交接验收
+
+- 01:28:52 核实 Sol。C209 hNnaoc 从项目快速打开表格引用，实际 read 和 work_artifact_inspect 后答 18 整车、23 散件。改名「寄存换班 209 · 分车表」并归档。01:30:18 另以正式会话创建接口和显式请求编号登记同项目会话 5H6MaP，数据库确认第六条会话拥有该创建意图。
+- 受托的 Gemini Neon · xhigh 在当前主目录实际编写测试并执行，实测 2 通过 1 失败。预期前滚一次，实际前滚 0 次且有一条目的地会话改变错误。它将提交、回滚与日志目的地校验统一到 relocatedMetadata，删除重复映射，保留比较其他元数据。修复后同三项全通过。主执行者复核差异，连同 server/project-promotion-error-contracts 重跑 9 项、119 个断言通过，后端类型检查通过。Neon 补跑 project-promotion-journal 中发布前、发布后、进程中断及释放三项，3 通过。这里的中断使用隔离项目和真实搬迁事务，在日志结算处一次性注入错误，页面只做正常操作。
+- 01:32:03 仅重启核实已空闲的本任务开发进程。36220、main-CZjH55NG.js，原库原目录。项目菜单选择转换，指定隔离父目录 swap208 和「寄存中心 208」。服务保留项目编号，六条会话目录、Mission 工作目录和创建意图均迁至新位置。01:33:45 用同一请求编号重试，成功返回原 5H6MaP。实际文件和迁移前副本逐字节相同。在归档按新项目名搜索，打开原分车表，已发引用可直接打开新位置原件。恢复后 01:34:38 再验 Sol，C210 同一会话再次读取工作簿，西台入库 38，南台损耗 5，末格 SUM(F2:F4) 为 353，混装 302 个为 16 整车余 14。
+- 从 M208 历史下载正式原件《寄存周转208.xlsx》，6221 字节与搬迁前原件逐字节相同。下载多步任务项目得到八个条目的压缩包，含表格、报告、脚本与五份任务执行资料，project/寄存周转208.xlsx 逐字节相同。子任务单独交付的链接带内部存储文件名，下载内容正确，主 Mission 下载名称正确。没有用此结果推断任意手写的外部绝对路径或其他交互式产物也可迁移。见 open208、before209、destination208、archived209、reopened210，截图目录同上。

@@ -5,6 +5,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Global } from "@/global"
 import { Database, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
+import { relocatedMetadata } from "@/session/session-relocation"
 import { Filesystem } from "@/util/filesystem"
 import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { PromotionDatabaseSnapshot, PromotionJournal } from "./promotion-journal"
@@ -116,22 +117,6 @@ export function promotionDatabaseSnapshot(projectID: string): PromotionDatabaseS
   return Database.use((db) => promotionDatabaseSnapshotInTransaction(db, projectID))
 }
 
-function mappedMetadata(
-  metadata: Record<string, unknown> | null,
-  source: string,
-  destination: string,
-): Record<string, unknown> | null {
-  if (!metadata) return metadata
-  const mission = metadata.mission
-  if (!mission || typeof mission !== "object" || Array.isArray(mission)) return metadata
-  const cwd = (mission as Record<string, unknown>).cwd
-  if (typeof cwd !== "string" || !Filesystem.contains(source, cwd)) return metadata
-  return {
-    ...metadata,
-    mission: { ...(mission as Record<string, unknown>), cwd: mappedDirectory(cwd, source, destination) },
-  }
-}
-
 export function assertJournalPaths(entry: PromotionJournal.Entry): void {
   const paths = [entry.source, entry.physicalSource, entry.quarantine, entry.staging, entry.destination]
   if (paths.some((candidate) => !path.isAbsolute(candidate))) {
@@ -192,7 +177,7 @@ export function assertDatabaseProjection(entry: PromotionJournal.Entry, side: "s
     const expectedDirectory =
       side === "source" ? session.directory : mappedDirectory(session.directory, entry.source, entry.destination)
     const expectedMetadata =
-      side === "source" ? session.metadata : mappedMetadata(session.metadata, entry.source, entry.destination)
+      side === "source" ? session.metadata : relocatedMetadata(session.metadata, entry.source, entry.destination)
     if (
       !actual ||
       !Project.samePath(actual.directory, expectedDirectory) ||

@@ -11,7 +11,11 @@ function relocatedDirectory(value: string, source: string, destination: string):
   return path.join(destination, path.relative(source, value))
 }
 
-function relocatedMetadata(metadata: Record<string, unknown> | null, source: string, destination: string) {
+export function relocatedMetadata(
+  metadata: Record<string, unknown> | null,
+  source: string,
+  destination: string,
+): Record<string, unknown> | null {
   if (!metadata) return metadata
   let next: Record<string, unknown> | undefined
   const mission = metadata.mission

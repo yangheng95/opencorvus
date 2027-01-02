@@ -463,6 +463,11 @@ write transaction 重读并核对完整 snapshot、取得 promotion fence，首�
 仍持有 exact fence 的 settled occurrence；未知路径、pre-relocation digest、generation 或双 source/quarantine
 不允许猜测所有权或删除数据。
 
+会话搬迁、回滚和启动恢复使用同一份会话元数据映射。源项目内的 Mission 工作目录
+`mission.cwd` 和创建请求记录中的 `__opencorvusCreateIntent.directory` 随项目一起搬迁。
+恢复时从搬迁前快照计算目标元数据，再逐项核对完整记录。若数据库已提交而发布日志仍待
+结算，恢复成功后使用同一请求编号与原参数重试创建会返回原会话及其新目录。
+
 ## Durable publication subject 准入
 
 `DurablePublicationStore.withSubjectLock` 以实际解析的物理 lock root 与 kind/subject 身份

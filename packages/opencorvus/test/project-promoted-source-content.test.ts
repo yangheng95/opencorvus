@@ -1,11 +1,16 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { File } from "../src/file"
 import { Instance } from "../src/project/instance"
 import { ImplicitProject } from "../src/project/implicit-project"
+import { Project } from "../src/project/project"
+import { ProjectTable } from "../src/project/project.sql"
 import { PromotionJournal } from "../src/project/promotion-journal"
+import { Session } from "../src/session"
+import { SessionTable } from "../src/session/session.sql"
+import { Database, eq } from "../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
@@ -85,4 +90,88 @@ test("a rolled back publication reads its restored source and retains the rollba
       file: source,
     })).toBe(source)
   } })
+}, 60_000)
+
+test("forward promotion recovery converges request-intent sessions and preserves createWithRequestID replay", async () => {
+  await using parent = await memoryProject("promoted-intent-recovery-parent")
+  const anonymous = await ImplicitProject.create()
+  const requestID = `promote-intent-${randomUUID()}`
+  const title = "Request Intent Session"
+  const created = await Instance.provide({
+    directory: anonymous.directory,
+    fn: () => Session.createWithRequestID({ requestID, kind: "assistant", title }),
+  })
+  expect(created.directory).toBe(anonymous.directory)
+  const storedIntentDirectory = () =>
+    Database.use((db) =>
+      db
+        .select({ metadata: SessionTable.metadata })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, created.id))
+        .get(),
+    )?.metadata?.__opencorvusCreateIntent as { directory?: string } | undefined
+  expect(storedIntentDirectory()?.directory).toBe(anonymous.directory)
+
+  const interruption = new Error("promotion interrupted after database relocation before journal commit settle")
+  const originalSettle = PromotionJournal.settle.bind(PromotionJournal)
+  let interrupted = false
+  const settleSpy = spyOn(PromotionJournal, "settle").mockImplementation(async (operationID, outcome, payload) => {
+    if (!interrupted && outcome === "committed") {
+      interrupted = true
+      throw interruption
+    }
+    return originalSettle(operationID, outcome, payload)
+  })
+  try {
+    await expect(
+      Instance.provide({
+        directory: anonymous.directory,
+        fn: () =>
+          ImplicitProject.promote({
+            project: anonymous.project,
+            name: "named intent recovery",
+            destinationParent: parent.path,
+            beforeMove: () => Instance.dispose(),
+          }),
+      }),
+    ).rejects.toBe(interruption)
+  } finally {
+    settleSpy.mockRestore()
+  }
+
+  const destination = path.join(await fs.realpath(parent.path), "named intent recovery")
+  const openEntry = await PromotionJournal.get(anonymous.project.id)
+  expect(openEntry).toEqual(
+    expect.objectContaining({
+      projectID: anonymous.project.id,
+      destination,
+      published: true,
+    }),
+  )
+  const relocatedWorktree = Database.use((db) =>
+    db
+      .select({ worktree: ProjectTable.worktree })
+      .from(ProjectTable)
+      .where(eq(ProjectTable.id, anonymous.project.id))
+      .get()?.worktree,
+  )
+  expect(relocatedWorktree).toBe(destination)
+  expect(storedIntentDirectory()?.directory).toBe(destination)
+
+  const recovered = await ImplicitProject.recoverPromotions()
+  expect(recovered).toEqual({ forward: 1, backward: 0, failures: [] })
+  expect(Project.get(anonymous.project.id)?.worktree).toBe(destination)
+  expect(await PromotionJournal.terminal(openEntry!.operationID)).toEqual(
+    expect.objectContaining({ occurrenceID: openEntry!.operationID, outcome: "committed" }),
+  )
+
+  await Instance.disposeAll()
+  await Instance.provide({
+    directory: destination,
+    fn: async () => {
+      const replayed = await Session.createWithRequestID({ requestID, kind: "assistant", title })
+      expect(replayed.id).toBe(created.id)
+      expect(replayed.directory).toBe(destination)
+    },
+  })
 }, 60_000)
