@@ -1,4 +1,6 @@
 import { parseFileReference } from "../src/utils/file-reference"
+import { markdownProjectFileReference } from "../src/utils/markdown.links"
+import { Lexer } from "marked"
 import { reviewPatch } from "../src/services/diff"
 import { setLocale } from "../src/utils/i18n"
 await setLocale("en-US")
@@ -24,7 +26,27 @@ import {
   type RightDockChatContext,
 } from "../src/services/right-dock-chat-bridge"
 
+function destination(text: string) {
+  const link = Lexer.lexInline(text).find(token => token.type === "link")
+  if (link?.type !== "link") throw new Error("Expected a project file destination")
+  return markdownProjectFileReference(link.href)
+}
+
 describe("right dock chat bridge", () => {
+  test("project file destinations retain exact names, literal escapes and source ranges", () => {
+    for (const path of ["换票改期 147/换票复核 #147.pdf", "票单.md", "收据/终审 [%23] & (终版).csv"]) {
+      expect(destination(formatFileContextForChat({ path, projectFile: true }))).toEqual({ path: "./" + path })
+    }
+    const path = "交班 #12/抄件%23.txt"
+    expect(destination(formatFileContextForChat({
+      path, projectFile: true, startLine: 3, endLine: 7, selectedText: "Notice",
+    }).split("\n")[0]!)).toEqual({ path: "./" + path, line: 3, endLine: 7 })
+    const summary = formatWorkspaceSearchResultsForChat({
+      query: "copy", fileCount: 1, matches: [{ path, lineNumber: 5, matchCount: 1, lineText: "copy" }],
+    })
+    expect(destination(summary.split("\n")[1]!)).toEqual({ path: "./" + path, line: 5 })
+  })
+
   test("file citations round-trip cursor and selection coordinates through chat", () => {
     const path = "src/lib.ts"
     expect(parseFileReference(formatFileLineReference({ path, startLine: 12, endLine: 17 })))
@@ -237,7 +259,7 @@ describe("right dock chat bridge", () => {
       query: "foo", fileCount: 1, matches: [{ path: "a\\b", lineNumber: 1, lineText: "foo foo", matchCount: 2 }],
     }).split("\n")
     expect(rows[0].match(/foo|\d+/g)).toEqual(["foo", "2", "1"])
-    expect(rows[1]).toContain("`a\\b:1`")
+    expect(destination(rows[1]!)).toEqual({ path: "./a\\b", line: 1, workbenchOnly: true })
   })
 
   test("routes same-name screenshot originals in the selected order to the active draft", () => {

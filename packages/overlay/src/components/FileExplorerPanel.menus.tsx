@@ -73,7 +73,7 @@ export function createExplorerMenus(model: FileExplorerPanelController, props: F
               dataUi="file-explorer-context-reference-chat"
               label={t("explorer.reference_in_chat")}
               onSelect={() => {
-                const formatted = formatFileContextForChat({ path: item().path })
+                const formatted = formatFileContextForChat({ path: item().path, projectFile: !options().isDirectory })
                 if (formatted) sendContextToChat(formatted)
               }}
             />

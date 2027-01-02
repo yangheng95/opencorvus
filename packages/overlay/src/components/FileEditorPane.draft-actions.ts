@@ -605,6 +605,7 @@ export function createFileDraftActions(
     const file = target()
     const filePath = file?.attachment?.filename || (file?.sourceAbsolutePath ? fileTitle() : fileLocation())
     if (!filePath) return
+    const projectFile = !!file && !file.attachment && !file.sourceAbsolutePath
     const info = selectionInfo()
     if (hasSourceSelection() && sourceTarget() !== documentChatTarget()) {
       selection.setError("document.stale")
@@ -614,12 +615,14 @@ export function createFileDraftActions(
       hasSourceSelection() && info
         ? formatFileContextForChat({
             path: filePath,
+            projectFile,
             selectedText: info.selectedText,
             startLine: info.startLine,
             endLine: info.endLine,
           })
         : file?.attachment ?? formatFileContextForChat({
             path: filePath,
+            projectFile,
             startLine: inPreview() || (textContent() && info) ? activeLineReference()?.line : undefined,
           })
     selection.setError(sendContextToChat(context) ? "" : "document.unavailable")

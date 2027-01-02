@@ -1061,6 +1061,11 @@ slashes and backslashes without any path component do not identify a file.
 File citations with a recognized extension and a valid line, column or range
 retain ordinary spaces inside the path, including repeated spaces. Other
 multiword code spans remain literal.
+When inserting a known project file from the editor, tab, Explorer or workspace
+search, the composer uses a code span only if the shared parser can identify
+the exact path. Otherwise it writes an explicit project link with the literal
+filename encoded separately from the line or range. A display title alone
+does not establish project ownership. Existing messages retain their text.
 They also retain a single slash/backslash-rooted word, and any multi-component
 token beginning with exactly one backslash, as literal code unless a recognized
 file extension or explicit cited line identifies a file. More separators in a

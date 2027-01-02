@@ -458,6 +458,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (!visibleGroups().some(group => group.matches.includes(match))) return
     const formatted = formatFileContextForChat({
       path: match.path,
+      projectFile: true,
       startLine: match.lineNumber,
       endLine: match.lineNumber,
       selectedText: match.lineText,

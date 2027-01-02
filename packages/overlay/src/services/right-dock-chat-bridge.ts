@@ -4,6 +4,8 @@ import { documentName, graphemePrefix, spreadsheetCellValueState, type DocumentS
 import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
+import { extractFileReference } from "../utils/markdown.links"
+import { markdownResourceReference } from "./artifact-export"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
 import type { ComposerAttachmentInput } from "./composer-attachment-acceptance"
@@ -13,6 +15,7 @@ const MAX_TERMINAL_LINES = 60
 
 export interface FileChatContextInput {
   path: string
+  projectFile?: boolean
   selectedText?: string
   startLine?: number
   endLine?: number
@@ -179,13 +182,24 @@ export function formatDocumentContextForChat(
   return lines.join("\n")
 }
 
+function fileCitation(path: string, location: string, projectFile: boolean): string {
+  const label = path + location
+  if (projectFile && extractFileReference(label)?.reference.path !== path) {
+    // Encode the filename before appending the line suffix. A literal # or
+    // %23 in a filename must not become a section or another file's name.
+    const destination = "./" + path.replace(/[%#?&:\\`]/g, encodeURIComponent) + location
+    return markdownResourceReference(label, destination)
+  }
+  return `\`${label.replace(/[`\r\n]/g, encodeURI)}\``
+}
+
 export function formatFileContextForChat(input: FileChatContextInput): string {
-  const normalizedPath = documentName(input.path).replace(/[`\r\n]/g, encodeURI)
+  const normalizedPath = input.projectFile ? input.path : documentName(input.path)
   if (!normalizedPath) return ""
 
   const selected = input.selectedText?.replace(/\r\n/g, "\n") ?? ""
   if (!selected.trim()) {
-    return `\`${formatFileLineReference({ ...input, path: normalizedPath })}\``
+    return fileCitation(normalizedPath, fileLocationSuffix(input), !!input.projectFile)
   }
 
   const lineRef =
@@ -197,18 +211,21 @@ export function formatFileContextForChat(input: FileChatContextInput): string {
   const lang = extToLang(normalizedPath) || ""
   const { text: body } = truncateText(selected.replace(/\n+$/, ""))
   const fence = chooseFence(body)
-  return `\`${normalizedPath}${lineRef}\`\n${fence}${lang}\n${body}\n${fence}`
+  return `${fileCitation(normalizedPath, lineRef, !!input.projectFile)}\n${fence}${lang}\n${body}\n${fence}`
 }
 
 export function formatFileLineReference(input: FileLineReferenceInput): string {
   const normalizedPath = input.path.replace(/\\/g, "/").trim()
-  if (!normalizedPath) return ""
+  return normalizedPath ? normalizedPath + fileLocationSuffix(input) : ""
+}
+
+function fileLocationSuffix(input: FileLineReferenceInput): string {
   const start = input.startLine && input.startLine > 0 ? Math.trunc(input.startLine) : undefined
   const end = input.endLine && input.endLine > 0 ? Math.trunc(input.endLine) : undefined
   const line = input.line && input.line > 0 ? Math.trunc(input.line) : undefined
-  if (start && end && end > start) return `${normalizedPath}:L${start}-L${end}`
+  if (start && end && end > start) return `:L${start}-L${end}`
   const single = start ?? line
-  return single ? `${normalizedPath}:L${single}` : normalizedPath
+  return single ? `:L${single}` : ""
 }
 
 export interface ActiveFileLineReference {
@@ -348,9 +365,9 @@ export function formatWorkspaceSearchResultsForChat(input: WorkspaceSearchSummar
   const cap = 25
   const shown = input.matches.slice(0, cap)
   const lines = shown.map((item) => {
-    const cleanPath = item.path.replace(/[`\r\n]/g, encodeURI)
+    const citation = fileCitation(item.path, `:${item.lineNumber}`, true)
     const snippet = item.lineText.replace(/\r?\n$/, "").trim()
-    return `- \`${cleanPath}:${item.lineNumber}\` — ${snippet}`
+    return `- ${citation} — ${snippet}`
   })
   const totalMatches = input.matches.reduce((sum, item) => sum + item.matchCount, 0)
   const remaining = input.matches.slice(cap).reduce((sum, item) => sum + item.matchCount, 0)

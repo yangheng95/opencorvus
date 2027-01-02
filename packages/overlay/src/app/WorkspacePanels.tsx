@@ -378,7 +378,10 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
       onReferenceTabInChat={(tab) => {
         const target = fileTargetForTab(tab.id)
         if (!target || target.attachment) return
-        const formatted = formatFileContextForChat({ path: target.sourceAbsolutePath || target.path })
+        const formatted = formatFileContextForChat({
+          path: target.sourceAbsolutePath || target.path,
+          projectFile: !target.sourceAbsolutePath,
+        })
         if (formatted) sendContextToChat(formatted)
       }}
       canRenameTerminalTab={(tab) => tab.panel === "terminal"}
