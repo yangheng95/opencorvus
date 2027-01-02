@@ -294,7 +294,7 @@ export function SessionInboxRoutes() {
       validator(
         "json",
         z.discriminatedUnion("kind", [
-          z.object({ kind: z.literal("edit"), expectedText: z.string(), text: z.string().min(1) }).strict(),
+          z.object({ kind: z.literal("edit"), expectedText: z.string(), text: z.string() }).strict(),
           z.object({
             kind: z.literal("move"),
             toIndex: z.number().int().min(0),

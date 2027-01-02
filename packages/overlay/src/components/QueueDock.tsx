@@ -28,7 +28,7 @@ export function QueueDock(props: QueueDockProps) {
   const {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, saveEdit, handleResumeAll, handleClearAll,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, canSaveEdit, saveEdit, handleResumeAll, handleClearAll,
   } = queue
 
   const tooltipInput = createTooltipInputPriority()
@@ -260,12 +260,10 @@ export function QueueDock(props: QueueDockProps) {
                       variant="ghost"
                       size="mini"
                       tone="accent"
-                      disabled={!editing()?.text.trim()}
+                      disabled={!canSaveEdit(editing())}
                       aria-disabled={anyActionBusy() || undefined}
                       aria-busy={mutatingID() === entry.id || undefined}
-                      onClick={() => {
-                        if (!anyActionBusy() && editing()?.text.trim()) void saveEdit(editing(), entryEditableText(entry))
-                      }}
+                      onClick={() => void saveEdit(editing(), entryEditableText(entry))}
                     >
                       {t("queue.save_mine")}
                     </Button>
@@ -301,7 +299,7 @@ export function QueueDock(props: QueueDockProps) {
               onKeyDown={(event) => {
                 if (isFormSubmitShortcut(event, false)) {
                   event.preventDefault()
-                  if (!conflict() && !anyActionBusy() && editing()?.text.trim()) void saveEdit(editing())
+                  if (!conflict()) void saveEdit(editing())
                 } else if (isPlainEscapeKey(event)) {
                   event.preventDefault()
                   event.stopPropagation()
@@ -439,7 +437,7 @@ export function QueueDock(props: QueueDockProps) {
                 label={t("queue.save_edit")}
                 ariaLabel={rowActionAriaLabel(t("queue.save_edit"))}
                 accent
-                disabled={!(editing()?.text.trim())}
+                disabled={!canSaveEdit(editing())}
                 busy={anyActionBusy()}
                 onClick={() => void saveEdit(editing())}
               />

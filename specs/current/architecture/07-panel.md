@@ -2758,8 +2758,10 @@ ordered file parts. File-only entries show file names in the preview.
 While editing the message text, keep the count, image previews and other
 file names visible in submission order. Duplicate names use positions among
 all attachments, including documents between images. A file-only entry starts
-with an empty editor. Saving
-changes only the instruction. Opening an image uses the same original reader
+with an empty editor. A user can add or clear its instruction while keeping
+the same ordered files. A text-only entry still needs nonblank text. These
+rules apply to Save, keyboard submission and conflict resolution.
+Opening an image uses the same original reader
 as the Composer.
 Batch capacity feedback is presented when the input is accepted, before awaiting
 its parallel uploads. The already-known file limit belongs to that input rather

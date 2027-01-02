@@ -434,11 +434,16 @@ export function createQueueState(props: QueueDockProps) {
     })
   }
 
+  function canSaveEdit(current: InboxEdit | undefined) {
+    if (!current) return false
+    const entry = entries().find((item) => item.id === current.id)
+    return Boolean(entry?.editable && (current.text.trim() || entry.attachmentCount > 0))
+  }
+
   async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
-    if (!current || expectedText === undefined || anyActionBusy()) return
+    if (!current || expectedText === undefined || anyActionBusy() || !canSaveEdit(current)) return
     const sessionID = props.sessionID
     const { id, text } = current
-    if (!text.trim()) return
     const restoreFocus = captureEditFocus(id)
     const owner = occurrence()
     const ok = await runRowAction(
@@ -598,7 +603,7 @@ export function createQueueState(props: QueueDockProps) {
   return {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, captureUnsentDiscardFocus, saveEdit, handleResumeAll, handleClearAll, clearRevision,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, captureUnsentDiscardFocus, canSaveEdit, saveEdit, handleResumeAll, handleClearAll, clearRevision,
     get list() { return list },
     set list(value: typeof list) { list = value },
     get focusEditorID() { return focusEditorID },

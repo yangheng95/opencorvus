@@ -49,6 +49,27 @@ function mockProviderModel(): Provider.Model {
   })
 }
 
+type ProcessorCreateInput = Parameters<typeof SessionProcessor.create>[0]
+
+function processorReplyWriter(input: ProcessorCreateInput) {
+  const withWrites = Session.processorWrites(input.sessionID, input.promptGenerationOwner ?? input.abort)
+  return async (text: string): Promise<void> => {
+    const now = Date.now()
+    await withWrites(() =>
+      Session.updatePart({
+        id: Identifier.ascending("part"),
+        sessionID: input.sessionID,
+        messageID: input.assistantMessage.id,
+        type: "text",
+        text,
+      }),
+    )
+    input.assistantMessage.finish = "stop"
+    input.assistantMessage.time.completed = now
+    await withWrites(() => Session.updateMessage(input.assistantMessage))
+  }
+}
+
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
@@ -127,6 +148,68 @@ describe("SessionInbox durable reducer and operations", () => {
       },
     })
   })
+
+  test.each(["assistant", "mission"] as const)(
+    "%s queue clears text on same-name multi-file entries and rejects clearing text-only entries",
+    async (kind) => {
+      await using project = await memoryProject(`inbox-clear-text-${kind}`)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const sessionID =
+            kind === "mission"
+              ? (await ensureMissionSession({
+                  missionID: "dispatch-clear-text", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+                })).id
+              : (await Session.create({ kind: "assistant", title: "Dispatch clear text" })).id
+          const files = [
+            { type: "file", mime: "text/csv", url: "/attachment/project/hedi.csv", filename: "配送单.csv", presentation: "attachment-index" },
+            { type: "file", mime: "text/csv", url: "/attachment/project/shuguang.csv", filename: "配送单.csv", presentation: "attachment-index" },
+          ] as const
+          const source = { sessionID, sourceKind: kind === "mission" ? "mission" : "user", agent: kind === "mission" ? "mission" : "chat" } as const
+          const { item } = SessionInbox.enqueue({
+            ...source, requestID: `same-name-pair-${kind}`, parts: [...files],
+            metadata: UserInputProvenance.create({ surface: "session.inbox", literalText: "" }),
+          })
+          const instruction = "另扣河堤 8 袋"
+          expect(SessionInbox.edit({ sessionID, itemID: item.id, expectedText: "", text: instruction }).item.parts)
+            .toEqual([{ type: "text", text: instruction }, ...files])
+          expect(() => SessionInbox.edit({ sessionID, itemID: item.id, expectedText: "", text: "" }))
+            .toThrow(SessionInbox.EditConflictError)
+
+          const cleared = SessionInbox.edit({ sessionID, itemID: item.id, expectedText: instruction, text: "" })
+          expect(cleared.item).toMatchObject({ id: item.id, parts: [...files], textPreview: "", editable: true, attachmentCount: 2 })
+          expect(UserInputProvenance.read(cleared.item.metadata)).toMatchObject({ surface: "session.inbox", literalText: "" })
+          const editedEvents = Database.use((db) => db.select().from(SessionInboxEventTable)
+            .where(and(eq(SessionInboxEventTable.session_id, sessionID), eq(SessionInboxEventTable.kind, "edited"))).all())
+          expect(editedEvents.at(-1)?.payload).toEqual({ itemID: item.id, parts: [...files] })
+          expect(SessionInbox.view(sessionID).nextTurn[0]).toMatchObject({
+            id: item.id, parts: [...files], textPreview: "", editable: true, attachmentCount: 2,
+          })
+          for (const retryText of ["", "  \n\t "]) {
+            expect(SessionInbox.edit({ sessionID, itemID: item.id, expectedText: instruction, text: retryText }).view.revision)
+              .toBe(cleared.view.revision)
+          }
+
+          const literal = "  二班核对\n保留首尾空白  "
+          expect(SessionInbox.edit({ sessionID, itemID: item.id, expectedText: "", text: literal }).item.parts)
+            .toEqual([{ type: "text", text: literal }, ...files])
+          const blankCleared = SessionInbox.edit({ sessionID, itemID: item.id, expectedText: literal, text: " \n\t " })
+          expect(blankCleared.item).toMatchObject({ id: item.id, parts: [...files], textPreview: "", editable: true, attachmentCount: 2 })
+          expect(SessionInbox.edit({ sessionID, itemID: item.id, expectedText: literal, text: "" }).view.revision)
+            .toBe(blankCleared.view.revision)
+
+          const textOnly = SessionInbox.enqueue({ ...source, requestID: `text-only-${kind}`, parts: [{ type: "text", text: "纯文字待发" }] })
+          for (const blank of ["", "   "]) {
+            expect(() => SessionInbox.edit({ sessionID, itemID: textOnly.item.id, expectedText: "纯文字待发", text: blank }))
+              .toThrow(SessionInbox.EditUnsupportedError)
+          }
+          expect(SessionInbox.view(sessionID).nextTurn.find((entry) => entry.id === textOnly.item.id)?.parts)
+            .toEqual([{ type: "text", text: "纯文字待发" }])
+        },
+      })
+    },
+  )
 
   test("enforces requestID idempotency, edit/reorder/remove/clear, one-send-one-turn claiming, and dead-owner recovery", async () => {
     await using project = await memoryProject()
@@ -250,8 +333,9 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         const release = Promise.withResolvers<void>()
         const inputs: string[] = []
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((input) =>
-          withPreparedProcessorStep(async ({ abort }) => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((input) => {
+          const writeReply = processorReplyWriter(input)
+          return withPreparedProcessorStep(async ({ abort }) => {
             const messages = await Session.messages({ sessionID: session.id })
             const text = messages.findLast((m) => m.info.role === "user")!.parts.find((p) => p.type === "text")!.text
             inputs.push(text)
@@ -260,19 +344,10 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
               await release.promise
               abort.throwIfAborted()
             }
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: input.assistantMessage.id,
-              type: "text",
-              text: `reply to ${text}`,
-            })
-            input.assistantMessage.finish = "stop"
-            input.assistantMessage.time.completed = Date.now()
-            await Session.updateMessage(input.assistantMessage)
+            await writeReply(`reply to ${text}`)
             return "stop" as const
-          }),
-        ))
+          })
+        }))
         try {
           const enqueue = (text: string) =>
             SessionInboxRunner.enqueueAndWake({ ...target, model: testModel, parts: [{ type: "text", text }] })
@@ -439,8 +514,9 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           turn3Started = resolve
         })
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
-          withPreparedProcessorStep(async (processInput) => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) => {
+          const writeReply = processorReplyWriter(createInput)
+          return withPreparedProcessorStep(async (processInput) => {
             callCount += 1
             const messages = await Session.messages({ sessionID: session.id })
             const lastUser = messages.findLast((m) => m.info.role === "user")!
@@ -474,20 +550,10 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
               })
             }
 
-            const now = Date.now()
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: createInput.assistantMessage.id,
-              type: "text",
-              text: `reply-${callCount}:${text}`,
-            })
-            createInput.assistantMessage.finish = "stop"
-            createInput.assistantMessage.time.completed = now
-            await Session.updateMessage(createInput.assistantMessage)
+            await writeReply(`reply-${callCount}:${text}`)
             return "stop" as const
-          }),
-        ))
+          })
+        }))
 
         try {
           // 1. Enqueue Turn 1 into idle Session -> starts draining immediately.
@@ -623,27 +689,18 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           })
         })
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
-          withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) => {
+          const writeReply = processorReplyWriter(createInput)
+          return withPreparedProcessorStep(async () => {
             callCount += 1
             if (callCount === 1) {
               turn1Started()
               await turn1Gate
             }
-            const now = Date.now()
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: createInput.assistantMessage.id,
-              type: "text",
-              text: `handoff-reply-${callCount}`,
-            })
-            createInput.assistantMessage.finish = "stop"
-            createInput.assistantMessage.time.completed = now
-            await Session.updateMessage(createInput.assistantMessage)
+            await writeReply(`handoff-reply-${callCount}`)
             return "stop" as const
-          }),
-        ))
+          })
+        }))
 
         try {
           SessionInboxRunner.enqueueAndWake({
@@ -666,14 +723,24 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
 
           releaseTurn1()
           await SessionInboxRunner.waitForDrainForTest(session.id)
+          await SessionPrompt.waitForFinish(session.id, session.directory)
 
+          // Ordinary stop-drain publishes the final occurrence's idle status before
+          // beginTermination/finish releases durable execution ownership; activity
+          // settles to idle and clears steer once owner release completes.
           expect(observedOnLifecycleEvents).toEqual([
             { lifecycle: "streaming", activity: "active" },
             { lifecycle: "idle", activity: "active" },
             { lifecycle: "streaming", activity: "active" },
-            { lifecycle: "idle", activity: "idle" },
+            { lifecycle: "idle", activity: "active" },
           ])
           expect(resolveSessionActivityStatus(session.id)).toBe("idle")
+          expect(SessionInbox.view(session.id)).toMatchObject({
+            nextTurn: [],
+            nextStep: [],
+            parked: false,
+            capabilities: { steer: false },
+          })
         } finally {
           unsubscribe()
           releaseTurn1()
@@ -703,28 +770,19 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         })
         const activityDuringAccept: string[] = []
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
-          withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) => {
+          const writeReply = processorReplyWriter(createInput)
+          return withPreparedProcessorStep(async () => {
             callCount += 1
             activityDuringAccept.push(resolveSessionActivityStatus(session.id))
             if (callCount === 1) {
               turn1Started()
               await turn1Gate
             }
-            const now = Date.now()
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: createInput.assistantMessage.id,
-              type: "text",
-              text: `reply-${callCount}`,
-            })
-            createInput.assistantMessage.finish = "stop"
-            createInput.assistantMessage.time.completed = now
-            await Session.updateMessage(createInput.assistantMessage)
+            await writeReply(`reply-${callCount}`)
             return "stop" as const
-          }),
-        ))
+          })
+        }))
 
         try {
           const turn1Promise = SessionPrompt.prompt({
@@ -808,7 +866,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         })
 
         const observedOnLifecycle: Array<{ lifecycle: string; activity: string }> = []
-        const observedOnInbox: Array<{ pending: number; activity: string }> = []
+        const observedOnInbox: Array<{ pending: number; steer: boolean; activity: string }> = []
         const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
           if (event.properties.sessionID !== session.id) return
           observedOnLifecycle.push({
@@ -820,32 +878,24 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           if (event.properties.sessionID !== session.id) return
           observedOnInbox.push({
             pending: event.properties.view.nextTurn.length + event.properties.view.nextStep.length,
+            steer: event.properties.view.capabilities.steer,
             activity: resolveSessionActivityStatus(session.id),
           })
         })
 
         // Match real SessionProcessor.process() which returns "continue" on normal finish="stop" turns.
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
-          withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) => {
+          const writeReply = processorReplyWriter(createInput)
+          return withPreparedProcessorStep(async () => {
             callCount += 1
             if (callCount === 1) {
               turn1Started()
               await turn1Gate
             }
-            const now = Date.now()
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: createInput.assistantMessage.id,
-              type: "text",
-              text: `continue-reply-${callCount}`,
-            })
-            createInput.assistantMessage.finish = "stop"
-            createInput.assistantMessage.time.completed = now
-            await Session.updateMessage(createInput.assistantMessage)
+            await writeReply(`continue-reply-${callCount}`)
             return "continue" as const
-          }),
-        ))
+          })
+        }))
 
         try {
           const turn1Promise = SessionPrompt.prompt({
@@ -878,7 +928,15 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             { lifecycle: "streaming", activity: "active" },
             { lifecycle: "idle", activity: "idle" },
           ])
-          expect(observedOnInbox.every((entry) => entry.activity === "active")).toBe(true)
+          // Active handoff emits enqueue/claim/admit views while active and steerable;
+          // enterStandby then clears execution ownership to idle before publishing the
+          // final empty-queue view that withdraws steer.
+          expect(observedOnInbox).toEqual([
+            { pending: 1, steer: true, activity: "active" },
+            { pending: 0, steer: true, activity: "active" },
+            { pending: 0, steer: true, activity: "active" },
+            { pending: 0, steer: false, activity: "idle" },
+          ])
           expect(resolveSessionActivityStatus(session.id)).toBe("idle")
         } finally {
           unsubStatus()
@@ -913,8 +971,10 @@ test("a successful retry releases two next_turn items to the same prompt owner",
     const replies: string[] = []
     const owners = new Set<AbortSignal>()
     const complete = Promise.withResolvers<void>()
-    using processor = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep(({ assistantMessage: reply, abort }) =>
-      withPreparedProcessorStep(async () => {
+    using processor = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) => {
+      const writeReply = processorReplyWriter(createInput)
+      const { assistantMessage: reply, abort } = createInput
+      return withPreparedProcessorStep(async () => {
         owners.add(abort)
         const parts = await MessageStore.parts(reply.parentID)
         const input = parts.find(part => part.type === "text" && part.kind !== "context")
@@ -925,14 +985,11 @@ test("a successful retry releases two next_turn items to the same prompt owner",
             SessionInbox.enqueue({ sessionID, lane: "next_turn", model: testModel, parts: [{ type: "text", text }] }, { wakeup: true })
           }
         }
-        await Session.updatePart({ type: "text", id: Identifier.ascending("part"), messageID: reply.id, sessionID, text: "Reply " + input.text })
-        reply.finish = "stop"
-        reply.time.completed = Date.now()
-        await Session.updateMessage(reply)
+        await writeReply("Reply " + input.text)
         if (replies.length === 3) complete.resolve()
         return "stop"
-      }),
-    ))
+      })
+    }))
     const first = await SessionLoop.loop({ sessionID, reply_to_message_id: user.id, retry_failed_reply: true })
     expect(first.info).toMatchObject({ parentID: user.id, finish: "stop" })
     await complete.promise

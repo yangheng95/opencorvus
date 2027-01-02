@@ -270,13 +270,7 @@ export namespace SessionInbox {
     expectedText: string
     text: string
   }): { item: Entry; view: View } {
-    if (!input.text.trim()) {
-      throw new EditUnsupportedError({
-        sessionID: input.sessionID,
-        itemID: input.itemID,
-        message: "Edited queue message must include non-whitespace text",
-      })
-    }
+    const text = input.text.trim() ? input.text : ""
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
       const queue = positionsForUpdate(db, input.sessionID)
@@ -299,10 +293,29 @@ export namespace SessionInbox {
           message: "Inline editing requires a single user text block or a file-only user message",
         })
       }
+      // An edited event replaces the entire message on replay. Replace or remove
+      // only the contiguous user text range and carry every original file in order.
+      const nextParts = [...target.parts]
+      const first = nextParts.find((part) => part.type === "text")
+      const textCount = nextParts.length - target.attachmentCount
+      if (text) {
+        nextParts.splice(first ? nextParts.indexOf(first) : 0, textCount, {
+          ...first, type: "text", text,
+        })
+      } else if (first) {
+        nextParts.splice(nextParts.indexOf(first), textCount)
+      }
+      if (!hasPartsContent(nextParts)) {
+        throw new EditUnsupportedError({
+          sessionID: input.sessionID,
+          itemID: input.itemID,
+          message: "Edited queue message must include non-whitespace text or an attachment",
+        })
+      }
       // Compare only this item's literal text. Moving it or editing a sibling
       // changes the queue revision without changing the editor's base.
       const saved = literalText(target.parts)
-      if (saved === input.text) return { item: target, view: buildViewInTransaction(db, current, active) }
+      if (saved === text) return { item: target, view: buildViewInTransaction(db, current, active) }
       if (saved !== input.expectedText) {
         throw new EditConflictError({
           sessionID: input.sessionID,
@@ -310,13 +323,6 @@ export namespace SessionInbox {
           message: "The queued message changed. Review the saved text before editing again.",
         })
       }
-      // An edited event replaces the entire message on replay. Replace only
-      // the contiguous user text range and carry every original file in order.
-      const nextParts = [...target.parts]
-      const first = nextParts.find((part) => part.type === "text")
-      nextParts.splice(first ? nextParts.indexOf(first) : 0, nextParts.length - target.attachmentCount, {
-        ...first, type: "text", text: input.text,
-      })
       appendEvent(db, queue, "edited", {
         itemID: input.itemID,
         parts: nextParts,

@@ -138215,7 +138215,6 @@
                         "type": "string"
                       },
                       "text": {
-                        "minLength": 1,
                         "type": "string"
                       }
                     },
