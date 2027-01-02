@@ -1098,3 +1098,25 @@
 - 20:02:28 仅在两个本次验收项目新增合成的 .opencorvus/mission-skills/studio-packs-178，两个包分别有 SKILL.md 和 supply.txt。591a98 从全局搜索 Mission Skills，按 Project 筛选，详情为南门陶艺，核实来源，点 Copy invocation。20:03:15 预检 Sol，普通 Work 首页粘贴实际复制的 @mission("studio-packs-178") 指令及报名 43 人。直达多步任务 twOR5U，实际两次 mission_skill 读取到南门陶艺和每包 4 人、13 元、另备 2 包。复核后仅同意本次结项，11 + 2 包计 169 元。见 skill-scope、south-skill-final。
 - 切到 e019f8 的 Work Mission，手输 @studio 出现北台木工和 Research Studio，点前者，20:04:24 复核 Sol，附相同请求后发送。任务 7WLb0q 的两次 mission_skill 实际读到北台木工、每包 6 人、19 元、另备 1 包。单次同意本次结项，8 + 1 包计 171 元。两任务原始用户正文完全相同，实际均 gpt-6.1-sol，工具与最终消息分别完成并 stop。见 north-menu、north-skill-final。看板搜索 M179，两个项目带各自标识和结果。搜索 M179 黏土只保留南门，按下方向键和回车到 twOR5U，返回仍保留条件。最后在 21951 留双项目查询。截图 M179-board。
 - 20:03:23 上轮修复 1fa58bb27 已推送 main。提交树文档检查 487 项、29 组，9 项类型任务与拓扑检查通过。共享工作目录两处并行接口变动仍在，未纳入本次。两轮证据在本机临时目录 oc-journey-01a2c81c/reopen151/pricing177。此次只验本地登记、交付复核、分支、设置和项目技能路径。真实对外通道收发、用户现用浏览器及桌面独占入口均未作验收。继续轮换尚未实测入口，不作整体无缺陷结论。
+
+## 第 149 轮 · 从宣讲会原始幻灯片交付分场备货单
+
+### Recall
+
+- 延续「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」「不要用6.2 astra.用6.1 sol」。仅用获准的 openai/gpt-6.1-sol 与本机配套模型目录和凭据，真实提交前查连接、投影与实际请求标识。用户可见的隔离开发版 /ui，手动点选、截图和目视核对，无界面自动化。沿用前期用例设计中的同名版本和真实交付，不另委托。上一轮有实质进展，20:15:45 主线和上游 e02b28e53 一致，16 项并行差异、两项未跟踪内容保持原样，21951 服务 69432，页面 6，main-C616CsMV.js。
+- 已读 04-extensions 原件检查和交付、07-panel 原始文档预览、原件下载和讲者备注，前期演示产物、普通 Word 原件、批注与双表重建回读。查 OfficePreview、文档选区、附件引用、work-artifact 工具、presentation.inspect、office-package-inspection、office-runtime-base、原生进程、author/validate/delivery 和聚焦原件检查用例。已安装的 python-pptx 1.0.2 默认演示文稿含 presProps、viewProps、打印设置和缩略图。原件检查和生成共用同一部件范围，可能使真实用户无法基于可预览的文件工作，实际失败位置未知。
+- 先用独立文件库在隔离数据目录准备两份同名三页演示文稿，页内表格和备注给出互补信息。工作模式 Chat 从原件读出修正数，Mission 用另一份原件形成可下载的分场明细，按原始输入独立算出期望。实测草稿和消息预览、页面导航、附注、下载和交付。若失败，先回读真实消息和原生工具输入输出、排查各调用者和相关历史决策，补齐影响、范围和修复方案再改。验收包含原始文件逐字节核对、原生正向服务测试及修后在真实页面重复两项任务。
+
+### 原件阻断与修改方案
+
+- 20:17:34 用 python-pptx 准备同名三页文件，独立重开周三版，第二页表格 62、73，首张无备注，第二页签批 BH-26 加 11，第三页退 9，箱容 15。周五版 84、71，JW-58 加 17、退 13，箱容 18。可见页从 591a98 的 Work 首页上传周三版，第二页缩略图和下一页按钮可读两次修正。20:18:10 连接和模型均核实为 Sol。C180 hT1RO9 唯一上传的 37373 字节与合成原件逐字节一致。真实 work_artifact_inspect 的 profile 为 office.presentation@1，state.failure.message 明确为 unsupported create-only OOXML part: ppt/presProps.xml。展开失败步骤和已发附件回到第二页，表格和备注与红色失败同时可见，见 roadshow180/source-page2.jpg、before.jpg 和 inbox-before.jpg。上传、可视阅读和推理服务均正常。
+- 调用链为 work-artifact → inspectWorkArtifactPresentation → inspectPptxPackage → inspectOfficePackage → 独立检查进程。演示原件路径未传入已有的原件检查用途，和作者、验证、交付、资格检查共用了仅生成部件清单。在原生读表和备注之前已拒绝文件。核实两原件含 ppt/presProps.xml、ppt/viewProps.xml、ppt/printerSettings/printerSettings1.bin 和 docProps/thumbnail.jpeg，前三者在 presentation.xml.rels 有内置关系，打印设置是该生成器默认的二进制打印参数。单改提示词或略过首个属性仍会阻断。
+- 全仓检索检查入口、读取用途、终端和服务二进制共用的受限进程、发布资格脚本、原件与生成用例、12 月演示原件记录与 04-extensions。方案仅在读取上传幻灯片时传递既有 inspect 用途，允许上述两项属性、规范编号的打印参数及缩略图。缩略图沿用原有图片限额和解析，参数按普通有界二进制部件只读，不打印。包扩展量、路径、关系、宏和文档类型等现行检查保留。生成、再校验及交付准入保持原样。风险为将原件许可扩散到生成路径，直接测两种用途。无新消息、路由、语言、配置、调度和存储格式变更，不动客户端预览器。将本次合成原件作为服务层输入，用实际原生检查器确认备注页序和表格内容，回到隔离可见客户端复验原会话和跨项目任务。
+
+### 实施、原会话续办和交付
+
+- 仅在上传演示文稿检查入口开启 inspect。检查器在此用途允许上述部件并共用缩略图的有界解析。未更改应用预览、生成或交付路径。采用本轮合成周三原件和真实工作区原生读取作服务级回归。20:21:14 改动前演示检查因 presProps 失败，创作合同返回预期错误。修后首次实际返回 3 页、两条对应备注和完整表格，测试中的嵌套匹配未正确核对单元格。按实际页结构直接断言全部单元格。20:22:38 服务端类型检查通过，20:23:07 在 packages/opencorvus 执行 bun test ./test/work-artifact/presentation-readback.test.ts ./test/work-artifact/office-document-readback.test.ts ./test/work-artifact/office-workbook-comments.test.ts，9 项通过。20:21:44 共享工作区 bun run docs:check 仍因并行 /vcs/stage 和 /experimental/workspace/{id} 变更与网站文档不一致失败，提交树另核。
+- 从隐藏标签核实并关闭上轮自己开的空闲 price.py 检查终端，核对服务身份、三个项目会话和终端、全实例输入占用为空，只更新 21951 开发服务，20:24:02 进程 68444，前端版本保持不变。20:24:11 复核模型配置、目录、真实连接和请求目标，原 Chat 直接追问，未重新添加文件。两次原件检查的 source_url 均为第一条消息附件。修后结果含 49 个部件、3 页、首张空备注和另两张签批及退回、第二页两条表格记录。消息中的原件下载与输入逐字节相同。翻到底端对照正文与原表，周三签批 BH-26，柳岸 73 份 5 箱尾 13、石桥 64 份 5 箱尾 4，合计 137 份 10 箱。见 chat-recovered、chat-verified。
+- 切到 e019f8 的 Work Mission，通过实际上传和向右方向键翻页核对周五版、JW-58 与退 13 的末张，20:25:44 复核 Sol。M180 VDKCgF 的实际用户附件 37367 字节与周五原件相同，读取 3 页和两处不同备注。只单次同意创建巡展发运180.csv。20:26:54 从 PowerPoint 独立重新解析表格、备注、箱容并和逗号分隔值文件逐行核算，101、58 份分装 6、4 箱，尾箱 11、4，合计 159 份。见 mission-input。
+- 观察到结项参数在 50 字符停顿。即时核查 03-control、processor-stream-chunks、processor-provider-step、processor-stream-attempt、processor-attempts、LLMActivity、activity-policy、provider-activity-facts 与控制记录。Chat、Mission、子任务共用会话流式处理，未验证的参数草稿不提交工具调用，重试前清理。正常与中断分别由活动回执、尝试清理和拥有者恢复路径处理。本次在前次读取结束后，只有该会话有活动输入，服务为 streaming，session_event 停在 29，未出现提前完成。服务日志中该活动最后一次工具输入增量为 20:26:49.515，之后实际重试分类 network，退避约 1107 毫秒。持久记录同一活动两次尝试、结局 done，20:29:26 首次形成结项调用，20:29:42 核准一次，20:29:43 有其结果。全轮一次写入、两次读回和一次结项，流式最终 stop。此次未发生重启恢复或新的排队调度异常，无法仅凭 network 确定断点或与先前代理重置同因。未修改超时、重试或终态逻辑。见 mission-stream、mission-completed。
+- 回复下载实取 199 字节与磁盘文件逐字节一致，Space 中按来源和表格查看，按「石桥 JW-58」筛到 1/3。产物下载及筛选时的阅读器下载都与原件逐字节一致，符合界面原顺序全表说明。点击 Quote in chat to continue，回到已完成的原 Mission，待发附件可看 3 行。20:32:05 重新核实 Sol，续办 M181 附件同为原 199 字节。柳岸转 11 给石桥后，90、69 份需 5、4 箱，末箱实装 18、15，节省 1 箱。只批准本次完成，原文件未变，读取与结项各一次，20:32:55 最后一条消息 stop，活动输入已释放。见 space-original、space-filter、mission-follow-draft、mission-follow-result。证据存于本机临时目录 oc-journey-01a2c81c/reopen151/roadshow180。本轮限上述合成原件及交付，未覆盖其他制作用途、含外部关系或嵌入多媒体等复杂原件。

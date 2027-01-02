@@ -251,6 +251,7 @@ export async function inspectOfficePackageUnsafe(
     const workbook = format === "xlsx" && readback ? workbookIndex() : undefined
     const notes = workbook && readback === "inspect" ? worksheetCommentIndex() : undefined
     const wordSource = format === "docx" && readback === "inspect"
+    const presentationSource = format === "pptx" && readback === "inspect"
     const storedFunctions = format === "xlsx" ? new Map<string, number>() : undefined
     let uncompressedBytes = 0
     for (const entry of entries) {
@@ -271,10 +272,16 @@ export async function inspectOfficePackageUnsafe(
       }
       normalizedNames.add(normalizedName)
       if (entry.encrypted) throw new Error(`Office package contains an encrypted ZIP entry: ${name}`)
-      const thumbnail = wordSource && /^docProps\/thumbnail\.(?:png|jpe?g)$/i.test(name)
+      const thumbnail = (wordSource || presentationSource) && /^docProps\/thumbnail\.(?:png|jpe?g)$/i.test(name)
       const supportedPart =
         format === "pptx"
-          ? isSupportedCreatedPptxPart(name)
+          ? isSupportedCreatedPptxPart(name) ||
+            thumbnail ||
+            (presentationSource && (
+              name === "ppt/presProps.xml" ||
+              name === "ppt/viewProps.xml" ||
+              /^ppt\/printerSettings\/printerSettings[1-9][0-9]*\.bin$/.test(name)
+            ))
           : format === "xlsx"
             ? isSupportedCreatedWorkbookPart(name) || (notes && isWorksheetCommentPart(name))
             : name === "[Content_Types].xml" ||

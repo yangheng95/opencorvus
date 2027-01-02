@@ -115,7 +115,7 @@ type PptxInspection = {
 
 export async function inspectPptxPackage(
   bytes: Buffer,
-  options: { abort?: AbortSignal; timeoutMs?: number } = {},
+  options: { abort?: AbortSignal; timeoutMs?: number; readback?: "inspect" } = {},
 ): Promise<PptxInspection> {
   const { unitCount, ...inspection } = await inspectOfficePackage(bytes, "pptx", options)
   return { ...inspection, slideCount: unitCount }
@@ -147,6 +147,7 @@ export async function inspectWorkArtifactPresentation(input: {
     maxBytes: OFFICE_PROFILE_LIMITS.inputBytes,
   })
   const inspection = await inspectPptxPackage(snapshot.bytes, {
+    readback: "inspect",
     abort: input.abort,
     timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
   })

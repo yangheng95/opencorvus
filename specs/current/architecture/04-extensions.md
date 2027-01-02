@@ -1086,6 +1086,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   包括从 1 起算的表、行、单元格和段落。保留未定位的意见，不按相同正文或序号猜测归属。
   这些部件与正文共用包限额、文本和关系检查，缩略图按包内图片检查。
   原件读取与创作、交付校验的用途由调用方指定，创作与交付仍遵循生成格式的部件范围。
+  PowerPoint 原件检查同样使用 inspect 用途，允许演示属性、视图属性、编号的打印设置和文档缩略图。
+  属性按既有 XML 约束读取，打印参数按包内二进制部件限额读取，缩略图经过图片检查。
+  这些原件部件不进入创作、校验或交付的许可范围。
   PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，
   通过唯一原生get根路径/depth2读取presentation、slide及element的path/text/format，
   返回实际原件content及既有包摘要，路径可直接定位原生检查问题，格式保留原生几何和字号。
