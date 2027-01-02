@@ -50,6 +50,13 @@ export function OfficePreview(
     finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
   } = state
   const overviewVisible = () => overview() && !compactFind()
+  const findStatus = () => {
+    if (findFailed()) return t("artifact.file.find_failed")
+    if (!query().trim()) return ""
+    const match = result()
+    if (!match) return t("artifact.file.find_pending")
+    return match.total ? formatDocumentFindCount(match.current, match.total) : t("artifact.file.find_empty")
+  }
   createEffect(() => {
     props.onStageReady?.(ready() && !error() ? state.host : undefined)
   })
@@ -255,15 +262,7 @@ export function OfficePreview(
               onClear={() => setQuery("")}
             />
             <span class="office-preview__find-status" role="status">
-              {findFailed()
-                ? t("artifact.file.find_failed")
-                : !query().trim()
-                  ? ""
-                  : !result()
-                    ? t("artifact.file.find_pending")
-                    : result()!.total
-                      ? formatDocumentFindCount(result()!.current, result()!.total)
-                      : t("artifact.file.find_empty")}
+              {findStatus()}
             </span>
             <div class="office-preview__group">
               <DocumentMatchButtons disabled={!result()?.total} step={nextMatch} />
