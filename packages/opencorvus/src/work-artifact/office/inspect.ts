@@ -30,7 +30,7 @@ export async function inspectOfficeArtifact(input: Operation) {
     maxBytes: limits.inputBytes,
   })
   const inspected = await inspectOfficePackage(snapshot.bytes, format(parsed.profile), {
-    workbookReadback: parsed.profile === "office.spreadsheet@1" ? "inspect" : undefined,
+    readback: "inspect",
     abort: input.abort,
     timeoutMs: limits.parserWallClockMs,
   })

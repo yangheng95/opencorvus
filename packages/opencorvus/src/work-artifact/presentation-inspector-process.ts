@@ -1,5 +1,5 @@
 import { inspectOfficePackageUnsafe } from "./office-runtime-base"
-import { WorkbookReadback } from "./office-package-inspection"
+import { OfficeReadback } from "./office-package-inspection"
 
 if (process.env.OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR !== "1") {
   throw new Error("Work Artifact inspector process requires internal authority")
@@ -19,7 +19,7 @@ try {
   process.stdout.write(
     `${JSON.stringify({ ok: true, value: await inspectOfficePackageUnsafe(
       Buffer.concat(chunks, bytes), format,
-      WorkbookReadback.optional().parse(process.env.OPENCORVUS_INTERNAL_WORK_ARTIFACT_WORKBOOK || undefined),
+      OfficeReadback.optional().parse(process.env.OPENCORVUS_INTERNAL_WORK_ARTIFACT_READBACK || undefined),
     ) })}\n`,
   )
 } catch (error) {

@@ -25,7 +25,7 @@ import {
 import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manifest"
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import {
-  MAX_IMAGE_BYTES, OfficePackageInspection, inspectOfficePackageUnsafe as inspectPackage, type WorkbookReadback,
+  MAX_IMAGE_BYTES, OfficePackageInspection, inspectOfficePackageUnsafe as inspectPackage, type OfficeReadback,
 } from "./office-package-inspection"
 export * from "./office-runtime-result"
 
@@ -440,15 +440,15 @@ export function createOfficeRunner(
 export async function inspectOfficePackageUnsafe(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  workbookReadback?: WorkbookReadback,
+  readback?: OfficeReadback,
 ): Promise<OfficePackageInspection> {
-  return inspectPackage(assertSafeImageBytes, bytes, format, workbookReadback)
+  return inspectPackage(assertSafeImageBytes, bytes, format, readback)
 }
 
 export async function inspectOfficePackage(
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  options: { abort?: AbortSignal; timeoutMs?: number; workbookReadback?: WorkbookReadback } = {},
+  options: { abort?: AbortSignal; timeoutMs?: number; readback?: OfficeReadback } = {},
 ): Promise<OfficePackageInspection> {
   const timeoutMs = Math.min(
     options.timeoutMs ?? OFFICE_PROFILE_LIMITS.parserWallClockMs,
@@ -463,10 +463,10 @@ export async function inspectOfficePackage(
     env: {
       OPENCORVUS_INTERNAL_WORK_ARTIFACT_INSPECTOR: "1",
       OPENCORVUS_INTERNAL_WORK_ARTIFACT_FORMAT: format,
-      OPENCORVUS_INTERNAL_WORK_ARTIFACT_WORKBOOK: options.workbookReadback ?? "",
+      OPENCORVUS_INTERNAL_WORK_ARTIFACT_READBACK: options.readback ?? "",
     },
     timeoutMs,
-    maxOutputBytes: options.workbookReadback ? OFFICE_PROFILE_LIMITS.outputBytes : 1024 * 1024,
+    maxOutputBytes: format === "xlsx" && options.readback ? OFFICE_PROFILE_LIMITS.outputBytes : 1024 * 1024,
     input: (async function* () {
       yield bytes
     })(),

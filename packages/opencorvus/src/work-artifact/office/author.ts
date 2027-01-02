@@ -47,7 +47,7 @@ export async function authorOfficeArtifact(input: Operation) {
       )
       const bytes = await readBoundedFile(output, profile.limits.inputBytes, "authored Office file", input.abort)
       const inspected = await inspectOfficePackage(bytes, format(plan.profile), {
-        workbookReadback: plan.profile === "office.spreadsheet@1" ? "author" : undefined,
+        readback: "author",
         abort: input.abort,
         timeoutMs: requireOperationBudget(deadline, profile.limits.wallClockMs, input.abort),
       })

@@ -119,8 +119,8 @@ async function inspectEmbeddedWorkbook(bytes: Buffer, addExpandedBytes: (bytes: 
   }
 }
 
-export const WorkbookReadback = z.enum(["inspect", "author"])
-export type WorkbookReadback = z.infer<typeof WorkbookReadback>
+export const OfficeReadback = z.enum(["inspect", "author"])
+export type OfficeReadback = z.infer<typeof OfficeReadback>
 
 export const OfficePackageInspection = z.object({
   unitCount: z.number(),
@@ -235,7 +235,7 @@ export async function inspectOfficePackageUnsafe(
   assertSafeImageBytes: (bytes: Buffer, label: string) => Promise<void>,
   bytes: Buffer,
   format: "pptx" | "docx" | "xlsx",
-  workbookReadback?: WorkbookReadback,
+  readback?: OfficeReadback,
 ): Promise<OfficePackageInspection> {
   if (bytes.byteLength > OFFICE_PROFILE_LIMITS.inputBytes)
     throw new Error(`Office package exceeds ${OFFICE_PROFILE_LIMITS.inputBytes} bytes`)
@@ -247,8 +247,9 @@ export async function inspectOfficePackageUnsafe(
     }
     const names = new Set<string>()
     const normalizedNames = new Set<string>()
-    const workbook = format === "xlsx" && workbookReadback ? workbookIndex() : undefined
-    const notes = workbook && workbookReadback === "inspect" ? worksheetCommentIndex() : undefined
+    const workbook = format === "xlsx" && readback ? workbookIndex() : undefined
+    const notes = workbook && readback === "inspect" ? worksheetCommentIndex() : undefined
+    const wordSource = format === "docx" && readback === "inspect"
     const storedFunctions = format === "xlsx" ? new Map<string, number>() : undefined
     let uncompressedBytes = 0
     for (const entry of entries) {
@@ -269,6 +270,7 @@ export async function inspectOfficePackageUnsafe(
       }
       normalizedNames.add(normalizedName)
       if (entry.encrypted) throw new Error(`Office package contains an encrypted ZIP entry: ${name}`)
+      const thumbnail = wordSource && /^docProps\/thumbnail\.(?:png|jpe?g)$/i.test(name)
       const supportedPart =
         format === "pptx"
           ? isSupportedCreatedPptxPart(name)
@@ -278,6 +280,12 @@ export async function inspectOfficePackageUnsafe(
               name === "_rels/.rels" ||
               /^docProps\/(?:app|core|custom)\.xml$/.test(name) ||
               /^word\/(?:document|styles|settings|fontTable|webSettings|numbering|footnotes)\.xml$/.test(name) ||
+              (wordSource && (
+                name === "word/stylesWithEffects.xml" ||
+                /^customXml\/item(?:Props)?[1-9][0-9]*\.xml$/.test(name) ||
+                /^customXml\/_rels\/item[1-9][0-9]*\.xml\.rels$/.test(name)
+              )) ||
+              thumbnail ||
               /^word\/(?:header|footer)[1-9][0-9]*\.xml$/.test(name) ||
               /^word\/_rels\/(?:(?:header|footer)[1-9][0-9]*|footnotes)\.xml\.rels$/.test(name) ||
               /^word\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
@@ -295,7 +303,7 @@ export async function inspectOfficePackageUnsafe(
       const isXml = /\.(xml|rels|vml)$/i.test(name)
       const entryLimit = isXml
         ? MAX_XML_PART_BYTES
-        : /^(?:ppt\/|word\/)?media\//.test(name)
+        : thumbnail || /^(?:ppt\/|word\/)?media\//.test(name)
           ? MAX_IMAGE_BYTES
           : MAX_UNCOMPRESSED_BYTES
       const addExpandedBytes = (count: number) => {
@@ -327,7 +335,7 @@ export async function inspectOfficePackageUnsafe(
           workbook?.recordPart(name, values)
         }
       }
-      if (/^(?:ppt\/|word\/)?media\//.test(name)) {
+      if (thumbnail || /^(?:ppt\/|word\/)?media\//.test(name)) {
         await assertSafeImageBytes(data, `Office package media part ${name}`)
       }
       if (/^(?:ppt|word)\/embeddings\/.+\.xlsx$/i.test(name)) {
