@@ -13,6 +13,7 @@ import { refreshWorkLedgerViews } from "../app/composer-runtime"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
+  type ExecutionStopRequestBody,
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
 } from "@opencorvus-ai/transport-protocol"
 
@@ -63,7 +64,7 @@ import { formatErrorDetails } from "./diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
 import { cardTreeStore } from "../store/card-tree"
 import { AppLog } from "../utils/log"
-import { requestTaskCancellation, type TaskCancellationSurface } from "./task-cancellation"
+import { requestTaskCancellation } from "./task-cancellation"
 import {
   clearComposerModelProjection,
   composerVariantState,
@@ -628,7 +629,7 @@ export async function cancelAgentSession(taskID: string, sessionID: string): Pro
  */
 export async function cancelTask(
   target: TaskRecordTarget,
-  input: { surface: TaskCancellationSurface; reason: string },
+  input: ExecutionStopRequestBody,
 ): Promise<void> {
   const { taskID, directory } = target
   const authority = target.authority ?? captureApiAuthority()
@@ -641,8 +642,7 @@ export async function cancelTask(
     authority,
     taskID,
     directory,
-    surface: input.surface,
-    reason: input.reason,
+    ...input,
   })
   if (!selected || !owns()) return
   refreshWorkLedgerViews({ taskID })

@@ -232,6 +232,9 @@ for (const route of ["session", "coding/work/session"]) {
       fn: async () => {
         for (const status of [{ type: "idle" }, { type: "streaming" }] as const) {
           const owned = await ownedInput(status)
+          if (route === "coding/work/session" && status.type === "idle") {
+            await SessionPromptState.enterStandby(owned.session.id, owned.owner, { idle: true })
+          }
           const response = await abort(owned, status.type === "idle")
           const body = await response.json()
           await owned.finish()

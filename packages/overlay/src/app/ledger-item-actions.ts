@@ -15,11 +15,13 @@ import {
 } from "../services/conversation-session"
 
 export async function cancelWorkLedgerTask(row: WorkLedgerTaskRow): Promise<void> {
+  if (!row.stopRevision) return
   const authority = captureApiAuthority()
   await cancelTask(
     { taskID: row.id, directory: row.directory, authority },
     {
       surface: "overlay.work_ledger",
+      expectedStopRevision: row.stopRevision,
       reason: "Operator cancelled the task from Work Ledger",
     },
   )

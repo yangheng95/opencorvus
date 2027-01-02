@@ -268,6 +268,14 @@ export function workLedgerTaskCanStop(row: WorkLedgerTaskRow): boolean {
   return row.activityStatus === "running" || row.cancellationStatus === "cancelling"
 }
 
+export function workLedgerStopRevision(row: WorkLedgerItemRow): string | undefined {
+  if (row.archived !== undefined || row.kind === "chat") return
+  const active = row.kind === "mission"
+    ? row.interruptible || row.taskStats.running > 0
+    : workLedgerTaskCanStop(row)
+  return active ? row.stopRevision : undefined
+}
+
 export function workLedgerArchiveLabel(row: WorkLedgerItemRow): string {
   if (row.kind === "mission") return t("mission.ledger.archive_title")
   if (row.kind === "chat") return t("coding_assistant.ledger.archive_title")

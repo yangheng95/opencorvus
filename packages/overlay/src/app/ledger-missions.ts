@@ -292,11 +292,13 @@ export async function deleteMissionBoardMission(mission: MissionDeletion): Promi
 }
 
 export async function abortWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
+  if (!row.stopRevision) return
   const authority = captureApiAuthority()
   const ok = await abortMission(
     { missionID: row.missionID, directory: row.directory, authority },
     {
       surface: "overlay.work_ledger",
+      expectedStopRevision: row.stopRevision,
       reason: "Operator aborted the Mission from Work Ledger",
     },
   )

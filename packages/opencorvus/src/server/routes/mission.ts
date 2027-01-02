@@ -44,7 +44,7 @@ import { ProjectConversationCreationUnavailableError } from "@/session/deletion-
 import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import {
   TaskArchiveRequestBody,
-  TaskCancellationRequestBody,
+  ExecutionStopRequestBody,
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
 } from "@opencorvus-ai/transport-protocol"
 import {
@@ -140,13 +140,14 @@ async function closeMissionExecution(
   session: MissionSessionRecord,
   handle: "mission.abort" | "mission.delete" | "mission.archive",
   requestID: string,
-  provenance: TaskCancellationRequestBodyValue,
+  provenance: TaskCancellationRequestBodyValue & { expectedStopRevision?: string },
   signal?: AbortSignal,
   expectedArchivedAt?: number,
   idempotent?: boolean,
 ) {
   return closeMissionExecutionOperation({
     expectedArchivedAt,
+    expectedStopRevision: provenance.expectedStopRevision,
     missionID: session.missionID,
     sessionID: session.id,
     source: handle,
@@ -292,7 +293,7 @@ export function MissionRoutes() {
       }),
       validator("param", MissionParam),
       validator("query", HttpEmptyQuery),
-      validator("json", TaskCancellationRequestBody),
+      validator("json", ExecutionStopRequestBody),
       async (c) => {
         const session = await missionRouteSession(c.req.valid("param").missionID)
         const explicitRequestID = resolveIdempotentRequestID(c)

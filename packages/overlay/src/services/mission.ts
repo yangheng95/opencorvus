@@ -26,6 +26,7 @@ import type {
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
+  ExecutionStopRequestBody,
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, ApiError, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, serverSettledRequest, type ApiAuthority } from "./api"
@@ -442,9 +443,9 @@ function isMissionAbortClosingError(error: unknown, missionID: string): boolean 
 
 export async function abortMission(
   target: MissionActionTarget,
-  provenance: TaskCancellationRequestBodyValue,
+  provenance: ExecutionStopRequestBody,
 ): Promise<boolean> {
-  const body = TaskCancellationRequestBody.parse(provenance)
+  const body = ExecutionStopRequestBody.parse(provenance)
   try {
     return (await apiJson(missionActionPath(target, "/abort"), {
       authority: target.authority,

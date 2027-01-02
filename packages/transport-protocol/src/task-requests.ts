@@ -31,6 +31,15 @@ export const TaskCancellationRequestBody = z
   .strict()
 export type TaskCancellationRequestBody = z.infer<typeof TaskCancellationRequestBody>
 
+/** A sidebar confirmation describes the work visible when the dialog opened. */
+export const ExecutionStopRequestBody = TaskCancellationRequestBody.extend({
+  expectedStopRevision: z.string().min(1).optional().describe("Required for a Work Ledger stop confirmation."),
+}).refine(body => (body.surface === "overlay.work_ledger") === (body.expectedStopRevision !== undefined), {
+  path: ["expectedStopRevision"],
+  message: "Supply the reviewed stop revision exactly for a Work Ledger stop.",
+})
+export type ExecutionStopRequestBody = z.infer<typeof ExecutionStopRequestBody>
+
 /**
  * Archiving stops active execution while restoring does not. The
  * discriminated transport makes provenance mandatory only for the destructive

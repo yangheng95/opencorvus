@@ -110613,6 +110613,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedStopRevision": {
+                    "description": "Required for a Work Ledger stop confirmation.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "reason": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -162497,6 +162502,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedStopRevision": {
+                    "description": "Required for a Work Ledger stop confirmation.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "reason": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -187337,6 +187347,10 @@
                               "started": {
                                 "type": "number"
                               },
+                              "stopRevision": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "taskStats": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -187440,6 +187454,10 @@
                                     },
                                     "started": {
                                       "type": "number"
+                                    },
+                                    "stopRevision": {
+                                      "minLength": 1,
+                                      "type": "string"
                                     },
                                     "title": {
                                       "type": "string"
@@ -187580,6 +187598,10 @@
                               },
                               "started": {
                                 "type": "number"
+                              },
+                              "stopRevision": {
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "title": {
                                 "type": "string"
@@ -188009,6 +188031,10 @@
                               "started": {
                                 "type": "number"
                               },
+                              "stopRevision": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "taskStats": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -188112,6 +188138,10 @@
                                     },
                                     "started": {
                                       "type": "number"
+                                    },
+                                    "stopRevision": {
+                                      "minLength": 1,
+                                      "type": "string"
                                     },
                                     "title": {
                                       "type": "string"
@@ -188252,6 +188282,10 @@
                               },
                               "started": {
                                 "type": "number"
+                              },
+                              "stopRevision": {
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "title": {
                                 "type": "string"
@@ -189495,6 +189529,10 @@
                         "started": {
                           "type": "number"
                         },
+                        "stopRevision": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "taskStats": {
                           "additionalProperties": false,
                           "properties": {
@@ -189598,6 +189636,10 @@
                               },
                               "started": {
                                 "type": "number"
+                              },
+                              "stopRevision": {
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "title": {
                                 "type": "string"
@@ -189738,6 +189780,10 @@
                         },
                         "started": {
                           "type": "number"
+                        },
+                        "stopRevision": {
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "title": {
                           "type": "string"

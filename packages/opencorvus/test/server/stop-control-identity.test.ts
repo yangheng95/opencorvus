@@ -235,6 +235,51 @@ test("a stopped Mission task notifies its live owner with the committed settleme
   })
 }, 60_000)
 
+test("sidebar stop binds the reviewed Mission and Task to their accepted work", async () => {
+  await using project = await memoryProject("stop-reviewed-work")
+  const { mission, task } = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const mission = await ensureMissionSession({
+      missionID: "reviewed-stop", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+    })
+    return { mission, task: await openedTask(mission) }
+  } })
+  const read = async (kind: "session" | "task", id: string) => {
+    const response = await retentionRequest(project.path, `/work-ledger/selection/${kind}/${id}`)
+    const row = await response.json()
+    expect([response.status, row.kind, typeof row.stopRevision]).toEqual([
+      200, kind === "session" ? "mission" : "task", "string",
+    ])
+    return { surface: "overlay.work_ledger", reason: "Stop reviewed work", expectedStopRevision: row.stopRevision }
+  }
+  const before = await read("session", mission.id)
+  const child = await read("task", task.id)
+  const missionRoute = `/mission/${mission.missionID}/abort`
+  const taskRoute = `/task/${task.id}/cancel`
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const messageID = Identifier.ascending("message")
+    await Session.persistMessage({
+      info: {
+        id: messageID, sessionID: task.root.id, role: "user", author: "user", agent: "work",
+        time: { created: Date.now() }, model: { providerID: "test", modelID: "original" },
+      },
+      parts: [{ id: Identifier.ascending("part"), messageID, sessionID: task.root.id, type: "text", text: "Next delivery" }],
+    })
+    Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+      taskID: task.id, executionEpoch: 1, source: "message", sourceID: messageID,
+      semanticTurnLimit: 10, activationLimit: 20, now: Date.now(),
+    }))
+  } })
+  for (const [path, reviewed] of [[missionRoute, before], [taskRoute, child]] as const) {
+    const stale = await stop(project.path, path, reviewed)
+    expect({ status: stale.status, body: await stale.json() }).toMatchObject({
+      status: 409, body: { name: "TaskCancellationIncompleteError" },
+    })
+  }
+  const confirmed = await stop(project.path, missionRoute, await read("session", mission.id))
+  expect({ status: confirmed.status, body: await confirmed.json() }).toEqual({ status: 200, body: true })
+  expect(currentMissionExecutionClosure(mission.id)).toMatchObject({ state: "closed", source: "mission.abort" })
+}, 60_000)
+
 test("Mission Stop closes its actual child Task through full Server middleware with unavailable models", async () => {
   await using project = await memoryProject("stop-mission")
   const fixture = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {

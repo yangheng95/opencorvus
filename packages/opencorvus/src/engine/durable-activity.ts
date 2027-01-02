@@ -165,6 +165,41 @@ function sessionActivity(sessionTree: ReturnType<typeof readSessionTree>): Activ
   ]
 }
 
+function taskExecutionBoundary(db: Database.TxOrDb, taskID: string) {
+  return db
+    .select({ id: ProtocolEventTable.id, emittedAt: ProtocolEventTable.emitted_at })
+    .from(ProtocolEventTable)
+    .where(and(
+      eq(ProtocolEventTable.aggregate_type, "task"),
+      eq(ProtocolEventTable.aggregate_id, taskID),
+      inArray(ProtocolEventTable.type, ["task.settled", "task.stop.requested", "task.stop.settled"]),
+    ))
+    .orderBy(desc(ProtocolEventTable.seq))
+    .get()
+}
+
+// Progress, titles and model tokens change within one execution. Only accepted
+// work and its execution boundaries determine what a stop would interrupt.
+export function taskStopRevision(db: Database.TxOrDb, taskID: string) {
+  return revisionDigest([taskID, latestTaskIngressInTransaction(db, taskID)?.id, taskExecutionBoundary(db, taskID)?.id])
+}
+
+export function missionStopRevision(db: Database.TxOrDb, owner: {
+  projectID: string
+  missionID: string
+  sessionID: string
+}) {
+  const input = db.get<{ id: string }>(sql`
+    SELECT ref_id id FROM session_event WHERE session_id=${owner.sessionID} AND kind='user_input'
+    ORDER BY seq DESC LIMIT 1`)
+  const boundary = db.get<{ id: string }>(sql`
+    SELECT id FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=${owner.sessionID}
+      AND type IN ('agent.execution.lifecycle', 'mission.execution.opened', 'mission.execution.closing', 'mission.execution.closed')
+    ORDER BY seq DESC LIMIT 1`)
+  const children = listMissionTaskRoots(owner).map(task => taskStopRevision(db, task.id))
+  return revisionDigest([owner.projectID, owner.missionID, owner.sessionID, input?.id, boundary?.id, children])
+}
+
 function readTaskActivity(db: Database.TxOrDb, task: Pick<TaskRow, "id" | "project_id" | "session_id" | "time_created">) {
   if (!task.session_id) throw new Error(`Task ${task.id} has no root Session identity`)
   const sessionTree = readSessionTree(db, { projectID: task.project_id, rootSessionID: task.session_id })
@@ -178,16 +213,7 @@ function readTaskActivity(db: Database.TxOrDb, task: Pick<TaskRow, "id" | "proje
     .map((row) => projectInteractionRowInTransaction(db, row))
     .sort((a, b) => a.time_created - b.time_created || a.id.localeCompare(b.id))
   const latestIngress = latestTaskIngressInTransaction(db, task.id)
-  const latestExecutionBoundary = db
-    .select({ id: ProtocolEventTable.id, emittedAt: ProtocolEventTable.emitted_at })
-    .from(ProtocolEventTable)
-    .where(and(
-      eq(ProtocolEventTable.aggregate_type, "task"),
-      eq(ProtocolEventTable.aggregate_id, task.id),
-      inArray(ProtocolEventTable.type, ["task.settled", "task.stop.requested", "task.stop.settled"]),
-    ))
-    .orderBy(desc(ProtocolEventTable.seq))
-    .get()
+  const latestExecutionBoundary = taskExecutionBoundary(db, task.id)
   const activity: ActivityRow[] = [
     {
       source: "task",

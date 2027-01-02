@@ -10565,6 +10565,15 @@ composer continues to use the owner of its current Task or prompt request.
 Sidebar stop confirmations show the original work's project name and full
 directory together with its title. This applies to background activity and
 work across projects with the same display name.
+Stoppable Task and Mission rows expose a `stopRevision` derived from the
+current owner's durable inputs and execution boundaries. A Mission includes
+the boundaries of its associated root Tasks. The sidebar dismisses a pending
+confirmation when the target, revision or ability to stop changes. Its
+`overlay.work_ledger` stop request must carry the reviewed revision as
+`expectedStopRevision`. The server checks it in the cancellation transaction
+and returns a conflict for stale decisions. A replay of an accepted request
+retains its recorded outcome. Direct composer stops and lifecycle operations
+such as archive keep their own admission rules.
 
 Header mutations return their original promises to the current title component.
 Its selection/API scope owns duplicate-submission state and visible failures;

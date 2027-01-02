@@ -9,6 +9,7 @@ import {
   WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
 import { findTask, listTaskRows, missionTaskBinding, pendingInteractionCounts } from "@/engine/store"
+import { missionStopRevision, taskStopRevision } from "@/engine/durable-activity"
 import { missionRecord, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
 import { ProjectTable } from "@/project/project.sql"
@@ -364,6 +365,8 @@ function workLedgerTaskFromMissionTask(
     pinned: task.pinned,
     cancellationStatus: task.cancellationStatus,
     activityStatus: task.activityStatus,
+    stopRevision: task.activityStatus === "running" || task.cancellationStatus === "cancelling"
+      ? Database.use(db => taskStopRevision(db, task.id)) : undefined,
     priority: task.priority,
     source: task.source,
     productPillar: task.productPillar,
@@ -400,6 +403,8 @@ function workLedgerTaskFromTaskID(
     pinned: task.time_pinned !== null,
     cancellationStatus: task.stopping ? "cancelling" : "none",
     activityStatus: task.activity_status,
+    stopRevision: task.activity_status === "running" || task.stopping
+      ? Database.use(db => taskStopRevision(db, task.id)) : undefined,
     priority: task.priority,
     source: task.source,
     productPillar: task.product_pillar,
@@ -452,6 +457,9 @@ function workLedgerMissionFromRecord(
     pinned: session.time.pinned !== undefined,
     archived: record.archived,
     interruptible: record.interruptible,
+    stopRevision: record.interruptible || record.taskStats.running > 0
+      ? Database.use(db => missionStopRevision(db, { projectID: session.projectID, missionID: record.missionID, sessionID: session.id }))
+      : undefined,
     outcome: record.outcome?.kind ?? null,
     productPillar: record.productPillar,
     taskStats: record.taskStats,

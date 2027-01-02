@@ -7,7 +7,7 @@ import { sameConnectionIdentity } from "../src/services/api-state"
 import { transportRequestSignal, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { composerStopScope, createComposerStopOwner } from "../src/services/composer-stop"
-import { conversationStopTarget, ownsConversationStop, type WorkLedgerChatRow } from "../src/services/work-ledger"
+import { conversationStopTarget, ownsConversationStop, workLedgerStopRevision, type WorkLedgerChatRow } from "../src/services/work-ledger"
 import { createProviderEdits } from "../src/services/provider-save"
 import { directoryOwnedPath, directoryScopedPath } from "../src/services/task-path"
 import { promptSessionMessage, stopChatRequest } from "../src/services/chat"
@@ -77,6 +77,26 @@ test("ledger confirmation freezes the stop kind and the observed occurrence", ()
   expect([ownsConversationStop(background, row), ownsConversationStop(foreground, row)]).toEqual([false, true])
   row.inputMessageID = "msg_b"
   expect([ownsConversationStop(foreground, row), ownsConversationStop(conversationStopTarget(row)!, row)]).toEqual([false, true])
+})
+
+test("sidebar stop carries the reviewed revision for a running Task and its Mission", () => {
+  const owner = {
+    title: "Saturday", directory: "/pier", created: 1, started: 2, updated: 3, pinned: false,
+    productPillar: "work" as const, pendingInteractions: 0,
+  }
+  const task = {
+    ...owner, id: "tsk_a", kind: "task", source: "mission", description: "Boats",
+    activityStatus: "running", cancellationStatus: "none", priority: "normal", stopRevision: "boats-first",
+  } as const
+  const mission = {
+    ...owner, id: "m1", missionID: "m1", sessionID: "ses_a", kind: "mission" as const,
+    interruptible: false, taskStats: { total: 1, running: 1, inactive: 0 }, tasks: [task],
+    outcome: null, stopRevision: "pier-first",
+  }
+  expect(workLedgerStopRevision(task)).toBe("boats-first")
+  expect(workLedgerStopRevision(mission)).toBe("pier-first")
+  expect(workLedgerStopRevision({ ...mission, updated: 6, title: "Saturday afternoon" })).toBe("pier-first")
+  expect(workLedgerStopRevision({ ...mission, stopRevision: "pier-next" })).toBe("pier-next")
 })
 
 test("provider revisions track independent edits and same-value re-entry", () => {

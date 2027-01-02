@@ -35556,6 +35556,10 @@ export type MissionDeleteResponse = MissionDeleteResponses[keyof MissionDeleteRe
 
 export type MissionAbortData = {
   body: {
+    /**
+     * Required for a Work Ledger stop confirmation.
+     */
+    expectedStopRevision?: string
     reason: string
     surface:
       | "api"
@@ -52604,6 +52608,10 @@ export type TaskBuildObservationContentResponse =
 
 export type TaskCancelData = {
   body: {
+    /**
+     * Required for a Work Ledger stop confirmation.
+     */
+    expectedStopRevision?: string
     reason: string
     surface:
       | "api"
@@ -60065,6 +60073,7 @@ export type WorkLedgerListResponses = {
           productPillar: "code" | "work"
           sessionID: string
           started: number
+          stopRevision?: string
           taskStats: {
             inactive: number
             running: number
@@ -60089,6 +60098,7 @@ export type WorkLedgerListResponses = {
             productPillar: "code" | "work"
             source: string
             started: number
+            stopRevision?: string
             title: string
             updated: number
           }>
@@ -60114,6 +60124,7 @@ export type WorkLedgerListResponses = {
           productPillar: "code" | "work"
           source: string
           started: number
+          stopRevision?: string
           title: string
           updated: number
         }
@@ -60228,6 +60239,7 @@ export type WorkLedgerListArchivedResponses = {
           productPillar: "code" | "work"
           sessionID: string
           started: number
+          stopRevision?: string
           taskStats: {
             inactive: number
             running: number
@@ -60252,6 +60264,7 @@ export type WorkLedgerListArchivedResponses = {
             productPillar: "code" | "work"
             source: string
             started: number
+            stopRevision?: string
             title: string
             updated: number
           }>
@@ -60277,6 +60290,7 @@ export type WorkLedgerListArchivedResponses = {
           productPillar: "code" | "work"
           source: string
           started: number
+          stopRevision?: string
           title: string
           updated: number
         }
@@ -60673,6 +60687,7 @@ export type WorkLedgerSelectionResponses = {
         productPillar: "code" | "work"
         sessionID: string
         started: number
+        stopRevision?: string
         taskStats: {
           inactive: number
           running: number
@@ -60697,6 +60712,7 @@ export type WorkLedgerSelectionResponses = {
           productPillar: "code" | "work"
           source: string
           started: number
+          stopRevision?: string
           title: string
           updated: number
         }>
@@ -60722,6 +60738,7 @@ export type WorkLedgerSelectionResponses = {
         productPillar: "code" | "work"
         source: string
         started: number
+        stopRevision?: string
         title: string
         updated: number
       }

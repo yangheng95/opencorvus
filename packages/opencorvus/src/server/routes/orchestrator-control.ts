@@ -35,7 +35,7 @@ import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../er
 import { HttpEmptyQuery } from "../query-schema"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import { TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
+import { ExecutionStopRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
 
 export function orchestratorControl() {
@@ -195,13 +195,14 @@ export function orchestratorControl() {
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("query", HttpEmptyQuery),
-      validator("json", TaskCancellationRequestBody),
+      validator("json", ExecutionStopRequestBody),
       async (c) => {
         const body = c.req.valid("json")
         const taskID = c.req.valid("param").taskID
         const idempotencyKey = resolveIdempotentRequestID(c)
         return c.json(
           await EngineService.requestTaskCancellation(taskID, {
+            expectedStopRevision: body.surface === "overlay.work_ledger" ? body.expectedStopRevision : undefined,
             ...(idempotencyKey ? { idempotencyKey } : {}),
             origin: {
               actor: "user",

@@ -19,6 +19,8 @@ import { executeMissionClosingEffects } from "./execution-close-effects"
 import { abortAfterAny } from "@/util/abort"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { findActiveMissionTaskIDInTransaction } from "@/engine/store"
+import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
+import { missionStopRevision } from "@/engine/durable-activity"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Log } from "@/util/log"
@@ -267,6 +269,7 @@ export async function closeMissionExecutionOperation(input: {
   sessionID: string
   source: "mission.abort" | "mission.delete" | "mission.archive"
   expectedArchivedAt?: number
+  expectedStopRevision?: string
   requestID: string
   idempotent?: boolean
   provenance: z.input<typeof MissionExecutionCloseProvenance>
@@ -327,6 +330,11 @@ export async function closeMissionExecutionOperation(input: {
     const projectOwner = db.select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
       .from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
     if (!projectOwner) throw new NotFoundError({ message: `Mission Session not found: ${input.sessionID}` })
+    if (input.expectedStopRevision !== undefined && input.expectedStopRevision !== missionStopRevision(db, {
+      missionID: input.missionID, sessionID: input.sessionID, projectID: projectOwner.projectID,
+    })) {
+      throw createTaskCancellationIncomplete({ handle: input.source, cause: "Mission execution changed since stop confirmation." })
+    }
     const closing = current?.state === "closing" ? current : appendMissionExecutionClosureInTransaction({
       missionID: input.missionID,
       sessionID: input.sessionID,

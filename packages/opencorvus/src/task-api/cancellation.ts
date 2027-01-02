@@ -50,6 +50,7 @@ import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { TaskCreatorMetadata } from "./task-creator"
 import { assertSessionPromptSubtreeFinished } from "@/engine/cancellation-scope"
 import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
+import { taskStopRevision } from "@/engine/durable-activity"
 import { TaskCancellationOrigin, parseTaskStopRequestEvent } from "@/engine/cancellation-origin"
 import {
   findPendingTaskCancellationRequestEvent,
@@ -576,6 +577,9 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
           })
         }
         return ProtocolStore.requireEvent(existingPending.requestEventID)
+      }
+      if (options.expectedStopRevision !== undefined && options.expectedStopRevision !== taskStopRevision(db, taskID)) {
+        throw createTaskCancellationIncomplete({ taskID, handle: "task.cancel", cause: "Task execution changed since stop confirmation." })
       }
       const frontier = latestTaskIngressFrontierInTransaction(db, taskID)
       const payload = {

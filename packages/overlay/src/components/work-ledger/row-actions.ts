@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import {
   type WorkLedgerItemRow,
-  setWorkLedgerItemPinned, workLedgerActionFailureText, workLedgerProject, workLedgerTaskCanStop,
+  setWorkLedgerItemPinned, workLedgerActionFailureText, workLedgerProject, workLedgerStopRevision,
   conversationStopTarget, ownsConversationStop,
 } from "../../services/work-ledger"
 import { showAppDialog } from "../../services/app-dialog"
@@ -36,13 +36,6 @@ export function ledgerActions(
   }
   const createRowActions: WorkLedgerController["createRowActions"] = (row, getMainButton, closeMenu) => {
     const [busy, setBusy] = createSignal(false)
-
-    const canStop = () => {
-      const current = row()
-      if (current.kind === "mission") return current.interruptible || current.taskStats.running > 0
-      if (current.kind === "task") return workLedgerTaskCanStop(current)
-      return !!conversationStopTarget(current)
-    }
 
     let actionGeneration = 0
     createEffect(() => {
@@ -112,20 +105,23 @@ export function ledgerActions(
     }, undefined, {
       equals: (previous, next) => previous === next || !!previous && !!next && ownsConversationStop(previous, row()),
     })
+    const stopRevision = createMemo(() => workLedgerStopRevision(row()))
     const confirmationScope = createMemo(() => {
       const target = chatStop()
-      if (!target) return
+      const revision = stopRevision()
+      if (!target && !revision) return
       const controller = new AbortController()
       onCleanup(() => controller.abort())
-      return { target, signal: controller.signal }
+      return { target, revision, signal: controller.signal }
     })
+    const canStop = () => !!confirmationScope()
 
     async function confirmAndStopCurrentRow(): Promise<void> {
       const current = row()
       const authority = captureApiAuthority()
       const confirmationScopeAtOpen = confirmationScope()
-      const target = confirmationScopeAtOpen?.target
-      if (current.kind === "chat" && !target) return
+      if (!confirmationScopeAtOpen) return
+      const { target, revision, signal } = confirmationScopeAtOpen
       const background = target?.stopKind === "background"
       const { id, kind, directory } = current
       const ownsTarget = () => isApiAuthorityCurrent(authority) && row().id === id &&
@@ -138,7 +134,7 @@ export function ledgerActions(
       })
       const projectContext = [project, current.directory].filter(Boolean).join("\n")
       const confirmation = await showAppDialog({
-        signal: confirmationScopeAtOpen?.signal,
+        signal,
         title: background ? t("coding_assistant.background_stop_confirm.title")
           : t("work_ledger.stop_confirm.title", { kind: kindLabel(current) }),
         message: [description, projectContext].join("\n\n"),
@@ -154,9 +150,9 @@ export function ledgerActions(
         !canStop()
       )
         return
-      if (current.kind === "mission") return props.onAbortMission(current)
+      if (current.kind === "mission") return props.onAbortMission({ ...current, stopRevision: revision })
       if (current.kind === "chat") return props.onStopChat(target!)
-      return props.onCancelTask(current)
+      return props.onCancelTask({ ...current, stopRevision: revision })
     }
 
     return {

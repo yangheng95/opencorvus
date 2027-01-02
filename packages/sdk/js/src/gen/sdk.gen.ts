@@ -12634,6 +12634,7 @@ export class Task extends HeyApiClient {
       "x-opencorvus-directory"?: string
       taskID: string
       directory?: string
+      expectedStopRevision?: string
       reason: string
       surface:
         | "api"
@@ -12654,6 +12655,7 @@ export class Task extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedStopRevision" },
             { in: "body", key: "reason" },
             { in: "body", key: "surface" },
           ],
@@ -14568,6 +14570,7 @@ export class Mission extends HeyApiClient {
       "x-opencorvus-directory"?: string
       missionID: string
       directory?: string
+      expectedStopRevision?: string
       reason: string
       surface:
         | "api"
@@ -14588,6 +14591,7 @@ export class Mission extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "missionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedStopRevision" },
             { in: "body", key: "reason" },
             { in: "body", key: "surface" },
           ],

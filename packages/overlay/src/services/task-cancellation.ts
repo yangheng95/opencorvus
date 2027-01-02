@@ -1,18 +1,13 @@
 import type { TaskCancelResponse } from "@opencorvus-ai/sdk"
 import { apiJson, type ApiAuthority } from "./api"
 import { taskScopedPath } from "./task-path"
-import {
-  TaskCancellationRequestBody,
-  type TaskCancellationRequestSurface,
-} from "@opencorvus-ai/transport-protocol"
-
-export type TaskCancellationSurface = TaskCancellationRequestSurface
+import { ExecutionStopRequestBody } from "@opencorvus-ai/transport-protocol"
 
 export type TaskCancellationRequest = {
   authority?: ApiAuthority
   taskID: string
   directory: string
-} & TaskCancellationRequestBody
+} & ExecutionStopRequestBody
 
 /**
  * The sole Overlay transport for whole-task cancellation. The server derives
@@ -24,12 +19,10 @@ export async function requestTaskCancellation(input: TaskCancellationRequest): P
   const directory = input.directory.trim()
   if (!taskID) throw new Error("Task cancellation requires a task identifier.")
   if (!directory) throw new Error("Task cancellation requires the owning directory.")
-  const body = TaskCancellationRequestBody.parse({
-    surface: input.surface,
-    reason: input.reason,
-  })
+  const { authority, taskID: _task, directory: _directory, ...request } = input
+  const body = ExecutionStopRequestBody.parse(request)
   return apiJson<TaskCancelResponse>(taskScopedPath(taskID, directory, "/cancel"), {
-    authority: input.authority,
+    authority,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
