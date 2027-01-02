@@ -105,7 +105,11 @@ export async function resolveExecutionContributionRefs(
  * touching the user's index or branch. The private ref keeps every observed
  * blob reachable for later exact-file reads.
  */
-export async function pinBuildObservationTree(input: { worktreeDir: string; refName: string }): Promise<string> {
+export async function captureBuildObservation(input: {
+  worktreeDir: string
+  refName: string
+  requireCommit?: boolean
+}): Promise<{ tree: string; head: string | null }> {
   const tempRoot = await Global.createTemporaryDirectory("build-observation-")
   const indexFile = path.join(tempRoot, "index")
   const env = {
@@ -113,7 +117,10 @@ export async function pinBuildObservationTree(input: { worktreeDir: string; refN
     GIT_INDEX_FILE: indexFile,
   }
   try {
-    const seed = ["read-tree", "HEAD"]
+    const head = input.requireCommit
+      ? await resolveRequiredGitHead(input.worktreeDir, env)
+      : await observationHead(input.worktreeDir, env)
+    const seed = head === null ? ["read-tree", "--empty"] : ["read-tree", head]
     requireExecutionContributionGitSuccess(
       await runGit(seed, { cwd: input.worktreeDir, env, timeoutProfile: "default" }),
       seed,
@@ -186,10 +193,32 @@ export async function pinBuildObservationTree(input: { worktreeDir: string; refN
       timeoutProfile: "default",
     })
     requireExecutionContributionGitSuccess(updateRef, updateRefArgs, input.worktreeDir)
-    return tree
+    return { tree, head }
   } finally {
     await fs.rm(tempRoot, { recursive: true })
   }
+}
+
+// Ask Git for branch identity only, with the observation's private index.
+// Only the explicit porcelain marker authorizes an empty initial tree.
+async function observationHead(worktreeDir: string, env: Record<string, string>) {
+  const args = [
+    "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--no-ahead-behind",
+    "--untracked-files=no", "--ignore-submodules=all", "--", ":(exclude)**",
+  ]
+  const result = await runGit(args, { cwd: worktreeDir, env, timeoutProfile: "fast" })
+  requireExecutionContributionGitSuccess(result, args, worktreeDir)
+  const prefix = "# branch.oid "
+  const oid = result.text().split(/\r?\n/).find((line) => line.startsWith(prefix))?.slice(prefix.length)
+  if (oid === "(initial)") return null
+  if (!oid || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(oid)) {
+    throw new Error(`Git did not identify the current commit in ${worktreeDir}`)
+  }
+  return oid
+}
+
+export async function pinBuildObservationTree(input: { worktreeDir: string; refName: string }): Promise<string> {
+  return (await captureBuildObservation(input)).tree
 }
 
 /**

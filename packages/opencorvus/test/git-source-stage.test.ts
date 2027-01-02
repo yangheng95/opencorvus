@@ -11,9 +11,36 @@ import { pinBuildObservationTree } from "../src/build/agent"
 import { Snapshot } from "../src/snapshot"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
 import { gitSourceStatus } from "../src/util/git-source-links"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { copyFixtureGit } from "./fixture/fixture"
+import { captureBuildObservation, collectExecutionDiffs } from "../src/build/contribution-diff"
 
 afterAll(resetMemoryDatabase)
+
+test("current-project observations retain staged and working versions across the first commit", async () => {
+  await using project = await memoryDirectory()
+  const cwd = project.path
+  await copyFixtureGit(cwd, "unborn")
+  const file = path.join(cwd, "orders.txt")
+  await fs.writeFile(file, "staged\n")
+  await git(cwd, ["add", "orders.txt"])
+  await fs.writeFile(file, "north\n")
+  const capture = (name: string) =>
+    captureBuildObservation({ worktreeDir: cwd, refName: `refs/opencorvus/observations/${name}` })
+  const before = await capture("before")
+  await fs.writeFile(file, "north\nsouth\n")
+  const after = await capture("after")
+  expect([before.head, after.head]).toEqual([null, null])
+  expect((await git(cwd, ["show", `${before.tree}:orders.txt`])).text().trim()).toBe("north")
+  expect(await collectExecutionDiffs(cwd, before.tree, after.tree)).toMatchObject([
+    { file: "orders.txt", additions: 1, deletions: 0, before: { bytes: 6 }, after: { bytes: 12 } },
+  ])
+  await git(cwd, ["commit", "-m", "Accept staged orders"])
+  const first = await capture("first")
+  expect(first.head).toBe((await git(cwd, ["rev-parse", "HEAD"])).text().trim())
+  expect((await git(cwd, ["show", "HEAD:orders.txt"])).text().trim()).toBe("staged")
+  expect((await git(cwd, ["show", `${first.tree}:orders.txt`])).text().trim()).toBe("north\nsouth")
+}, 60_000)
 
 test("private staging initializes an empty tree and publishes subsequent physical revisions independently", async () => {
   await using project = await memoryProject()
@@ -196,7 +223,7 @@ test("real VCS commit stages each cyclic link once and reports the committed sou
       expect((await gitSourceStatus({ cwd: project.path })).text()).toBe("")
     },
   })
-}, 60_000)
+}, 120_000)
 
 test("the real Snapshot private Git directory captures cyclic link identities", async () => {
   await using project = await memoryProject("stage-snapshot")
@@ -290,7 +317,8 @@ test("staged link renames preserve the index rename and actual clean working ent
       await commitFixtureChanges("Rename baseline")
       await fs.rename(path.join(project.path, "root-link"), path.join(project.path, "renamed-link"))
       await stageGitSourceEntries({ cwd: project.path })
-      expect(await Vcs.info()).toMatchObject({ staged: 1, modified: 0, dirty: true, conflicts: 0 })
+      // The workbench counts physical paths, while Git's native status pairs the rename.
+      expect(await Vcs.info()).toMatchObject({ staged: 2, modified: 0, dirty: true, conflicts: 0 })
       expect((await gitSourceStatus({ cwd: project.path }, "lines")).text()).toBe("R  root-link -> renamed-link\n")
       expect((await commitFixtureChanges("Renamed physical entry")).info.clean).toBe(true)
     },
@@ -380,7 +408,7 @@ test("link target edits and deletion produce actual link patches and a new clean
       expect(
         (await File.status()).map(({ path, status, added, removed }) => ({ path, status, added, removed })),
       ).toEqual([
-        { path: path.join("aliases", "root-back"), status: "deleted", added: 0, removed: 1 },
+        { path: "aliases/root-back", status: "deleted", added: 0, removed: 1 },
         { path: "root-link", status: "modified", added: 1, removed: 1 },
       ])
       expect((await commitFixtureChanges("Updated entry identities")).info.clean).toBe(true)

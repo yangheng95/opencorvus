@@ -159,6 +159,13 @@ lineage. A continuation captures its own physical baseline and cannot substitute
 for a missing earlier observation. Retained observations and immutable content
 remain readable across continuation through their existing canonical readers.
 
+In a current-project Build observation, Git's explicit unborn branch state
+seeds the private index with an empty tree. Both observations still capture
+the workspace files. The commit identity is null until the first commit.
+For a committed branch the observed commit seeds the private index, keeping
+the commit and tree tied to the same observation. Managed worktrees require
+a commit. Failure to determine branch identity remains a collection error.
+
 Task run evidence retains the immutable creation workspace identity and the current
 execution occurrence's Git baseline as separate facts. A resumed Task can retain
 earlier correct output and therefore capture a different baseline. `EngineGit.prepare`

@@ -7,8 +7,6 @@ import { hostGit as git } from "@/util/git"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
-import { SessionProcessor } from "@/session/processor"
-import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -425,38 +423,13 @@ async function withBootstrappedProject<R>(directory: string, fn: () => R): Promi
   })
 }
 
-async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; realProcessor?: boolean }) {
+async function installPhysicalBuildSpies(options?: { mockProvider?: boolean }) {
   const provider =
     options?.mockProvider === false ? undefined : spyOn(Provider, "getModel").mockResolvedValue(providerModel())
   const ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => {} })
-  const processor = options?.realProcessor ? undefined : spyOn(SessionProcessor as {
-    create(input: Parameters<typeof SessionProcessor.create>[0]): Pick<SessionProcessor.Info, "message" | "process" | "partFromToolCall">
-  }, "create").mockImplementation((input) => {
-    const assistant = input.assistantMessage
-    return {
-      message: assistant,
-      partFromToolCall() {
-        return undefined
-      },
-      process: withPreparedProcessorStep(async () => {
-        await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: assistant.sessionID,
-          messageID: assistant.id,
-          type: "text",
-          text: "physical Build completed",
-        })
-        assistant.finish = "stop"
-        assistant.time.completed = Date.now()
-        await Session.updateMessage(assistant)
-        return "stop"
-      }),
-    }
-  })
   return {
     [Symbol.dispose]() {
       ingressRunner[Symbol.dispose]()
-      processor?.mockRestore()
       provider?.mockRestore()
     },
   }
@@ -533,7 +506,7 @@ describe.serial("Build terminal-fact publication", () => {
     test(`physical coordination retains its required publication in ${worktreeUsage}/${publication}`, async () => {
       await using project = await memoryProject()
       await withBootstrappedProject(project.path, async () => {
-        using _spies = await installPhysicalBuildSpies({ realProcessor: true })
+        using _spies = await installPhysicalBuildSpies()
         await Config.updateProjectPatch({ permission_mode: "full_access" })
         const fixture = await createProductionFixture(project.path, "Coordinated file observation")
         const content = "Saved before coordination\n"
@@ -596,7 +569,7 @@ describe.serial("Build terminal-fact publication", () => {
     const contentFor = (directory: string) => `Saved by ${path.basename(directory)}\n`
     const calls = coordinatingFileStream(contentFor)
     const results = await Promise.all(projects.map((project) => withBootstrappedProject(project.path, async () => {
-        using _spies = await installPhysicalBuildSpies({ realProcessor: true, mockProvider: false })
+        using _spies = await installPhysicalBuildSpies({ mockProvider: false })
         await Config.updateProjectPatch({ permission_mode: "full_access" })
         const fixture = await createProductionFixture(project.path, "Independent coordinated file")
         const settled = await executeProductionBuild({ fixture })

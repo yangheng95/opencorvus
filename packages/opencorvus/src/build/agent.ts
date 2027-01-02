@@ -23,8 +23,7 @@ import {
   type ExecutionContributionRefs,
   collectExecutionDiffs,
   resolveExecutionContributionRefs,
-  resolveRequiredGitHead,
-  pinBuildObservationTree,
+  captureBuildObservation,
 } from "./contribution-diff"
 import { type Tool as AITool } from "ai"
 import { Log } from "@/util/log"
@@ -57,13 +56,12 @@ export { prepareBuildEvidence } from "./agent-preparation"
 
 const log = Log.create({ service: "build-agent" })
 
-function currentProjectCommitPublication(input: { baselineHead?: string; terminalHead?: string }): {
+function currentProjectCommitPublication(input: { baselineHead?: string | null; terminalHead?: string }): {
   contributionCommitRef?: string
   publishedCommitRef?: string
 } {
-  const baselineHead = input.baselineHead?.trim()
-  const terminalHead = input.terminalHead?.trim()
-  if (!baselineHead || !terminalHead || baselineHead === terminalHead) return {}
+  const { baselineHead, terminalHead } = input
+  if (baselineHead === undefined || !terminalHead || baselineHead === terminalHead) return {}
   return {
     contributionCommitRef: terminalHead,
     publishedCommitRef: terminalHead,
@@ -185,27 +183,19 @@ export namespace BuildAgent {
       let observationDiffHeadRef: string | undefined
       const observationErrors: string[] = []
       let callerOwnedBaselineSnapshot: string | undefined
-      let callerOwnedBaselineHead: string | undefined
+      let callerOwnedBaselineHead: string | null | undefined
       if (!ownsWorktree) {
         try {
-          callerOwnedBaselineSnapshot = await pinBuildObservationTree({
+          const baseline = await captureBuildObservation({
             worktreeDir: worktreeDir!,
             refName: buildObservationRefName(observationID, "base"),
           })
+          callerOwnedBaselineSnapshot = baseline.tree
+          callerOwnedBaselineHead = baseline.head?.slice(0, 12) ?? null
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           observationErrors.push(`caller-owned baseline snapshot observation failed: ${message}`)
           log.warn("build agent: caller-owned baseline snapshot observation failed", {
-            taskID: task.id,
-            error: message,
-          })
-        }
-        try {
-          callerOwnedBaselineHead = (await resolveRequiredGitHead(worktreeDir!)).slice(0, 12)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          observationErrors.push(`caller-owned baseline HEAD observation failed: ${message}`)
-          log.warn("build agent: caller-owned baseline HEAD observation failed", {
             taskID: task.id,
             error: message,
           })
@@ -311,12 +301,16 @@ export namespace BuildAgent {
         await cleanup({ observationID, activation: cleanupActivation })
         throw runError
       }
+      let worktreeHead: string | undefined
       if (worktreeDir) {
         try {
-          callerOwnedTerminalSnapshot = await pinBuildObservationTree({
+          const terminal = await captureBuildObservation({
             worktreeDir,
             refName: buildObservationRefName(observationID, "head"),
+            requireCommit: ownsWorktree,
           })
+          callerOwnedTerminalSnapshot = terminal.tree
+          worktreeHead = terminal.head?.slice(0, 12)
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
           observationErrors.push(`terminal Build observation failed: ${message}`)
@@ -356,19 +350,6 @@ export namespace BuildAgent {
         }
       }
 
-      let worktreeHead: string | undefined
-      if (worktreeDir) {
-        try {
-          worktreeHead = (await resolveRequiredGitHead(worktreeDir)).slice(0, 12)
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err)
-          observationErrors.push(`worktree HEAD observation failed: ${message}`)
-          log.warn("build agent: HEAD diagnostic failed", {
-            taskID: task.id,
-            error: message,
-          })
-        }
-      }
       const callerOwnedPublication = !ownsWorktree
         ? currentProjectCommitPublication({
             baselineHead: callerOwnedBaselineHead,
