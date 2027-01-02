@@ -98,10 +98,14 @@ export function artifactCopyKind(
   return first && "url" in first && !isDecodableText(first.mime, first.filename) ? "filename" : "text"
 }
 
-export function markdownResourceReference(label: string, destination: string): string {
-  const text = label
+export function markdownLiteralText(label: string): string {
+  return label
     .replace(/[\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u007e]/g, "\\$&")
     .replace(/[\t\n\r]/g, (character) => `&#${character.charCodeAt(0)};`)
+}
+
+export function markdownResourceReference(label: string, destination: string): string {
+  const text = markdownLiteralText(label)
   const url = destination.replace(/[<>\u0000-\u0020]/g, (character) => encodeURIComponent(character))
   return `[${text}](<${url}>)`
 }

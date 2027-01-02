@@ -33,6 +33,30 @@ function destination(text: string) {
 }
 
 describe("right dock chat bridge", () => {
+  test("a moved line keeps its historical source, destination and the selected version's language", () => {
+    const move = {
+      previousPath: "旧馆 #2/dispatch.py",
+      path: "联办 #2/dispatch.ts",
+      comment: "核对箱数",
+    }
+    const before = formatDiffLineCommentForChat({
+      ...move, side: "before", line: 10, lineText: "boxes = demand // capacity",
+    }).split("\n")
+    const after = formatDiffLineCommentForChat({
+      ...move, side: "after", line: 14, lineText: "const boxes = Math.ceil(demand / capacity)",
+    }).split("\n")
+    for (const lines of [before, after]) {
+      const original = Lexer.lexInline(lines[0]!).map(token => "text" in token ? token.text : token.raw).join("")
+      expect(original).toContain(move.previousPath)
+      expect(lines.at(-1)).toBe(move.comment)
+    }
+    expect(before[0]).toContain("L10")
+    expect(destination(before[1]!)).toEqual({ path: "./" + move.path })
+    expect(before.slice(2, 4)).toEqual(["```python", "boxes = demand // capacity"])
+    expect(destination(after[1]!)).toEqual({ path: "./" + move.path, line: 14 })
+    expect(after.slice(2, 4)).toEqual(["```typescript", "const boxes = Math.ceil(demand / capacity)"])
+  })
+
   test("project file destinations retain exact names, literal escapes and source ranges", () => {
     for (const path of ["换票改期 147/换票复核 #147.pdf", "票单.md", "收据/终审 [%23] & (终版).csv"]) {
       expect(destination(formatFileContextForChat({ path, projectFile: true }))).toEqual({ path: "./" + path })

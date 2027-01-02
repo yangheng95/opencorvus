@@ -5985,6 +5985,10 @@ For a recorded Tool move, `previousPath` and `openPath` identify the source and
 destination relative to the owning project. The export uses Git rename headers
 even for a move with unchanged content. The combined `file` label is for display.
 An original Git patch stays authoritative for hunk staging.
+Review line comments on a recorded move carry both project-relative paths.
+Only the selected side owns the line number and excerpt language. The original
+path is historical text. The destination is a file reference, with a line
+anchor only for a comment on the modified side.
 
 The Agent transcript panel is opened only from a child-session progress card.
 Every child session for the selected source is aggregated under one top-level

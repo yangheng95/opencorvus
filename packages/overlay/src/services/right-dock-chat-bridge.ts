@@ -5,7 +5,7 @@ import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
 import { extractFileReference } from "../utils/markdown.links"
-import { markdownResourceReference } from "./artifact-export"
+import { markdownLiteralText, markdownResourceReference } from "./artifact-export"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
 import type { ComposerAttachmentInput } from "./composer-attachment-acceptance"
@@ -39,6 +39,7 @@ export interface DiffChatContextInput {
 
 export interface DiffLineCommentChatInput {
   path: string
+  previousPath?: string
   line: number
   side: "before" | "after"
   lineText: string
@@ -348,10 +349,19 @@ export function formatDiffLineCommentForChat(input: DiffLineCommentChatInput): s
   const normalizedPath = input.path.replace(/\\/g, "/").trim()
   const comment = input.comment.trim()
   if (!normalizedPath || !comment) return ""
-  const side = t(input.side === "before" ? "quote.before" : "quote.after")
-  const heading = t("quote.review", { path: normalizedPath, line: input.line, side })
+  const before = input.side === "before"
+  const side = t(before ? "quote.before" : "quote.after")
+  const source = input.previousPath
+  // The original path describes historical content. Only the destination
+  // can be opened in the current project, and its line numbers may differ.
+  const heading = source
+    ? [
+        `${t("diff.original_path")} · ${markdownLiteralText(source)}${before ? `:L${input.line} (${side})` : ""}`,
+        `${t("diff.destination_path")} · ${fileCitation(normalizedPath, before ? "" : `:L${input.line}`, true)}${before ? "" : ` (${side})`}`,
+      ].join("\n")
+    : t("quote.review", { path: normalizedPath, line: input.line, side })
   const codeLine = input.lineText.replace(/\r?\n$/, "")
-  const lang = extToLang(normalizedPath) || ""
+  const lang = extToLang(before && source ? source : normalizedPath) || ""
   if (!codeLine.trim()) {
     return `${heading}\n${comment}`
   }

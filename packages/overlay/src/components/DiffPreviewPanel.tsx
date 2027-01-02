@@ -600,7 +600,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                           onOpenLine={openDiffLine}
                           onCommentLine={(payload) => {
                             const text = formatDiffLineCommentForChat({
-                              path: current.openPath || current.file,
+                              path: shortRelativePath(current.openPath || current.file, props.directory),
+                              previousPath: current.previousPath && shortRelativePath(current.previousPath, props.directory),
                               line: payload.line,
                               side: payload.side,
                               lineText: payload.lineText,
