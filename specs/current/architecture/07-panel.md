@@ -2983,6 +2983,14 @@ resource also clears a previous save failure caused by the missing path. If
 the same resource and revision are back, the accepted editing base and current
 draft stay in place. An automatic read
 failure leaves a pending save conflict or other action failure in place.
+Whole-file chat references from the editor, its shortcut and the tab menu use
+the owning editor. The Explorer also consults that editor for an unsaved file.
+When a project text file has unsaved edits or a pending disk change, the user
+can attach the current editor text or explicitly link to the disk file. A
+known missing original offers the editor text alone. Confirmation binds to
+the same file, draft revision and conversation. The normal attachment flow
+stages the text without saving the file or sending the message. Explicit
+selections continue to quote their selected range.
 When an unsaved draft encounters a missing original path, a save conflict, or a
 pending observed disk update, its feedback offers an explicit Save draft copy
 action alongside the applicable comparison and reload actions. The confirmation

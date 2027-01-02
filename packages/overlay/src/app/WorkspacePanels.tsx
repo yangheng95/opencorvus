@@ -56,6 +56,7 @@ import {
   isFileTabDirty,
   fileTabDisplayTitles,
   fileTargetForTab,
+  referenceFileTabInChat,
   requestFileExplorerFolder,
 } from "../services/file-workbench"
 import {
@@ -105,7 +106,6 @@ import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
 import { projectFileLocation, isWindowsPath, parentProjectPath } from "../utils/server-path"
 import { captureApiAuthority } from "../services/api"
-import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { openQuickOpenDialog } from "../components/QuickOpenDialog"
 import { TabPanel } from "../components/ui/Tabs"
 import { WorkspaceFilePanels } from "./WorkspacePanels.files"
@@ -375,15 +375,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         const target = fileTargetForTab(tab.id)
         return Boolean(target && !target.attachment && target.path)
       }}
-      onReferenceTabInChat={(tab) => {
-        const target = fileTargetForTab(tab.id)
-        if (!target || target.attachment) return
-        const formatted = formatFileContextForChat({
-          path: target.sourceAbsolutePath || target.path,
-          projectFile: !target.sourceAbsolutePath,
-        })
-        if (formatted) sendContextToChat(formatted)
-      }}
+      onReferenceTabInChat={(tab) => referenceFileTabInChat(tab.id)}
       canRenameTerminalTab={(tab) => tab.panel === "terminal"}
       onRenameTerminalTab={(tab) => {
         activateRightDockTab(tab.id)

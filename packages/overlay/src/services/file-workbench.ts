@@ -230,6 +230,10 @@ export function fileTabDraftText(tabID: string): string | undefined {
   return fileEditorOwners().get(tabID)?.getDraftText?.()
 }
 
+export function referenceFileTabInChat(tabID: string): void {
+  fileEditorOwners().get(tabID)?.referenceInChat?.()
+}
+
 export type SaveBatchProgress = { total: number; saved: number; failed: number }
 
 export async function saveAllDirtyFileTabs(progress?: (state: SaveBatchProgress) => void): Promise<{ saved: number; failed: number }> {

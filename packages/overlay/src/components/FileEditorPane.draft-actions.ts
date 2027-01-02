@@ -30,6 +30,7 @@ import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { parentProjectPath, projectFileLocation, projectWebResource } from "../utils/server-path"
 import {
   documentChatTarget, formatFileContextForChat, formatFileLineReference, resolveFileLineReferenceTarget, sendContextToChat,
+  type RightDockChatContext,
 } from "../services/right-dock-chat-bridge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
@@ -152,6 +153,7 @@ export function createFileDraftActions(
     getSavedSnapshot: persistence.getSavedSnapshot,
     save,
     getDraftText: () => (textContent() && !detachedDraft() ? draft() : undefined),
+    referenceInChat: () => void referenceFileInChat(),
     getRevision: () => draftRevision(),
     isBusy: () =>
       isFileEditorNavigationBusy({
@@ -599,6 +601,55 @@ export function createFileDraftActions(
     }))
   })
 
+  const referenceLifetime = new AbortController()
+  onCleanup(() => referenceLifetime.abort())
+
+  async function referenceFileInChat(startLine?: number): Promise<void> {
+    const file = target()
+    if (!file || detachedDraft() || fileEditorReserved() || !commitCell()) return
+    const destination = documentChatTarget()
+    const path = file.sourceAbsolutePath ? fileTitle() : fileLocation()
+    const projectFile = !file.attachment && !file.sourceAbsolutePath
+    const loaded = acceptedContent()
+    const missing = persistence.originalMissing()
+    const send = (context: RightDockChatContext) => {
+      selection.setError(sendContextToChat(context, destination) ? "" : "document.unavailable")
+    }
+    if (projectFile && loaded && textContent() && (dirty() || missing || persistence.pendingDiskUpdate())) {
+      const revision = draftRevision()
+      const current = () => !referenceLifetime.signal.aborted && !fileEditorReserved() &&
+        ownsFileTarget(file) && isApiAuthorityCurrent(loaded.readerAuthority) &&
+        file.directory === activeDirectory().trim() && documentChatTarget() === destination &&
+        draftRevision() === revision && acceptedContent() === loaded && persistence.originalMissing() === missing
+      const choice = await showAppDialog({
+        title: t("file_editor.reference_in_chat"),
+        message: t(missing ? "file_editor.reference_missing" : "file_editor.reference_changed", { path }),
+        cancel: true,
+        signal: referenceLifetime.signal,
+        openingGuard: current,
+        select: !missing,
+        selectLabel: t("file_editor.reference_version"),
+        selectValue: "editor",
+        selectOptions: [
+          { value: "editor", label: t("file_editor.reference_snapshot") },
+          { value: "disk", label: t("file_editor.reference_disk") },
+        ],
+        okLabel: t(missing ? "file_editor.reference_snapshot" : "common.continue"),
+      })
+      if (!choice.confirmed) return
+      if (!current()) {
+        reportWarning({ title: t("file_editor.reference_stale") })
+        return
+      }
+      if (missing || choice.value === "editor") {
+        return send(new File([draft()], fileTitle(), { type: loaded.value.mimeType ?? "text/plain" }))
+      }
+      // Line numbers in the editor need not match the saved file.
+      startLine = undefined
+    }
+    send(file.attachment ?? formatFileContextForChat({ path, projectFile, startLine }))
+  }
+
   function addSelectionOrFileToChat(): void {
     if (detachedDraft() || !props.active() || fileEditorReserved()) return
     if (selection.snapshot()) return selection.send(selection.commenting())
@@ -611,20 +662,17 @@ export function createFileDraftActions(
       selection.setError("document.stale")
       return
     }
-    const context =
-      hasSourceSelection() && info
-        ? formatFileContextForChat({
-            path: filePath,
-            projectFile,
-            selectedText: info.selectedText,
-            startLine: info.startLine,
-            endLine: info.endLine,
-          })
-        : file?.attachment ?? formatFileContextForChat({
-            path: filePath,
-            projectFile,
-            startLine: inPreview() || (textContent() && info) ? activeLineReference()?.line : undefined,
-          })
+    if (!hasSourceSelection() || !info) {
+      void referenceFileInChat(inPreview() || (textContent() && info) ? activeLineReference()?.line : undefined)
+      return
+    }
+    const context = formatFileContextForChat({
+      path: filePath,
+      projectFile,
+      selectedText: info.selectedText,
+      startLine: info.startLine,
+      endLine: info.endLine,
+    })
     selection.setError(sendContextToChat(context) ? "" : "document.unavailable")
   }
 

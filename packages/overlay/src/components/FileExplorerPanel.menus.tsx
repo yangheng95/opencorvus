@@ -1,6 +1,7 @@
 import { Show, type Accessor } from "solid-js"
 import { ContextMenu } from "./ui/ContextMenu"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { dirtyOpenFileTabsMatchingTargets, referenceFileTabInChat } from "../services/file-workbench"
 import { t } from "../utils/i18n"
 import { type ExplorerSelection, type FileExplorerPanelProps } from "./FileExplorerPanel.contract"
 import { type FileExplorerPanelController } from "./FileExplorerPanel.controller"
@@ -73,6 +74,10 @@ export function createExplorerMenus(model: FileExplorerPanelController, props: F
               dataUi="file-explorer-context-reference-chat"
               label={t("explorer.reference_in_chat")}
               onSelect={() => {
+                if (!options().isDirectory) {
+                  const [edited] = dirtyOpenFileTabsMatchingTargets([item()], props.directory?.().trim() ?? "")
+                  if (edited) return referenceFileTabInChat(edited.id)
+                }
                 const formatted = formatFileContextForChat({ path: item().path, projectFile: !options().isDirectory })
                 if (formatted) sendContextToChat(formatted)
               }}

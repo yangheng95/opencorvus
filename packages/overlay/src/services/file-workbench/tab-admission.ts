@@ -46,6 +46,7 @@ export interface FileEditorNavigationOwner {
   isDirty: () => boolean
   save?: () => Promise<boolean>
   getDraftText?: () => string | undefined
+  referenceInChat?: () => void
   resourceID?: () => string | undefined
   previewPaths?: () => Iterable<string>
   requestDiskCheck?: (previewPaths?: readonly string[]) => void

@@ -334,13 +334,13 @@ export function createDiskReview(
       if (read) setComparison({ ...read, status: "failed", cause })
     }
   }
-  const canSaveDraftCopy = () => {
+  const originalMissing = () => {
     const key = error()?.messageKey
-    return !detachedDraft() && dirty() && (
-      key === "file_editor.reload_missing" || key === "file_editor.save_missing" ||
-      key === "file_editor.save_conflict" || pendingDiskUpdate()
-    )
+    return key === "file_editor.reload_missing" || key === "file_editor.save_missing"
   }
+  const canSaveDraftCopy = () => !detachedDraft() && dirty() && (
+    originalMissing() || error()?.messageKey === "file_editor.save_conflict" || pendingDiskUpdate()
+  )
 
   async function saveDraftCopy(opener: HTMLButtonElement): Promise<void> {
     const file = target()
@@ -422,6 +422,6 @@ export function createDiskReview(
     comparisonReading, comparisonUnavailable, pendingDiskUpdate, currentErrorMessage, fileErrorDetails,
     needsDiskComparison, readFailureKind, comparisonDiskContent, comparisonOutdated, observeComparedDiskRevision,
     comparisonPair, snapshot, reviewUnavailable, documentDiff, changeMode, retireComparison, comparedDiskForBase,
-    adoptComparedDiskBase, compareWithDisk, canSaveDraftCopy, saveDraftCopy, retireCopy, refs,
+    adoptComparedDiskBase, compareWithDisk, originalMissing, canSaveDraftCopy, saveDraftCopy, retireCopy, refs,
   }
 }
