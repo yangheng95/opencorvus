@@ -57,6 +57,11 @@ function focusLedgerControl(target: HTMLElement | null): boolean {
 }
 
 export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerController {
+  const [missionSummaryOpen, setMissionSummaryOpen] = createSignal(false)
+  const [documentVisible, setDocumentVisible] = createSignal(
+    typeof document === "undefined" || document.visibilityState !== "hidden",
+  )
+  const boardInUse = createMemo(() => documentVisible() && (props.primarySurface === "mission-board" || missionSummaryOpen()))
   const missionCounts = createMemo(() => missionBoardCounts(missionBoardStore.records))
   // A hover hint reports what is happening, not what is not: empty lanes stay silent so the
   // Mission Board row collapses to the same two-line explainer every other shortcut shows.
@@ -73,6 +78,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   const directoryCollapse = createProjectLedgerGroupCollapseState()
   if (typeof document !== "undefined" && typeof window !== "undefined") {
     const syncWindowActive = () => {
+      setDocumentVisible(document.visibilityState !== "hidden")
       setWindowActive(
         document.visibilityState === "visible" && (typeof document.hasFocus !== "function" || document.hasFocus()),
       )
@@ -364,6 +370,9 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       setLoading(connectionStatus === "connecting")
       return key
     }
+    // Keep the last consumed revision while hidden. Re-entry can narrow one
+    // change, but a gap must reconcile the full membership of the list.
+    if (loadedRows.length && !documentVisible()) return previousKey
     const consecutive = previousKey === `${authority.revision}:online:${revision - 1}` && !untrack(error)
     if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
       queueReload(authority, consecutive ? sessionID : undefined)
@@ -411,6 +420,18 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     if (connectionStatus !== "online") {
       scheduledBoardRead = undefined
       cancelMissionBoardLoad(connectionStatus === "connecting")
+      return undefined
+    }
+    if (!boardInUse()) {
+      // A scheduled read is cancelled by effect cleanup. Never mark its
+      // revision as consumed, even if the next change has the same owner.
+      const current = !scheduledBoardRead && previousKey === key
+      scheduledBoardRead = undefined
+      return current ? key : undefined
+    }
+    if (previousKey === key) return key
+    if (!previousKey) {
+      void reloadMissionBoard(authority)
       return key
     }
     const consecutive = previousKey === `${authority.revision}:online:${revision - 1}`
@@ -751,7 +772,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   )
 
   return {
-    refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,
+    refs, missionCounts, setMissionSummaryOpen, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,
     pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, itemDisplayTitleParts, selected, canLocate,
     finishLocate, focusFirstExpandedProject, focusExpandedRow, locateCurrentWork, revealGroup, revealRow,
     selectRow, createRowActions, startMulticaImportInCurrentDirectory, startGlobalChat, prepareStartFromScratch,

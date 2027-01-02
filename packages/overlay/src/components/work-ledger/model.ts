@@ -93,6 +93,7 @@ export interface WorkLedgerController {
     listRetryButton?: HTMLButtonElement
   }
   missionCounts: Accessor<MissionBoardCounts>
+  setMissionSummaryOpen: (open: boolean) => void
   busyMissionLanes: Accessor<MissionBoardLane[]>
   oneListGroups: WorkLedgerGroup[]
   loading: Accessor<boolean>

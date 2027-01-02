@@ -7227,7 +7227,14 @@ the canonical selection read for that Session in its original directory.
 Only the matching active row and its nested Tasks are replaced. A missing
 owner or changed membership requires a complete projection. Task events,
 creation, deletion, archive, fork and title changes keep the complete read.
-Selection and Mission Board invalidation remain independent. An idle board
+Selection and Mission Board invalidation remain independent. After the Work
+Ledger has loaded, a hidden document retains its last consumed list revision
+until visible. A single missed activity can refresh its row, while a gap
+requires a complete list. Visible windows keep refreshing even without focus.
+The Mission Board and the open navigation tooltip share one board projection.
+With both surfaces closed, the next consumer reads a complete list if changes
+were missed. An already current projection survives a switch between consumers.
+An idle board
 with an accepted list may refresh the emitting Mission's directory through
 the same paginated list, preserving other directories and global cursor
 order. Explicit refresh, reconnection, an interrupted read, unresolved

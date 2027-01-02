@@ -115,6 +115,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           label={t("mission_board.navigation")}
           description={t("mission_board.navigation_description")}
           active={!dialogStore.config.open && props.primarySurface === "mission-board"}
+          onTooltipOpenChange={props.controller.setMissionSummaryOpen}
           trailing={<Icon name="arrow-up-right" size="compact" class="mission-board-nav-arrow" />}
           tooltipDetail={
             busyMissionLanes().length > 0 ? (

@@ -16,6 +16,7 @@ export function WorkLedgerNavigationAction(props: {
   description: string
   trailing?: JSX.Element
   tooltipDetail?: JSX.Element
+  onTooltipOpenChange?: (open: boolean) => void
   disabled?: boolean
   active?: boolean
   onClick: () => void
@@ -23,6 +24,8 @@ export function WorkLedgerNavigationAction(props: {
   const [hintOpen, setHintOpen] = createSignal(false)
   const [hintSuppressed, setHintSuppressed] = createSignal(false)
   let suppressNextFocus = false
+  const tooltipOpen = () => hintOpen() && !hintSuppressed()
+  createEffect(() => props.onTooltipOpenChange?.(tooltipOpen()))
 
   createEffect(() => {
     if (!hintOpen()) return
@@ -35,7 +38,7 @@ export function WorkLedgerNavigationAction(props: {
 
   return (
     <Tooltip.Root
-      open={hintOpen() && !hintSuppressed()}
+      open={tooltipOpen()}
       disabled={hintSuppressed()}
       onOpenChange={(open) =>
         setHintOpen(open && !hintSuppressed() && !suppressNextFocus && !isSettingsSidebarControl(document.activeElement))
