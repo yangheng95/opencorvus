@@ -18,7 +18,7 @@ import { createOfficePreview } from "./OfficePreview.controller"
 
 import "./OfficePreview.css"
 
-function action(icon: IconName, label: string, press: () => void, disabled = false) {
+function action(icon: IconName, label: string, press: () => void, disabled = () => false) {
   return (
     <Button
       type="button"
@@ -27,9 +27,9 @@ function action(icon: IconName, label: string, press: () => void, disabled = fal
       tone="neutral"
       title={label}
       aria-label={label}
-      aria-disabled={disabled || undefined}
+      aria-disabled={disabled() || undefined}
       onClick={() => {
-        if (!disabled) press()
+        if (!disabled()) press()
       }}
     >
       <Icon name={icon} />
@@ -146,7 +146,7 @@ export function OfficePreview(
                 "nav-back",
                 t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"),
                 () => move(index() - 1),
-                index() === 0,
+                () => index() === 0,
               )}
               <TextField.Root size="sm" class="office-preview__page-field" invalid={pageDraft()?.invalid}>
                 <TextField.Input
@@ -187,7 +187,7 @@ export function OfficePreview(
                 "nav-forward",
                 t(deck() ? "artifact.presentation.next" : "artifact.file.next"),
                 () => move(index() + 1),
-                index() + 1 >= total(),
+                () => index() + 1 >= total(),
               )}
             </div>
           </Show>
@@ -321,21 +321,29 @@ export function OfficePreview(
           <p>{notes()}</p>
         </div>
       </Show>
-      <Show when={ready() && !error() && state.comment()} keyed>
-        {(comment) => (
+      <Show when={ready() && !error() && word()?.comments.length && word()} keyed>
+        {(document) => (
           <div class="office-preview__notes">
             <div class="office-preview__group">
-              <strong>{t("docx.comment", {
-                current: (state.commentIndex() + 1).toLocaleString(localeTag()),
-                total: word()!.comments.length.toLocaleString(localeTag()),
-              })}</strong>
-              {action("nav-back", t("docx.comment_previous"), () => void state.locateComment(state.commentIndex() - 1), state.commentIndex() === 0)}
-              {action("nav-forward", t("docx.comment_next"), () => void state.locateComment(state.commentIndex() + 1), state.commentIndex() + 1 === word()!.comments.length)}
+              <strong>{state.commentLabel(state.commentIndex(), document.comments.length)}</strong>
+              {action(
+                "nav-back", t("docx.comment_previous"),
+                () => void state.locateComment(state.commentIndex() - 1),
+                () => state.commentIndex() === 0,
+              )}
+              {action(
+                "nav-forward", t("docx.comment_next"),
+                () => void state.locateComment(state.commentIndex() + 1),
+                () => state.commentIndex() + 1 >= document.comments.length,
+              )}
               <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => void state.locateComment(state.commentIndex())}>
                 {t("docx.comment_locate")}
               </Button>
             </div>
-            <p>{comment.author && <strong>{comment.author} · </strong>}{comment.text}</p>
+            <p aria-live="polite">
+              <Show when={state.comment()?.author}>{(author) => <strong>{author()} · </strong>}</Show>
+              {state.comment()?.text}
+            </p>
           </div>
         )}
       </Show>

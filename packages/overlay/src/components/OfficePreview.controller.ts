@@ -153,6 +153,26 @@ export function createOfficePreview(props: {
   const [word, setWord] = createSignal<DocxDocument>()
   const [commentIndex, setCommentIndex] = createSignal(0)
   const comment = () => word()?.comments[commentIndex()]
+  const commentLabel = (position: number, count: number) => t("docx.comment", {
+    current: (position + 1).toLocaleString(localeTag()),
+    total: count.toLocaleString(localeTag()),
+  })
+  createEffect(() => {
+    const comments = word()?.comments
+    if (!comments?.length) return
+    // The reader recreates visible markers when pages mount or change scale.
+    const labels = new Map(comments.map((entry, i) => [entry.id, commentLabel(i, comments.length)]))
+    const sync = () => {
+      for (const marker of host.querySelectorAll<HTMLElement>("[data-ooxml-comment-marker]")) {
+        const label = labels.get(marker.dataset.ooxmlCommentId ?? "")
+        if (label && marker.getAttribute("aria-label") !== label) marker.setAttribute("aria-label", label)
+      }
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(host, { childList: true, subtree: true })
+    sync()
+    onCleanup(() => observer.disconnect())
+  })
   const locateComment = async (position: number) => {
     const active = viewer
     const target = word()?.comments[position]
@@ -980,7 +1000,7 @@ export function createOfficePreview(props: {
   return {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
-    comment, commentIndex, locateComment,
+    comment, commentIndex, commentLabel, locateComment,
     activeHeadingIndex, setOutlineHeadings, selectOutlineHeading,
     finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
     get root() { return root },
