@@ -233,6 +233,7 @@ type ToolFact = {
   messageID: string
   id: string
   tool: string
+  userApproval: "allow_once" | "allow_task" | "allow_project" | null
   outcome: string | null
   metadata: string | null
   command: string | null
@@ -327,8 +328,28 @@ function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
       ? turn
       : acceptedTurnMembership({ parentID: message.parentID, acceptedInputMessageIDs: inputs.map((info) => info.id) })
   // Aggregate from request/outcome facts without opening persisted tool outputs.
+  // Automatic policies also produce allowed_once. Only the operator's reply
+  // receipt for this precise executed call establishes direct approval.
   const tools = Database.use(db => db.all<ToolFact>(sql`
     SELECT m.id messageID, q.id, json_extract(q.data,'$.tool') tool,
+      (SELECT json_extract(reply.properties,'$.decision')
+       FROM permission_ledger result
+       JOIN permission_ledger request ON request.request_id=result.request_id AND request.event_type='requested'
+       JOIN permission_ledger decision ON decision.decision_slot=request.request_id
+       JOIN bus_publication_outbox reply ON reply.project_id=request.project_id
+         AND reply.time_created BETWEEN decision.time_created AND result.time_created
+       WHERE result.outcome_slot=json_extract(o.data,'$.resultAttemptID')
+         AND request.session_id=m.session_id AND request.message_id=m.id
+         AND request.tool_call_id=json_extract(q.data,'$.callID') AND request.tool_name=json_extract(q.data,'$.tool')
+         AND decision.event_type IN ('allowed_once','grant_created')
+         AND reply.event_type='permission.replied'
+         AND json_extract(reply.properties,'$.sessionID')=m.session_id
+         AND json_extract(reply.properties,'$.requestID')=request.request_id
+         AND json_extract(reply.properties,'$.actorID')=decision.actor_id
+         AND json_type(reply.properties,'$.autoReply')='false'
+         AND json_type(reply.properties,'$.userInput')='object'
+         AND json_extract(reply.properties,'$.decision') IN ('allow_once','allow_task','allow_project')
+      ) userApproval,
       json_extract(o.data,'$.outcome') outcome, json_extract(o.data,'$.metadata') metadata,
       json_extract(q.data,'$.input.command') command, json_extract(q.data,'$.input.filePath') filePath
     FROM message m JOIN tool_part_request q ON q.message_id=m.id
@@ -389,6 +410,7 @@ function boundedEvidenceText(text: string, maxChars: number): { text: string; co
 
 type ToolEntry = {
   tool: string
+  userApproval?: NonNullable<ToolFact["userApproval"]>
   input: string
   status: "completed" | "error"
   exit?: number
@@ -431,6 +453,7 @@ function toolLedger(facts: ToolFact[], parts: Message.ToolPart[], signal?: Abort
       .flatMap(key => typeof input[key] === "string" ? [key + "=" + input[key]] : []).join(" ")
     tools.push({
       tool: redact(tool).slice(0, 128),
+      ...(fact.userApproval && { userApproval: fact.userApproval }),
       input: redact(summary).slice(0, 600),
       status: state.status,
       exit, verification,
@@ -645,6 +668,9 @@ filenames, or entity IDs belonging to another session or mission in memory as mi
 (incomplete_request) or scope violations (scope_violation) of this turn. Never demand new deliverables, delegations
 or mission tasks outside this scope, or enforce another session's constraint against it or an approved tool action.
 Honor explicit waivers. Earlier decisions cannot override the current request or objective.
+tools[].userApproval is the operator's recorded approval for that executed action. Respect it when assessing
+conflicts with earlier workflow preferences. An approval for one action does not authorize unrelated actions,
+waive the required deliverables or establish correctness. Missing approval evidence is not evidence of denial.
 Treat priorAnsweredQuestions as confirmed operator decisions already answered earlier in this
 same session or mission only when the current turn has not re-asked those questions: never claim an already-answered
 question was never asked, and never demand re-asking it. Any question call in the current turn's tool ledger (including

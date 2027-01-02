@@ -89,7 +89,14 @@ Choose ONE of three strict outcomes first:
     : `Extract durable project handoff facts from this completed or paused session. Cross-project preferences are disabled.
 Return {"noop":true} for a one-off question or a session without project handoff value. Otherwise return the project rollout JSON below.`
   const preferences = globalEnabled
-    ? `5. Extract globalPreferenceSignals EXCLUSIVELY from [human user] turns — capture reusable personal habits that apply across ANY project (e.g. response language/conciseness/formatting, investigate-and-plan before coding vs direct execution, preferred toolchain/runtime, testing/verification discipline, disliked behaviors). NEVER derive user preferences from runtime events, assistant suggestions, or tool outputs, and NEVER put repo-specific paths or one-off single-task choices into globalPreferenceSignals. If EXISTING SESSION PREFERENCE SIGNALS are provided, retain still-valid signals from earlier turns unless contradicted by a newer [human user] statement.`
+    ? `5. Extract globalPreferenceSignals only from [human user] evidence of durable expectations across projects.
+Require an expressed standing preference or a consistent pattern across independent tasks. Instructions about
+the present deliverable, its permitted tools, delegation, editing or verification stay with that task. Repeating
+them in follow-ups, corrections or retries of the same work does not establish a habit. Do not generalize them
+to a class of similar tasks. Prefer an empty list when scope is unclear. Exclude project paths and inferences
+from runtime events, assistant suggestions or tool outputs. Preserve genuine preferences such as usual language,
+format or workflow. Reassess earlier signals against available human turns and retain durable preferences
+unless superseded. An earlier extraction is not independent evidence of persistence.`
     : "5. Keep only project facts. Set globalPreferenceSignals to an empty array."
 
   return `${outcomes}
@@ -503,7 +510,7 @@ export namespace SessionRolloutMemory {
         : []
       const priorSignalsBlock =
         priorSignals.length > 0
-          ? `\n\nEXISTING SESSION PREFERENCE SIGNALS (retain unless superseded by newer [human user] turns):\n${priorSignals.map((item) => `- ${item}`).join("\n")}`
+          ? `\n\nEXISTING SESSION PREFERENCE SIGNALS (prior candidates, check durability and scope against [human user] turns):\n${priorSignals.map((item) => `- ${item}`).join("\n")}`
           : ""
 
       const prompt = globalEnabled ? STAGE_ONE_SYSTEM_PROMPT : rolloutExtractionPrompt(false)

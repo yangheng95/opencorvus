@@ -29,6 +29,14 @@ type Scope = {
 
 type Reply = { status: number; body: unknown }
 
+function deliveryReviews(scope: Scope) {
+  return scope.provider.requests.flatMap(({ body, kind }) => {
+    const { messages, stream } = body as { messages: { role: string; content: string }[]; stream: boolean }
+    if (messages[0]?.role !== "system" || messages[0].content !== HABIT_GUARD_SYSTEM_PROMPT) return []
+    return [{ kind, stream, evidence: JSON.parse(messages[1]!.content) }]
+  })
+}
+
 async function withPublicScope(
   count: number,
   run: (input: {
@@ -231,12 +239,7 @@ test("public denial reaches the next actual stream and a durable reply, then exa
       replyID: final.info.id,
       streamedRequests: 2,
     })
-    const reviews = current.provider.requests.flatMap(({ body, kind }) => {
-      const { messages, stream } = body as { messages: { role: string; content: string }[]; stream: boolean }
-      if (messages[0]?.role !== "system" || messages[0].content !== HABIT_GUARD_SYSTEM_PROMPT) return []
-      return [{ kind, stream, evidence: JSON.parse(messages[1]!.content) }]
-    })
-    expect(reviews).toMatchObject([{
+    expect(deliveryReviews(current)).toMatchObject([{
       kind: "memory",
       stream: true,
       evidence: {
@@ -263,6 +266,9 @@ test("public denial reaches the next actual stream and a durable reply, then exa
 
 test("two Projects complete their concurrent denied and approved reads with their own canonical replies", async () => {
   await withPublicScope(2, async ({ scopes, request, prompt }) => {
+    for (const scope of scopes) {
+      await fs.writeFile(path.join(scope.project.path, ".opencorvus", "MEMORY.md"), "Report each requested read.", { flag: "wx" })
+    }
     const inputs = scopes.map((scope) => promptBody(scope))
     const replies = scopes.map((scope, index) => prompt(scope, inputs[index]!))
     const pending = await Promise.all(scopes.map((scope) => waitForRequest(scope, request)))
@@ -300,6 +306,15 @@ test("two Projects complete their concurrent denied and approved reads with thei
           : { state: { status: "completed", output: expect.stringContaining("Maple,3") } },
       )
       expect(scope.provider.promptRequests()[1]?.body).toMatchObject({ model: scope.model.modelID, stream: true })
+      expect(deliveryReviews(scope)).toMatchObject([{
+        stream: true,
+        evidence: {
+          turnIdentity: { sessionID: scope.session!.id },
+          tools: [index === 0
+            ? { tool: "read", status: "error", output: { text: "The operator denied this Tool call." } }
+            : { tool: "read", status: "completed", userApproval: "allow_once" }],
+        },
+      }])
     }
   })
 }, 60_000)
