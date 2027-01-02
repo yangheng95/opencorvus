@@ -7,6 +7,18 @@ import {
   type TerminalBufferLineLike,
 } from "../src/utils/terminal-links"
 
+function makeRow(raw: string | [string, number][], isWrapped: boolean): TerminalBufferLineLike {
+  const cells = typeof raw === "string" ? Array.from(raw, (ch): [string, number] => [ch, 1]) : raw
+  return {
+    isWrapped,
+    length: cells.length,
+    getCell(column) {
+      const cell = cells[column]
+      return cell && { getChars: () => cell[0], getWidth: () => cell[1] }
+    },
+  }
+}
+
 describe("terminal link detection and workspace path resolution", () => {
   test("extracts HTTP(S) URLs while trimming trailing sentence punctuation and balanced parens", () => {
     const line = "Server ready at (http://127.0.0.1:4096/ui?tab=1), docs: https://example.com/a(b)/c."
@@ -41,33 +53,51 @@ describe("terminal link detection and workspace path resolution", () => {
     ])
   })
 
-  test("resolves relative and absolute in-project paths and rejects paths outside the project", () => {
+  test("retains the directory and the source location in multilingual diagnostics", () => {
+    const links = findTerminalLinksInLine('重算/price.py:6:12 and "活动 乙/price.py":6:12 and "D:\\门店 A\\表.py:5"')
+    expect(links).toMatchObject([
+      { kind: "file", rawPath: "重算/price.py", line: 6, column: 12 },
+      { kind: "file", rawPath: "活动 乙/price.py", line: 6, column: 12 },
+      { kind: "file", rawPath: "D:\\门店 A\\表.py", line: 5 },
+    ])
+  })
+
+  test("resolves relative and absolute paths to the available project files", () => {
     expect(resolveTerminalFileLink("./src/index.ts", "D:\\repo\\demo")).toBe("src/index.ts")
     expect(resolveTerminalFileLink("D:\\repo\\demo\\src\\utils\\math.ts", "D:\\repo\\demo")).toBe("src/utils/math.ts")
-    expect(resolveTerminalFileLink("/workspace/app/src/index.ts", "/workspace/app")).toBe("src/index.ts")
-    expect(resolveTerminalFileLink("../outside/secret.txt", "/workspace/app")).toBeNull()
+    const paths = ["/workspace/app/src/index.ts", "../outside/secret.txt", "重算/price.py"]
+    expect(paths.map(path => resolveTerminalFileLink(path, "/workspace/app")).filter(Boolean))
+      .toEqual(["src/index.ts", "重算/price.py"])
+  })
+
+  test("maps combined characters, wide cells and soft wrap padding back to physical columns", () => {
+    const rows = [
+      makeRow([["错", 2], ["", 0], ["e\u0301", 1], [" ", 1], ["重", 2], ["", 0], ["", 1]], false),
+      makeRow([["算", 2], ["", 0], ["/", 1], ["a", 1], [".", 1], ["t", 1], ["s", 1]], true),
+    ]
+    const wrapped = collectWrappedTerminalLine(idx => rows[idx], rows.length, 1)!
+    const link = findTerminalLinksInLine(wrapped.text)[0]!
+    expect(link).toMatchObject({ kind: "file", rawPath: "重算/a.ts" })
+    expect(mapLogicalSpanToBufferRange(wrapped, link.startIndex, link.endIndex)).toEqual({
+      start: { x: 5, y: 1 },
+      end: { x: 7, y: 2 },
+    })
   })
 
   test("joins soft-wrapped terminal rows and maps multi-row URL and file links back to exact xterm buffer ranges", () => {
-    const makeRow = (raw: string, isWrapped: boolean): TerminalBufferLineLike => ({
-      isWrapped,
-      translateToString: (trimRight?: boolean) => (trimRight ? raw.replace(/\s+$/, "") : raw),
-    })
-
     // Simulate a 40-column narrow terminal where a URL wraps across 2 rows and a file path wraps across 2 rows.
     const rows: TerminalBufferLineLike[] = [
       makeRow("Listening on http://127.0.0.1:4096/ui?ta", false),
-      makeRow("b=terminal&view=split                   ", true),
+      makeRow("b=terminal&view=split", true),
       makeRow("Error at packages/overlay/src/components", false),
-      makeRow("/RightDock.tsx:128:4                    ", true),
+      makeRow("/RightDock.tsx:128:4", true),
     ]
 
     const wrappedUrl = collectWrappedTerminalLine((idx) => rows[idx], rows.length, 1)
-    expect(wrappedUrl).toEqual({
+    expect(wrappedUrl).toMatchObject({
       startRowIndex: 0,
       endRowIndex: 1,
       text: "Listening on http://127.0.0.1:4096/ui?tab=terminal&view=split",
-      rowLengths: [40, 21],
     })
     const urlLinks = findTerminalLinksInLine(wrappedUrl!.text)
     expect(urlLinks).toHaveLength(1)

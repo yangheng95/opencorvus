@@ -28,8 +28,11 @@ const URL_PATTERN = /https?:\/\/[^\s<>"'`\u0000-\u001f]+/gi
 // - `src\app.ts(42,8)`
 // - `D:\repo\src\index.ts:15`
 // - `/workspace/src/index.ts:15:3`
+// Only start at a token boundary. A partial match after a slash could open
+// an unrelated file of the same name in the project root.
 const FILE_LINK_PATTERN =
-  /(?:[A-Za-z]:[\\/]|\/|\.\.?[\\/])?(?:[A-Za-z0-9_.@-]+[\\/])+[A-Za-z0-9_.@-]+\.[A-Za-z0-9]{1,12}(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\))?|\b[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,10}(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\))/g
+  /(?<![^\s([{\x60=])(?:"([^"\r\n]+)"|'([^'\r\n]+)'|((?:[A-Za-z]:[\\/])?[\p{L}\p{M}\p{N}_.@\\/+-]+))(:\d+(?::\d+)?|\(\d+(?:,\d+)?\))?/gu
+const LOCATION_SUFFIX = /(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\))$/
 
 function trimBalancedUrlTail(raw: string): string {
   let end = raw.length
@@ -60,10 +63,6 @@ function trimBalancedUrlTail(raw: string): string {
 
 function overlaps(ranges: readonly { startIndex: number; endIndex: number }[], start: number, end: number): boolean {
   return ranges.some((range) => start < range.endIndex && end > range.startIndex)
-}
-
-function stripLocationSuffix(fullText: string): string {
-  return fullText.replace(/(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\))$/, "")
 }
 
 export function findTerminalUrlsInLine(lineText: string): Extract<TerminalDetectedLink, { kind: "url" }>[] {
@@ -103,12 +102,15 @@ export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[
     const endIndex = startIndex + fullText.length
     if (overlaps(links, startIndex, endIndex)) continue
     // Ignore version numbers like `1.2.3:4` or IP:port like `127.0.0.1:8080`
-    const rawPath = stripLocationSuffix(fullText)
+    const target = match[1] ?? match[2] ?? match[3]!
+    const location = LOCATION_SUFFIX.exec(match[4] ?? target)
+    const rawPath = location && !match[4] ? target.slice(0, location.index) : target
+    if (!/\.[A-Za-z0-9]{1,12}$/.test(rawPath)) continue
     if (/^\d+(?:\.\d+)+$/.test(rawPath)) continue
     // Require a valid extension or directory separator (avoid matching bare `foo.bar` unless it has line/col or path sep)
     const hasSlash = rawPath.includes("/") || rawPath.includes("\\")
-    const line = parsePositiveInt(match[1] ?? match[3] ?? match[5] ?? match[7])
-    const column = parsePositiveInt(match[2] ?? match[4] ?? match[6] ?? match[8])
+    const line = parsePositiveInt(location?.[1] ?? location?.[3])
+    const column = parsePositiveInt(location?.[2] ?? location?.[4])
     if (!hasSlash && line === undefined) continue
     // Avoid matching domain-like tokens inside emails or host:port like `localhost.local:3000`
     if (!hasSlash && /\.(?:com|org|net|io|dev|app|local|localhost)$/i.test(rawPath)) continue
@@ -129,14 +131,15 @@ export function findTerminalLinksInLine(lineText: string): TerminalDetectedLink[
 
 export interface TerminalBufferLineLike {
   readonly isWrapped: boolean
-  translateToString(trimRight?: boolean): string
+  readonly length: number
+  getCell(column: number): { getChars(): string; getWidth(): number } | undefined
 }
 
 interface WrappedTerminalLogicalLine {
   readonly startRowIndex: number
   readonly endRowIndex: number
   readonly text: string
-  readonly rowLengths: readonly number[]
+  readonly cells: readonly { x: number; y: number; width: number }[]
 }
 
 interface TerminalBufferRange {
@@ -168,19 +171,31 @@ export function collectWrappedTerminalLine(
   }
 
   let text = ""
-  const rowLengths: number[] = []
+  const cells: { x: number; y: number; width: number }[] = []
   for (let row = start; row <= end; row += 1) {
     const line = getLine(row)
-    const piece = line ? line.translateToString(row === end) : ""
-    rowLengths.push(piece.length)
-    text += piece
+    if (!line) return null
+    let filled = text.length
+    for (let col = 0; col < line.length; col++) {
+      const cell = line.getCell(col)
+      if (!cell || !cell.getWidth()) continue
+      const chars = cell.getChars()
+      const position = { x: col + 1, y: row + 1, width: cell.getWidth() }
+      text += chars || " "
+      // RegExp offsets count UTF-16 units. Combined characters share a cell.
+      while (cells.length < text.length) cells.push(position)
+      if (chars) filled = text.length
+    }
+    // A wide character may have wrapped early, leaving an unused last cell.
+    text = text.slice(0, filled)
+    cells.length = filled
   }
 
   return {
     startRowIndex: start,
     endRowIndex: end,
     text,
-    rowLengths,
+    cells,
   }
 }
 
@@ -195,25 +210,13 @@ export function mapLogicalSpanToBufferRange(
 ): TerminalBufferRange | null {
   if (startOffset < 0 || endOffset <= startOffset || endOffset > wrapped.text.length) return null
 
-  const locate = (charIndex: number): { x: number; y: number } | null => {
-    let cursor = 0
-    for (let i = 0; i < wrapped.rowLengths.length; i += 1) {
-      const len = wrapped.rowLengths[i]!
-      if (charIndex < cursor + len) {
-        return {
-          x: charIndex - cursor + 1,
-          y: wrapped.startRowIndex + i + 1,
-        }
-      }
-      cursor += len
-    }
-    return null
-  }
-
-  const start = locate(startOffset)
-  const end = locate(endOffset - 1)
+  const start = wrapped.cells[startOffset]
+  const end = wrapped.cells[endOffset - 1]
   if (!start || !end) return null
-  return { start, end }
+  return {
+    start: { x: start.x, y: start.y },
+    end: { x: end.x + end.width - 1, y: end.y },
+  }
 }
 
 export function resolveTerminalFileLink(rawPath: string, projectDirectory: string): string | null {

@@ -7452,6 +7452,10 @@ resolved by the server-owned terminal profile registry; the project-scoped PTY
 host owns process lifecycle, buffering, input, and resize; authenticated output
 streams through the shared HostTransport. The Overlay only owns emulator view
 state and explicit session selection.
+Terminal links retain the full Unicode path, including quoted paths with
+spaces, through project-relative resolution and editor location selection.
+Link ranges use the actual xterm cells across soft wraps so wide characters
+and combining marks preserve the clickable location of files and URLs.
 Project-open terminal initialization creates system defaults only when the
 project has no configured profiles. Existing profile IDs, commands, arguments,
 environment and default selection remain operator-owned, including profiles
