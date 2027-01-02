@@ -4,7 +4,8 @@ import { documentName, graphemePrefix, spreadsheetCellValueState, type DocumentS
 import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
-import { extractFileReference } from "../utils/markdown.links"
+import { Lexer } from "marked"
+import { extractFileReference, markdownProjectFileReference } from "../utils/markdown.links"
 import { markdownLiteralText, markdownResourceReference } from "./artifact-export"
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
@@ -81,10 +82,14 @@ export interface GoalChatContextInput {
 export type RightDockChatContext = string | ComposerAttachmentInput
 export type RightDockChatComposerHandler = (context: RightDockChatContext) => unknown
 
-let composer: { handler: RightDockChatComposerHandler; target?: () => string } | undefined
+let composer: { handler: RightDockChatComposerHandler; target?: () => string; writableKey?: () => string | undefined } | undefined
 
-export function registerRightDockChatComposerBridge(handler: RightDockChatComposerHandler, target?: () => string): () => void {
-  const registration = { handler, target }
+export function registerRightDockChatComposerBridge(
+  handler: RightDockChatComposerHandler,
+  target?: () => string,
+  writableKey?: () => string | undefined,
+): () => void {
+  const registration = { handler, target, writableKey }
   composer = registration
   return () => {
     if (composer === registration) composer = undefined
@@ -93,6 +98,10 @@ export function registerRightDockChatComposerBridge(handler: RightDockChatCompos
 
 export function documentChatTarget() {
   return composer?.target?.()
+}
+
+export function writableDocumentDraftKey() {
+  return composer?.writableKey?.()
 }
 
 export function sendContextToChat(input: RightDockChatContext, target?: string): boolean {
@@ -193,6 +202,35 @@ function fileCitation(path: string, location: string, projectFile: boolean): str
     return markdownResourceReference(label, destination)
   }
   return `\`${label.replace(/[`\r\n]/g, encodeURI)}\``
+}
+
+/** Only offer the standalone citations emitted by the file tools. Preserve all other Markdown verbatim. */
+export function movedDraftFileReferences(text: string, destination: (path: string) => string | undefined) {
+  const changes: { from: string; to: string }[] = []
+  let output = ""
+  let offset = 0
+  let copied = 0
+  for (const block of Lexer.lex(text)) {
+    if (!text.startsWith(block.raw, offset)) return
+    const start = offset
+    offset += block.raw.length
+    if (block.type !== "paragraph") continue
+    const token = block.tokens[0]
+    if (!token || !(block.raw === token.raw || block.raw.startsWith(token.raw + "\n"))) continue
+    const ref = token.type === "codespan" ? extractFileReference(token.text)?.reference
+      : token.type === "link" ? markdownProjectFileReference(token.href) : undefined
+    if (!ref) continue
+    const path = ref.path.replace(/^\.\//, "")
+    const next = destination(path)
+    if (!next || next === path) continue
+    const location = fileLocationSuffix({ path, startLine: ref.line, endLine: ref.endLine })
+    const suffix = token.raw === fileCitation(path, location, true) ? location : location.replaceAll("L", "")
+    if (token.raw !== fileCitation(path, suffix, true)) continue
+    changes.push({ from: path + suffix, to: next + suffix })
+    output += text.slice(copied, start) + fileCitation(next, suffix, true)
+    copied = start + token.raw.length
+  }
+  if (changes.length) return { changes, text: output + text.slice(copied) }
 }
 
 export function formatFileContextForChat(input: FileChatContextInput): string {

@@ -2,6 +2,10 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { showAppDialog } from "../services/app-dialog"
+import { captureComposerDraftRevision, replaceReviewedDraftText } from "../services/composer-draft"
+import { movedDraftFileReferences, writableDocumentDraftKey } from "../services/right-dock-chat-bridge"
+import { descendantSuffix } from "../services/file-workbench/mutations"
+import { reportError, reportWarning, formatErrorDetails } from "../services/diagnostics"
 import {
   fileEditorReserved,
   FileEditorAdmissionError, FileMutationUnconfirmedError, createFileItem, moveFileItem, openFileEditor,
@@ -262,6 +266,37 @@ export function createExplorerMutations(
     })
   }
 
+  async function reviewMovedReferences(
+    key: string,
+    scope: ExplorerOperationScope,
+    moves: FileMoveResult[],
+    ownsOperation: () => boolean,
+  ) {
+    const current = () => ownsOperation() && writableDocumentDraftKey() === key
+    if (!moves.length || !current()) return
+    const draft = captureComposerDraftRevision(key)
+    if (!draft?.entry.text || draft.entry.submission) return
+    const update = movedDraftFileReferences(draft.entry.text, path => {
+      for (const move of moves) {
+        const suffix = descendantSuffix(path, move.previousPath, scope.directory)
+        if (suffix !== null) return suffix ? joinExplorerPath(move.path, suffix) : move.path
+      }
+    })
+    if (!update) return
+    const result = await showAppDialog({
+      title: t("explorer.draft_move_title"),
+      message: t("explorer.draft_move_message"),
+      details: update.changes.map(({ from, to }) => from + " → " + to).join("\n"),
+      okLabel: t("explorer.draft_move_update"),
+      cancelLabel: t("explorer.draft_move_keep"),
+      cancel: true,
+      openingGuard: current,
+    })
+    if (result.confirmed && !await replaceReviewedDraftText(draft, update.text, current)) {
+      reportWarning({ title: t("explorer.draft_move_stale") })
+    }
+  }
+
   async function runMutation(
     kind: Exclude<FileMutationKind, "">,
     scope: ExplorerOperationScope,
@@ -273,12 +308,19 @@ export function createExplorerMutations(
     setMutationOperation({ token, kind, directory: scope.directory.trim(), onSearchFocusReturn })
     setMutationFeedback(null)
     const ownsMutationOperation = () => mutationOperation()?.token === token && ownsExplorerOperation(scope)
+    const draftKey = kind === "move" || kind === "rename" ? writableDocumentDraftKey() : undefined
     const outcome: ExplorerOutcome = { kind: "outcome", operation: kind, completed: [], failures: [], refresh: [] }
     try {
       await fn(ownsMutationOperation, outcome)
     } catch (error) {
       recordOperationFailure(outcome, { phase: "operation", error })
     } finally {
+      if (draftKey) {
+        const moved = outcome.completed.filter((item): item is FileMoveResult => "previousPath" in item)
+        await reviewMovedReferences(draftKey, scope, moved, ownsMutationOperation).catch(error => {
+          reportError({ title: t("explorer.draft_move_failed"), details: formatErrorDetails(error) })
+        })
+      }
       if (ownsMutationOperation()) {
         if (
           outcome.completed.length > 0 || outcome.alreadyAtDestination || outcome.failures.length > 0 || outcome.refresh.length > 0

@@ -208,6 +208,18 @@ export function acceptComposerPrediction(key: string, text: string, current: () 
   }, intent, false)
 }
 
+/** Apply an explicitly reviewed edit only to the still-current, unsent draft. */
+export function replaceReviewedDraftText(source: ComposerDraftRevision, text: string, current: () => boolean) {
+  const { key } = source
+  const updated = Date.now()
+  const draftEpoch = randomUUID()
+  return mutateDraftContent(key, records => {
+    const entry = records[key]
+    if (!entry || entry.submission || !current() || !sameComposerDraftRevision(source, { key, entry })) return records
+    return nextComposerDraftRecords({ records, key, text, updated, draftEpoch })
+  }, undefined, false)
+}
+
 export function setComposerDraft(key: string | null | undefined, text: string, intent?: ComposerIntent): void {
   const normalized = normalizeComposerDraftKey(key)
   if (!normalized) return

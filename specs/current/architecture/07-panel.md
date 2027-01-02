@@ -2993,6 +2993,13 @@ known missing original offers the editor text alone. Confirmation binds to
 the same file, draft revision and conversation. The normal attachment flow
 stages the text without saving the file or sending the message. Explicit
 selections continue to quote their selected range.
+After Explorer confirms a rename or move, the current writable composer can
+update standalone project file citations in its unsent draft. A single review
+lists old and new references for the successful moves, including files under
+a moved directory. The operator can keep the original paths. An update retains
+the cited lines, quoted content and other draft fields. It requires the same
+project, conversation and reviewed draft revision at commit time. This review
+does not cover filesystem changes outside Explorer or past messages.
 When an unsaved draft encounters a missing original path, a save conflict, or a
 pending observed disk update, its feedback offers an explicit Save draft copy
 action alongside the applicable comparison and reload actions. The confirmation

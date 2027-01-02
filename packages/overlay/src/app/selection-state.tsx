@@ -678,7 +678,7 @@ export function createSelectionState() {
         queueMicrotask(focusComposer)
       }
       return true
-    }, chatTarget),
+    }, chatTarget, () => writableComposer() ? panelComposerDraftKey() : undefined),
   )
   const archivedComposerReason = () => {
     const item = selectedItem()
