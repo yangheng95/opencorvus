@@ -41,7 +41,8 @@ export function InstalledSkills(input: { model: SkillModel }) {
     clearSkillInstallNotice,
     closeSkillInstallForm,
     handleAddSkill,
-    handleDroppedSkillDrop,
+    skillScope,
+    importProjectSkill,
     handleBrowseFolder,
     handleReloadSkills,
     skillProjectPicker,
@@ -129,7 +130,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
         onDrop={(event) => {
           event.preventDefault()
           setSkillDragActive(false)
-          void handleDroppedSkillDrop(event)
+          void importProjectSkill(event)
         }}
       >
         <div class="extension-settings-body">
@@ -150,6 +151,46 @@ export function InstalledSkills(input: { model: SkillModel }) {
               <strong>{t("skill.drop_title")}</strong>
               <span>{t("skill.drop_hint")}</span>
             </span>
+            <Show when={skillScope()} keyed>
+              {(owner) => {
+                let fileInput!: HTMLInputElement
+                const pick = (folder: boolean) => {
+                  fileInput.webkitdirectory = folder
+                  fileInput.accept = folder ? "" : ".md,.zip"
+                  fileInput.click()
+                }
+                const onPick = (event: Event & { currentTarget: HTMLInputElement }) => {
+                  const files = Array.from(event.currentTarget.files ?? [])
+                  event.currentTarget.value = ""
+                  if (files.length) void importProjectSkill(files, owner)
+                }
+                return (
+                  <div class="skill-drop-zone__actions">
+                    <input hidden type="file" ref={fileInput} onChange={onPick} />
+                    <Button
+                      type="button"
+                      size="sm"
+                      tone="neutral"
+                      variant="outline"
+                      disabled={input.model.loading()}
+                      onClick={() => pick(false)}
+                    >
+                      {t("skill.choose_file")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      tone="neutral"
+                      variant="outline"
+                      disabled={input.model.loading()}
+                      onClick={() => pick(true)}
+                    >
+                      {t("skill.choose_folder")}
+                    </Button>
+                  </div>
+                )
+              }}
+            </Show>
           </div>
           <PanelFeedback model={input.model} location="skill-drop" />
 

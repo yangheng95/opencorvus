@@ -31,7 +31,7 @@ import { matchesSearchTerms } from "../../../services/text-search"
 import { createSearchResultNavigation } from "../../ui/SearchField"
 import { type ResourceScope } from "./scope"
 import { type SkillItem, type SkillLibraryRead } from "./model"
-import { fileToBase64, droppedSkillPayload } from "./file-import"
+import { fileToBase64, projectSkillPayload } from "./file-import"
 import { isRemoteUrl } from "./presentation"
 
 // Each successful inventory publication replaces its scope object. Keep the
@@ -399,9 +399,8 @@ export function createSkillController(scope: ResourceScope) {
     setSkillDragActive(false)
   })
 
-  async function handleDroppedSkillDrop(event: DragEvent) {
-    const owner = skillScope()
-    if (!owner || loading() || skillConfirmOpen) return
+  async function importProjectSkill(source: DragEvent | File[], owner = skillScope()) {
+    if (!owner || owner !== skillScope() || loading() || skillConfirmOpen) return
     const { directory } = owner
     const policy = form.skillForm.policy
     const owns = () => skillScope() === owner
@@ -411,7 +410,7 @@ export function createSkillController(scope: ResourceScope) {
     }
     let startedLoading = false
     try {
-      const payload = await droppedSkillPayload(event, owns)
+      const payload = await projectSkillPayload(source, owns)
       if (!payload || !owns() || loading() || skillConfirmOpen) return
       skillConfirmOpen = true
       let approved = false
@@ -510,7 +509,8 @@ export function createSkillController(scope: ResourceScope) {
     packageUpdateServerConfigured,
     skillOpenLabel,
     handleOpenSkill,
-    handleDroppedSkillDrop,
+    skillScope,
+    importProjectSkill,
     handleReloadSkills,
   }
 }

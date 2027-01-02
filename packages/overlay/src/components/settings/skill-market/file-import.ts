@@ -20,7 +20,7 @@ interface WebkitFileSystemDirectoryEntry extends WebkitFileSystemEntry {
   createReader(): WebkitFileSystemDirectoryReader
 }
 
-interface SkillDropPayload {
+interface SkillImportPayload {
   sourceName: string
   file?: File
   archive?: File
@@ -93,47 +93,16 @@ async function readEntryFiles(
   return nested.flat()
 }
 
-function fileListPayload(dataTransfer: DataTransfer | null): SkillDropPayload | undefined {
-  const files = Array.from(dataTransfer?.files ?? [])
+async function fileListPayload(files: File[]): Promise<SkillImportPayload | undefined> {
   if (files.length === 0) return undefined
   const first = files[0]!
-  if (files.length === 1 && first.name.toLowerCase().endsWith(".zip")) {
-    return { sourceName: first.name, archive: first }
-  }
   if (files.length === 1 && !first.webkitRelativePath) {
-    return { sourceName: first.name, file: first }
+    return first.name.toLowerCase().endsWith(".zip")
+      ? { sourceName: first.name, archive: first }
+      : { sourceName: first.name, file: first }
   }
   return {
     sourceName: first.webkitRelativePath.split("/")[0] || first.name,
-    files: files.map((file) => ({
-      path: file.webkitRelativePath || file.name,
-      contentBase64: "",
-    })),
-  }
-}
-
-export async function droppedSkillPayload(
-  event: DragEvent,
-  owns: () => boolean,
-): Promise<SkillDropPayload | undefined> {
-  const entries = dataTransferEntries(event.dataTransfer)
-  if (entries.length > 0) {
-    if (entries.length === 1 && entries[0]!.isFile) {
-      const file = await readFileEntry(entries[0] as WebkitFileSystemFileEntry)
-      return file.name.toLowerCase().endsWith(".zip")
-        ? { sourceName: file.name, archive: file }
-        : { sourceName: file.name, file }
-    }
-    const files = (await Promise.all(entries.map((entry) => readEntryFiles(entry, owns)))).flat()
-    const sourceName = entries.length === 1 ? entries[0]!.name : "dropped-skills"
-    return { sourceName, files }
-  }
-
-  const payload = fileListPayload(event.dataTransfer)
-  if (!payload?.files) return payload
-  const files = Array.from(event.dataTransfer?.files ?? [])
-  return {
-    ...payload,
     files: await Promise.all(
       files.map(async (file) => ({
         path: file.webkitRelativePath || file.name,
@@ -141,4 +110,19 @@ export async function droppedSkillPayload(
       })),
     ),
   }
+}
+
+export async function projectSkillPayload(
+  source: DragEvent | File[],
+  owns: () => boolean,
+): Promise<SkillImportPayload | undefined> {
+  if (Array.isArray(source)) return fileListPayload(source)
+  const entries = dataTransferEntries(source.dataTransfer)
+  if (!entries.length) return fileListPayload(Array.from(source.dataTransfer?.files ?? []))
+  if (entries.length === 1 && entries[0]!.isFile) {
+    return fileListPayload([await readFileEntry(entries[0] as WebkitFileSystemFileEntry)])
+  }
+  const files = (await Promise.all(entries.map((entry) => readEntryFiles(entry, owns)))).flat()
+  const sourceName = entries.length === 1 ? entries[0]!.name : "dropped-skills"
+  return { sourceName, files }
 }

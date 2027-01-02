@@ -9682,8 +9682,11 @@ Network and Provider result/error notices use the shared Feedback primitive.
 Skill Library labels use the interface language. The install form derives its
 field label and example from the selected source: local directory, remote skill
 index directory, or Git repository. The form identifies the global scope of
-installation and permissions before submission. File drops install into the
-current project only. Catalog identities and supplied descriptions retain their
+installation and permissions before submission. The project controls accept a
+SKILL.md file, zip archive or skill folder by picker or drop. Both use the same
+project-only confirmation and import, preserving relative paths within folders.
+A selection belongs to the project and connection that opened the picker.
+Catalog identities and supplied descriptions retain their
 original content. Removal addresses one source. The confirmation lists the
 skills that share its removal kind and source in the full project inventory,
 even when a search hides other entries. It explains the impact of global

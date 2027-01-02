@@ -396,6 +396,7 @@
 .skill-drop-zone {
   min-height: var(--oc-density-control-height);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
@@ -428,11 +429,18 @@
 }
 
 .skill-drop-zone__copy {
+  flex: 1 1 16rem;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--ui-gap-xs) var(--ui-gap-md);
+}
+
+.skill-drop-zone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-md);
 }
 
 .skill-drop-zone__copy strong {
