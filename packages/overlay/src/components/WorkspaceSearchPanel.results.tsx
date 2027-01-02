@@ -201,7 +201,6 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
                 <div class="workspace-search-history__chips">
                   <For each={searchHistory().slice(0, 8)}>
                     {(entry) => {
-                      const badges = searchHistoryModeBadges(entry)
                       const chipLabel = () => searchHistoryAccessibleLabel(entry, t)
                       return (
                         <button
@@ -216,11 +215,9 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
                           onClick={() => applySearchHistoryEntry(entry, true)}
                         >
                           <span>{entry.pattern}</span>
-                          <Show when={badges.length > 0}>
-                            <span class="workspace-search-history__modes" aria-hidden="true">
-                              {badges.join(" ")}
-                            </span>
-                          </Show>
+                          <span class="workspace-search-history__modes" aria-hidden="true">
+                            {searchHistoryModeBadges(entry, t).join(" ")}
+                          </span>
                         </button>
                       )
                     }}

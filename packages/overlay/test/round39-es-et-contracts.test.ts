@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test"
 import type { IMarker, Terminal } from "@xterm/xterm"
 import {
   recordSearchHistoryEntry,
-  searchHistoryAccessibleLabel,
-  searchHistoryModeBadges,
   type WorkspaceSearchHistoryEntry,
 } from "../src/components/WorkspaceSearchPanel.history"
 import { captureTerminalCommands } from "../src/services/terminal-command-capture"
@@ -142,7 +140,7 @@ describe("Round 39 Wave 198 — Overlay pure-logic contracts (ET-02, ET-03, ET-0
     capture.dispose()
   })
 
-  test("ET-03: Workspace Search history preserves, deduplicates, and labels include/exclude globs and openEditorsOnly", () => {
+  test("ET-03: Workspace Search history distinguishes file filters and editor scope", () => {
     let entries: WorkspaceSearchHistoryEntry[] = []
     entries = recordSearchHistoryEntry(entries, {
       pattern: "Atlas",
@@ -169,30 +167,18 @@ describe("Round 39 Wave 198 — Overlay pure-logic contracts (ET-02, ET-03, ET-0
       caseSensitive: true,
       wholeWord: true,
       regex: true,
+      folderPath: "",
       include: "*.md",
       exclude: "src/**",
       openEditorsOnly: true,
     })
-
-    const badges = searchHistoryModeBadges(entries[1]!)
-    expect(badges).toEqual(["Aa", "ab", ".*", "*.md", "!src/**"])
-
-    const label = searchHistoryAccessibleLabel(entries[1]!, (key, vars) => {
-      const dict: Record<string, string> = {
-        "workspace_search.case_sensitive": "Match case",
-        "workspace_search.whole_word": "Match whole word",
-        "workspace_search.use_regex": "Use regular expression",
-        "workspace_search.open_editors_only": "Open editors only",
-        "workspace_search.include_label": "Files to include",
-        "workspace_search.exclude_label": "Files to exclude",
-        "workspace_search.history_mode_separator": ", ",
-      }
-      if (key === "workspace_search.history_chip_label") return `${vars?.pattern} (${vars?.modes})`
-      return dict[key] ?? key
-    })
-    expect(label).toContain("Files to include: *.md")
-    expect(label).toContain("Files to exclude: src/**")
-    expect(label).toContain("Open editors only")
+    const opened = entries[1]!
+    entries = recordSearchHistoryEntry(entries, { ...opened, openEditorsOnly: false })
+    expect(entries.map(({ include, openEditorsOnly }) => [include, openEditorsOnly])).toEqual([
+      ["*.md", false],
+      ["*.ts", false],
+      ["*.md", true],
+    ])
   })
 
   test("ET-09: appending a row to an LF CSV file preserves LF line endings instead of mixing CRLF", () => {

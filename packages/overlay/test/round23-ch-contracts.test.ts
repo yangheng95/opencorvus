@@ -55,7 +55,10 @@ test("CH-U3 the active path wins over equivalent ledger directories, with distin
 })
 
 test("CH-U5 exact whitespace and flags survive insertion, storage hydration and duplicate removal", () => {
-  const plain = { pattern: "foo", caseSensitive: false, wholeWord: false, regex: false }
+  const plain = {
+    pattern: "foo", caseSensitive: false, wholeWord: false, regex: false,
+    folderPath: "", include: "", exclude: "", openEditorsOnly: false,
+  }
   const padded = { ...plain, pattern: " foo " }
   const regex = { ...padded, regex: true }
   const history = recordSearchHistoryEntry([plain, padded, regex], padded)
@@ -72,6 +75,14 @@ test("CH-U5 exact whitespace and flags survive insertion, storage hydration and 
     expect(readSearchHistory("search")).toEqual(history)
     data.set("search", JSON.stringify([" foo ", padded, "  ", regex, "foo"]))
     expect(readSearchHistory("search")).toEqual([padded, regex, plain])
+    expect(JSON.parse(data.get("search")!)).toEqual({ version: 2, entries: [padded, regex, plain] })
+
+    const sale = { ...plain, include: "*.csv", folderPath: "市集/在售" }
+    const settled = { ...sale, folderPath: "市集/已结算" }
+    const root = { ...sale, folderPath: "" }
+    const prior = recordSearchHistoryEntry([settled, root, sale], sale)
+    writeSearchHistory("search", prior)
+    expect(readSearchHistory("search")).toEqual([sale, settled, root])
   } finally {
     if (previous) Object.defineProperty(globalThis, "localStorage", previous)
     else Reflect.deleteProperty(globalThis, "localStorage")

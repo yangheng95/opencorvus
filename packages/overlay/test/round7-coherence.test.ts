@@ -88,13 +88,16 @@ describe("Round 7 overlay coherence contracts (R7-02, R7-03, R7-04)", () => {
   })
 
   test("R7-04: workspace search history preserves regex/case/wholeWord modes and upgrades legacy string records", () => {
+    const scope = { folderPath: "", include: "", exclude: "", openEditorsOnly: false }
     const regexEntry = {
+      ...scope,
       pattern: "SAT-[A-Z]+",
       caseSensitive: false,
       wholeWord: false,
       regex: true,
     }
     const literalEntry = {
+      ...scope,
       pattern: "SAT-[A-Z]+",
       caseSensitive: true,
       wholeWord: false,
@@ -120,7 +123,7 @@ describe("Round 7 overlay coherence contracts (R7-02, R7-03, R7-04)", () => {
 
       storage.set(storageKey, JSON.stringify(["legacy_literal", regexEntry]))
       expect(readSearchHistory(storageKey)).toEqual([
-        { pattern: "legacy_literal", caseSensitive: false, wholeWord: false, regex: false },
+        { ...scope, pattern: "legacy_literal", caseSensitive: false, wholeWord: false, regex: false },
         regexEntry,
       ])
     } finally {
