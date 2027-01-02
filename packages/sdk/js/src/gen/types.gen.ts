@@ -21530,6 +21530,8 @@ export type FileCreateResponse = FileCreateResponses[keyof FileCreateResponses]
 
 export type FileCopyData = {
   body: {
+    expectedEntryIdentity: string
+    expectedEntryKind: "file" | "directory" | "symlink"
     newPath: string
     path: string
   }
@@ -21580,9 +21582,9 @@ export type FileCopyErrors = {
         name: "NotFoundError"
       }
   /**
-   * File destination already exists
+   * Source changed or destination exists
    */
-  409: FileConflictError
+  409: FileEntryChangedError | FileConflictError
   /**
    * File operation failed
    */

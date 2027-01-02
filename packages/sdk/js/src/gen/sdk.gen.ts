@@ -6298,12 +6298,14 @@ export class File_ extends HeyApiClient {
   /**
    * Copy file item
    *
-   * Copy one file or directory within the project directory without overwriting.
+   * Copy the selected file or directory without overwriting. Supply the source entry kind and identity from its listing or stat.
    */
   public copy<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
+      expectedEntryIdentity: string
+      expectedEntryKind: "file" | "directory" | "symlink"
       newPath: string
       path: string
     },
@@ -6316,6 +6318,8 @@ export class File_ extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
+            { in: "body", key: "expectedEntryIdentity" },
+            { in: "body", key: "expectedEntryKind" },
             { in: "body", key: "newPath" },
             { in: "body", key: "path" },
           ],

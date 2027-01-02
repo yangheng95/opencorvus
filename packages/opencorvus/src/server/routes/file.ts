@@ -33,6 +33,11 @@ const fileMutationErrors = {
   500: fileResponse("File operation failed", NamedError.Unknown.Schema),
 }
 
+const fileTransferErrors = {
+  ...fileMutationErrors,
+  409: fileResponse("Source changed or destination exists", z.union([File.EntryChangedError.Schema, File.ConflictError.Schema])),
+}
+
 async function ensureFileMutationProjectReady(routePath: string, method: string): Promise<void> {
   if (projectRouteAllowsRegistration(routePath, method)) {
     await Instance.ensureRegistered()
@@ -480,7 +485,7 @@ export const FileRoutes = lazy(() =>
       "/file/item/copy",
       describeRoute({
         summary: "Copy file item",
-        description: "Copy one file or directory within the project directory without overwriting.",
+        description: "Copy the selected file or directory without overwriting. Supply the source entry kind and identity from its listing or stat.",
         operationId: "file.copy",
         responses: {
           200: {
@@ -491,11 +496,11 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          ...fileMutationErrors,
+          ...fileTransferErrors,
         },
       }),
       validator("query", z.object({}).strict()),
-      validator("json", File.CopyRequest),
+      validator("json", File.TransferRequest),
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
@@ -519,12 +524,11 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          ...fileMutationErrors,
-          409: fileResponse("Source changed or destination exists", z.union([File.EntryChangedError.Schema, File.ConflictError.Schema])),
+          ...fileTransferErrors,
         },
       }),
       validator("query", z.object({}).strict()),
-      validator("json", File.MoveRequest),
+      validator("json", File.TransferRequest),
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")

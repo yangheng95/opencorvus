@@ -168,18 +168,10 @@ export const DeleteRequest = z
   .strict()
 export type DeleteRequest = z.infer<typeof DeleteRequest>
 
-export const MoveRequest = DeleteRequest.extend({
+export const TransferRequest = DeleteRequest.extend({
   newPath: z.string(),
 }).strict()
-export type MoveRequest = z.infer<typeof MoveRequest>
-
-export const CopyRequest = z
-  .object({
-    path: z.string(),
-    newPath: z.string(),
-  })
-  .strict()
-export type CopyRequest = z.infer<typeof CopyRequest>
+export type TransferRequest = z.infer<typeof TransferRequest>
 
 export const MoveResult = z.object({
   previousPath: z.string(),

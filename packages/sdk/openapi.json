@@ -68055,7 +68055,7 @@
     },
     "/file/item/copy": {
       "post": {
-        "description": "Copy one file or directory within the project directory without overwriting.",
+        "description": "Copy the selected file or directory without overwriting. Supply the source entry kind and identity from its listing or stat.",
         "operationId": "file.copy",
         "parameters": [
           {
@@ -68083,6 +68083,18 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedEntryIdentity": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "expectedEntryKind": {
+                    "enum": [
+                      "file",
+                      "directory",
+                      "symlink"
+                    ],
+                    "type": "string"
+                  },
                   "newPath": {
                     "type": "string"
                   },
@@ -68092,6 +68104,8 @@
                 },
                 "required": [
                   "path",
+                  "expectedEntryIdentity",
+                  "expectedEntryKind",
                   "newPath"
                 ],
                 "type": "object"
@@ -68214,11 +68228,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/FileEntryChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FileConflictError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "File destination already exists"
+            "description": "Source changed or destination exists"
           },
           "500": {
             "content": {

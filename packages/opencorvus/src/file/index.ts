@@ -44,10 +44,8 @@ export namespace File {
   export type CreateRequest = Contracts.CreateRequest
   export const DeleteRequest = Contracts.DeleteRequest
   export type DeleteRequest = Contracts.DeleteRequest
-  export const MoveRequest = Contracts.MoveRequest
-  export type MoveRequest = Contracts.MoveRequest
-  export const CopyRequest = Contracts.CopyRequest
-  export type CopyRequest = Contracts.CopyRequest
+  export const TransferRequest = Contracts.TransferRequest
+  export type TransferRequest = Contracts.TransferRequest
   export const MoveResult = Contracts.MoveResult
   export type MoveResult = Contracts.MoveResult
   export const CopyResult = Contracts.CopyResult
@@ -210,7 +208,7 @@ export namespace File {
     return formatWarning ? { ...node, formatWarning } : node
   }
 
-  export async function move(input: MoveRequest): Promise<MoveResult> {
+  export async function move(input: TransferRequest): Promise<MoveResult> {
     using _ = log.time("move", { path: input.path, newPath: input.newPath })
     const source = input.path
     const target = input.newPath
@@ -286,7 +284,7 @@ export namespace File {
     }
   }
 
-  export async function copy(input: CopyRequest): Promise<CopyResult> {
+  export async function copy(input: TransferRequest): Promise<CopyResult> {
     using _ = log.time("copy", { path: input.path, newPath: input.newPath })
     const source = input.path
     const target = input.newPath
@@ -298,6 +296,7 @@ export namespace File {
       target: { file: target, fullPath: targetFull },
     })
 
+    checkEntry(input, sourceEntry)
     if (sourceEntry.isDirectory()) {
       const [sourceCanonical, targetCanonical] = await Promise.all([
         canonicalPath(sourceFull),

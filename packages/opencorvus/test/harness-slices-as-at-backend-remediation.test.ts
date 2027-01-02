@@ -320,6 +320,8 @@ describe("Slices AS-AT backend positive contracts (AS-01 to AS-06)", () => {
           await waitForEdited(3)
 
           const copied = await File.copy({
+            expectedEntryKind: created.entryKind,
+            expectedEntryIdentity: created.entryIdentity,
             path: "citrus\\🍊.txt",
             newPath: "citrus\\复印.txt",
           })

@@ -370,7 +370,11 @@ test.each(["\r\n", ""])("formatter feedback retains Unicode paths and submitted 
 test("copy, move and upload retain exact transferred bytes with a configured formatter", async () => {
   await projectWithFormatter(async (directory) => {
     await fs.writeFile(path.join(directory, "source.js"), original)
-    const copied = await File.copy({ path: "source.js", newPath: "copied.js" })
+    const source = await File.stat("source.js")
+    const copied = await File.copy({
+      path: "source.js", newPath: "copied.js",
+      expectedEntryKind: source.entryKind, expectedEntryIdentity: source.entryIdentity,
+    })
     await Bus.TestHooks.disposeOwnedState()
     expect({
       source: await fs.readFile(path.join(directory, "source.js"), "utf8"),

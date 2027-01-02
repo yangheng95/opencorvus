@@ -115,7 +115,13 @@ test.skipIf(process.platform !== "win32")(
     expect(source.entryIdentity).toEqual(expect.any(String))
     for (const entry of [
       { method: "POST", route: "/file/item", body: { path: "named?project", type: "directory" } },
-      { method: "POST", route: "/file/item/copy", body: { path: "identity-note.txt", newPath: "named?project" } },
+      {
+        method: "POST", route: "/file/item/copy",
+        body: {
+          path: source.path, newPath: "named?project",
+          expectedEntryIdentity: source.entryIdentity, expectedEntryKind: source.entryKind,
+        },
+      },
       {
         method: "PATCH",
         route: "/file/item",

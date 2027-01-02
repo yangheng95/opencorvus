@@ -140,7 +140,7 @@ test("EI-03 configured siblings enter and leave diagnostics and definitions with
   })
   const moved = await ok(root, "PATCH", "/file/item", { ...identity(created), newPath: "outside.ts" })
   expect(await check()).toMatchObject(missing)
-  const copy = await ok(root, "POST", "/file/item/copy", { path: moved.node.path, newPath: "src/copy.ts" })
+  const copy = await ok(root, "POST", "/file/item/copy", { ...identity(moved.node), newPath: "src/copy.ts" })
   expect(await definition()).toMatchObject({ locations: [{ path: "src/copy.ts", line: 1, character: 7 }] })
   const selection = new URLSearchParams(identity(copy.node))
   expect(await ok(root, "DELETE", "/file/item?" + selection)).toEqual({ path: "src/copy.ts" })

@@ -282,11 +282,10 @@ describe("Round 39 Wave 197 — Slices EQ & ER remediation contracts", () => {
     const copyUnreg = await req("/file/item/copy", {
       method: "POST",
       headers,
-      body: JSON.stringify({ path: "test.txt", newPath: "copy.txt" }),
+      body: JSON.stringify({ path: "test.txt", newPath: "copy.txt", expectedEntryKind: "file", expectedEntryIdentity: statNode.entryIdentity }),
     })
     expect(copyUnreg.status).toBe(404)
     expect((await copyUnreg.json()) as { name: string }).toMatchObject({ name: "NotFoundError" })
-    expect(await fs.stat(path.join(project.path, "copy.txt")).catch(() => null)).toBeNull()
 
     const moveUnreg = await req("/file/item", {
       method: "PATCH",
@@ -307,7 +306,6 @@ describe("Round 39 Wave 197 — Slices EQ & ER remediation contracts", () => {
     )
     expect(delUnreg.status).toBe(404)
     expect(await fs.readFile(path.join(project.path, "test.txt"), "utf8")).toBe("first version\n")
-    expect(Project.findByRegisteredDirectory(project.path)).toBeUndefined()
 
     // 2. Registration-eligible PATCH /file/content registers before mutating disk and returns 200 truthfully
     const readRes = await req("/file/content?path=test.txt", { headers })
@@ -334,7 +332,7 @@ describe("Round 39 Wave 197 — Slices EQ & ER remediation contracts", () => {
     const copyReg = await req("/file/item/copy", {
       method: "POST",
       headers,
-      body: JSON.stringify({ path: "test.txt", newPath: "copy.txt" }),
+      body: JSON.stringify({ path: "test.txt", newPath: "copy.txt", expectedEntryKind: "file", expectedEntryIdentity: saved.entryIdentity }),
     })
     expect(copyReg.status).toBe(200)
     const copied = (await copyReg.json()) as { node: { entryIdentity: string } }

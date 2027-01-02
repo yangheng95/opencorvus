@@ -3170,6 +3170,12 @@ mutation receipt. The existing editor owner commits a successful move's new
 logical path, then the content API determines bytes, revision or original error.
 This does not add physical alias tracking or promise atomic target stability.
 
+Copy and move carry the entry kind and physical identity from the selected
+source. A replacement at the same path returns HTTP 409/FileEntryChangedError
+and requires a fresh selection. Copy reads the selected entry's saved content
+at execution time. A batch preserves each top-level selection and reports
+successful copies up to the first failed source.
+
 Move verifies that the destination parent's actual access chain remains
 independent of the source entry being retired before native publication. A
 dependency returns HTTP 400/FileInvalidPathError with the original destination

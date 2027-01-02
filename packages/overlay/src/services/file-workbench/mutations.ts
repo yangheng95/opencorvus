@@ -394,7 +394,7 @@ export function createFileMutations(
     }
   }
 
-  async function copyFileItem(path: string, newPath: string, scope: FileOperationScope): Promise<FileCopyResult> {
+  async function copyFileItem(item: FileSelection, newPath: string, scope: FileOperationScope): Promise<FileCopyResult> {
     assertFileEditorAvailable()
     const authority = scope.authority ?? captureApiAuthority()
     assertApiAuthorityCurrent(authority)
@@ -404,7 +404,7 @@ export function createFileMutations(
         authority,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path, newPath } satisfies FileCopyData["body"]),
+        body: JSON.stringify({ ...mutationSource(item), newPath } satisfies FileCopyData["body"]),
       })
     } catch (receiptError) {
       if (!isApiAuthorityCurrent(authority) || !isUncertainMutationReceipt(receiptError)) {

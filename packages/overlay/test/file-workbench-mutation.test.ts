@@ -439,7 +439,7 @@ test("all file operation entry points preserve a caller's retired logical author
     () => uploadDroppedFiles("", [], scope),
     () => createFileItem({ path: "created.md", type: "file" }, scope),
     () => moveFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, "moved.md", scope),
-    () => copyFileItem("first.md", "copied.md", scope),
+    () => copyFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, "copied.md", scope),
     () => deleteFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, scope),
   ]
   for (const operation of operations) {
@@ -454,10 +454,10 @@ test("a batch retains its first accepted copy and uses the same authority for th
   const scope = { directory: "/a", authority: captureApiAuthority() }
   const receipt = { sourcePath: "first.md", path: "copied.md", node: moved("first.md", "copied.md").node }
   transport(() => ({ body: receipt }))
-  expect(await copyFileItem("first.md", "copied.md", scope)).toEqual(receipt)
+  expect(await copyFileItem({ path: "first.md", entryKind: "file", entryIdentity: "observed" }, "copied.md", scope)).toEqual(receipt)
   const committedRevision = fileWorkbenchRevision()
   renewApiAuthority()
-  await expect(copyFileItem("second.md", "copied-second.md", scope)).rejects.toMatchObject({
+  await expect(copyFileItem({ path: "second.md", entryKind: "file", entryIdentity: "other" }, "copied-second.md", scope)).rejects.toMatchObject({
     name: "ApiAuthorityChangedError", outcome: { phase: "before_dispatch" },
   })
   expect(fileWorkbenchRevision()).toBe(committedRevision)

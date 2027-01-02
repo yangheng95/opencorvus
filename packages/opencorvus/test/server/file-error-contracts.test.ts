@@ -349,7 +349,10 @@ test("file success schemas retain exact create, copy, move, delete and upload re
   const read = await request(project.path, "GET", "/file/content?path=created.txt")
   expect(read).toMatchObject({ status: 200, body: { type: "text", content } })
   conforms(document, "file.read", read)
-  const copied = await request(project.path, "POST", "/file/item/copy", { path: "created.txt", newPath: "copied.txt" })
+  const copied = await request(project.path, "POST", "/file/item/copy", {
+    path: "created.txt", newPath: "copied.txt",
+    expectedEntryKind: created.body.entryKind, expectedEntryIdentity: created.body.entryIdentity,
+  })
   expect(copied).toMatchObject({ status: 200, body: { path: "copied.txt" } })
   conforms(document, "file.copy", copied)
   const moved = await request(project.path, "PATCH", "/file/item", {

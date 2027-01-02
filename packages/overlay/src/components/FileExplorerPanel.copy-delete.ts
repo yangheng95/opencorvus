@@ -79,7 +79,7 @@ export function createExplorerCopyDelete(
           if (!ownsOperation()) return
           const destination = normalizeProjectFilePath(value ?? "", scope.directory)
           try {
-            receipt = await copyFileItem(item.path, destination, scope)
+            receipt = await copyFileItem(item, destination, scope)
           } catch (error) {
             if (error instanceof FileMutationUnconfirmedError && ownsOperation()) {
               const refreshDirs = Array.from(new Set([parentPath(item.path), parentPath(destination)]))
@@ -147,7 +147,7 @@ export function createExplorerCopyDelete(
         if (!ownsOperation()) return
         const nextPath = joinExplorerPath(targetDir, item.name)
         try {
-          copied.push(await copyFileItem(item.path, nextPath, scope))
+          copied.push(await copyFileItem(item, nextPath, scope))
         } catch (error) {
           recordOperationFailure(outcome, { phase: "member", path: item.path, error })
           if (error instanceof FileMutationUnconfirmedError) {

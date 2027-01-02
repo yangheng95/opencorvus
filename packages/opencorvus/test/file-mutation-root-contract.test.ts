@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
+import { Project } from "../src/project/project"
 import { File } from "../src/file"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse } from "../src/server/error-handler"
@@ -50,7 +51,10 @@ async function linkNode(target: string, link: string) {
 async function api(directory: string) {
   const scope = await Instance.provide({
     directory,
-    fn: async () => ({ directory: Instance.directory, worktree: Instance.worktree }),
+    fn: async () => {
+      if (Instance.directory !== Instance.worktree) await Project.addSandbox(Instance.project.id, directory)
+      return { directory: Instance.directory, worktree: Instance.worktree }
+    },
   })
   const app = new Hono().onError(serverErrorResponse).route("/", FileRoutes())
   const server = Bun.serve({
@@ -79,7 +83,7 @@ async function api(directory: string) {
           ? {}
           : {
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ ...(action === "copy" ? { path: source } : selected), newPath: target }),
+              body: JSON.stringify({ ...selected, newPath: target }),
             }),
         signal: AbortSignal.timeout(20_000),
       })
@@ -98,7 +102,12 @@ function rootError(action: Action, source: string) {
     status: 400,
     body: {
       name: "FileInvalidPathError",
-      data: { path: source, message: `Cannot ${action} the project root from the file browser` },
+      data: {
+        path: source,
+        message: source === "./" && action !== "delete"
+          ? "File path must not end with a path separator: ./"
+          : `Cannot ${action} the project root from the file browser`,
+      },
     },
   }
 }
@@ -255,14 +264,14 @@ test("ordinary child files publish exact copy, move and delete receipts through 
       status: 200,
       body: {
         ...(action === "copy" ? { sourcePath: source } : { previousPath: source }),
-        path: target,
+        path: name,
         node: { name, path: name, absolute: path.join(project.path, name), type: "file", entryKind: "file", entryIdentity: expect.any(String), ignored: false },
       },
     })
     expect(await fs.readFile(path.join(project.path, name), "utf8")).toBe(content)
     await retainedRoot(project.path, identity)
   }
-  expect(await http.mutate("delete", "./moved.md")).toEqual({ status: 200, body: { path: "./moved.md" } })
+  expect(await http.mutate("delete", "./moved.md")).toEqual({ status: 200, body: { path: "moved.md" } })
   expect(await fs.readFile(path.join(project.path, "copy.md"), "utf8")).toBe(content)
   await retainedRoot(project.path, identity)
 }, 60_000)

@@ -75,6 +75,31 @@ test("file read and save identify the same canonical editable resource across by
   expect(await read(project.path, "second/edit.txt")).toEqual(second)
 }, 30_000)
 
+test("copy binds the selected source while accepting saved edits to the same file", async () => {
+  await using project = await memoryProject("copy-source-selection")
+  await configure(project.path)
+  const source = "delivery.txt"
+  const full = path.join(project.path, source)
+  const created = await request(project.path, "POST", "/file/item", { path: source, type: "file", content: "blue" })
+  expect(created).toMatchObject({ status: 200, body: { path: source, entryKind: "file" } })
+  const selected = await selectedEntry(project.path, source)
+  await fs.rename(full, path.join(project.path, "original.txt"))
+  await fs.writeFile(full, "orange")
+  const copy = (identity: typeof selected) => request(project.path, "POST", "/file/item/copy", {
+    path: source, newPath: "handoff.txt", ...identity,
+  })
+  expect(await copy(selected)).toMatchObject({
+    status: 409, body: { name: "FileEntryChangedError", data: { path: source } },
+  })
+  const current = await selectedEntry(project.path, source)
+  await fs.writeFile(full, "orange, 264")
+  expect(await copy(current)).toMatchObject({
+    status: 200, body: { sourcePath: source, path: "handoff.txt", node: { entryKind: "file" } },
+  })
+  expect(await fs.readFile(path.join(project.path, "handoff.txt"), "utf8")).toBe("orange, 264")
+  expect(await fs.readFile(path.join(project.path, "original.txt"), "utf8")).toBe("blue")
+}, 30_000)
+
 test("restoring a moved file to its former path accepts a draft based on the original revision", async () => {
   await using project = await memoryProject("file-restore-open-path")
   await configure(project.path)
@@ -199,10 +224,11 @@ test("cold file mutation routes commit exact Project-local bytes with unavailabl
     })
     expect(uploaded).toEqual({
       status: 200,
-      body: [{ name: "原件.bin", path: path.join("destination", "原件.bin"), bytes: bytes.length }],
+      body: [{ name: "原件.bin", path: "destination/原件.bin", bytes: bytes.length }],
     })
     expect(await fs.readFile(path.join(project.path, "destination/原件.bin"))).toEqual(bytes)
     const copied = await request(project.path, "POST", "/file/item/copy", {
+      ...await selectedEntry(project.path, "created.txt"),
       path: "created.txt",
       newPath: "destination/copied.txt",
     })

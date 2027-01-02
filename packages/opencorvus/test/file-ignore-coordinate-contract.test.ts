@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
+import { Project } from "../src/project/project"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse, publicUnknownErrorMessage } from "../src/server/error-handler"
 import { hostGit } from "../src/util/git"
@@ -28,12 +29,15 @@ async function project(seed: string) {
 async function api(directory: string) {
   const scope = await Instance.provide({
     directory,
-    fn: async () => ({
-      directory: Instance.directory,
-      worktree: Instance.worktree,
-      projectWorktree: Instance.project.worktree,
-      projectID: Instance.project.id,
-    }),
+    fn: async () => {
+      if (Instance.directory !== Instance.worktree) await Project.addSandbox(Instance.project.id, directory)
+      return {
+        directory: Instance.directory,
+        worktree: Instance.worktree,
+        projectWorktree: Instance.project.worktree,
+        projectID: Instance.project.id,
+      }
+    },
   })
   const app = new Hono().onError(serverErrorResponse).route("/", FileRoutes())
   const server = Bun.serve({
@@ -63,7 +67,7 @@ async function api(directory: string) {
 }
 
 function node(directory: string, full: string, ignored: boolean, type = "file") {
-  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
+  return { name: path.basename(full), path: path.relative(directory, full).split(path.sep).join("/"), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
 }
 function listed(result: { status: number; body: unknown }, nodes: ReturnType<typeof node>[]) {
   expect(result).toMatchObject({
@@ -125,22 +129,14 @@ test.each(["create", "copy", "move"] as const)(
     for (const target of ["../parent-result.md", "missing/../result.md"]) {
       await fs.writeFile(path.join(directory, "note.md"), bytes)
       const source = "./note.md"
-      const moveIdentity =
-        action === "move"
-          ? (() => {
-              return http.list("").then((listing) => {
-                const entry = listing.body.find((candidate: { name: string }) => candidate.name === "note.md")
-                if (!entry) throw new Error("Expected note.md in scoped listing")
-                return { expectedEntryKind: entry.entryKind, expectedEntryIdentity: entry.entryIdentity }
-              })
-            })()
-          : undefined
+      const entry = (await http.list("")).body.find((candidate: { name: string }) => candidate.name === "note.md")
+      if (!entry) throw new Error("Expected note.md in scoped listing")
       const result = await http.request(
         action === "move" ? "PATCH" : "POST",
         action === "copy" ? "/file/item/copy" : "/file/item",
         action === "create"
           ? { path: target, type: "file", content: bytes }
-          : { path: source, newPath: target, ...(await moveIdentity) },
+          : { path: source, newPath: target, expectedEntryKind: entry.entryKind, expectedEntryIdentity: entry.entryIdentity },
       )
       const actual = await fs.readFile(path.join(directory, target), "utf8")
       console.log("[ignore receipt published bytes]", JSON.stringify({ action, target, actual }))
@@ -151,7 +147,7 @@ test.each(["create", "copy", "move"] as const)(
         body:
           action === "create"
             ? item
-            : { ...(action === "copy" ? { sourcePath: source } : { previousPath: source }), path: target, node: item },
+            : { ...(action === "copy" ? { sourcePath: "note.md" } : { previousPath: "note.md" }), path: item.path, node: item },
       })
       listed(await http.list(target.startsWith("../") ? ".." : ""), [item])
     }
@@ -287,8 +283,12 @@ test("permitted directory entries outside the worktree have explicitly inapplica
   await fs.writeFile(path.join(directory, "report.md"), bytes)
   await using http = await api(directory)
   expect(http.scope).toMatchObject({ directory, worktree: repository.path })
-  listed(await http.list(), [node(directory, path.join(directory, "report.md"), false)])
-  expect(await http.request("POST", "/file/item/copy", { path: "report.md", newPath: "copied.md" })).toEqual({
+  const listing = await http.list()
+  const source = listing.body.find((entry: { name: string }) => entry.name === "report.md")
+  listed(structuredClone(listing), [node(directory, path.join(directory, "report.md"), false)])
+  expect(await http.request("POST", "/file/item/copy", {
+    path: "report.md", newPath: "copied.md", expectedEntryKind: source.entryKind, expectedEntryIdentity: source.entryIdentity,
+  })).toEqual({
     status: 200,
     body: {
       sourcePath: "report.md",

@@ -59,7 +59,7 @@ async function link(text: string, full: string, kind: LinkKind) {
 }
 
 function node(directory: string, full: string, ignored = false, type = "file") {
-  return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
+  return { name: path.basename(full), path: path.relative(directory, full).split(path.sep).join("/"), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
 }
 
 async function api(directory: string) {
@@ -121,7 +121,6 @@ async function api(directory: string) {
     },
     request,
     async mutate(action: Action, source: string, target = "result") {
-      if (action === "copy") return request("POST", "/file/item/copy", { path: source, newPath: target })
       const parent = path.dirname(source)
       const listing = await request("GET", `/file?${new URLSearchParams({ path: parent })}`)
       const node = Array.isArray(listing.body)
@@ -133,6 +132,7 @@ async function api(directory: string) {
         expectedEntryIdentity: node?.entryIdentity ?? "missing-entry-identity",
       }
       if (action === "delete") return request("DELETE", `/file/item?${new URLSearchParams(selected)}`)
+      if (action === "copy") return request("POST", "/file/item/copy", { ...selected, newPath: target })
       return request("PATCH", "/file/item", { ...selected, newPath: target })
     },
     list(file = "") {
@@ -279,11 +279,11 @@ test("alias destinations preserve create, upload, copy and move receipts and exa
   await using http = await api(fixture.path)
   expect(await http.request("POST", "/file/item", { path: "alias/new.md", type: "file", content: marker })).toEqual({
     status: 200,
-    body: node(fixture.path, path.join(fixture.path, "alias", "new.md")),
+    body: node(fixture.path, path.join(target, "new.md")),
   })
   expect(await http.request("POST", "/file/item", { path: "alias/new-folder", type: "directory" })).toEqual({
     status: 200,
-    body: node(fixture.path, path.join(fixture.path, "alias", "new-folder"), false, "directory"),
+    body: node(fixture.path, path.join(target, "new-folder"), false, "directory"),
   })
   expect(
     await http.request("POST", "/file/upload", {
@@ -292,21 +292,21 @@ test("alias destinations preserve create, upload, copy and move receipts and exa
     }),
   ).toEqual({
     status: 200,
-    body: [{ name: "uploaded.md", path: path.join("alias", "uploaded.md"), bytes: Buffer.byteLength(marker) }],
+    body: [{ name: "uploaded.md", path: "alias/uploaded.md", bytes: Buffer.byteLength(marker) }],
   })
   published(
     await http.mutate("copy", "copy-source.md", "alias/copied.md"),
     "copy",
     "copy-source.md",
-    "alias/copied.md",
-    node(fixture.path, path.join(fixture.path, "alias", "copied.md")),
+    "data/copied.md",
+    node(fixture.path, path.join(target, "copied.md")),
   )
   published(
     await http.mutate("move", "move-source.md", "alias/moved.md"),
     "move",
     "move-source.md",
-    "alias/moved.md",
-    node(fixture.path, path.join(fixture.path, "alias", "moved.md")),
+    "data/moved.md",
+    node(fixture.path, path.join(target, "moved.md")),
   )
   expect(await identity(path.join(target, "moved.md"))).toEqual(moved)
   expect(await http.list("alias")).toMatchObject({
