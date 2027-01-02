@@ -140,6 +140,14 @@ For a Session or an exact input, select the event with the highest committed seq
 
 Settlement joins the exact input's in-flight publication, including subscriber failures. If the latest committed lifecycle for that input is terminal, recovery reuses its receipt and original result across retries, handoffs and process restarts. For a missing terminal the bridge checks again inside the aggregate writer before allocating a sequence. Equivalent concurrent publications share one protocol event. A conflicting concurrent write fails explicitly. A fresh physical prompt owner can start another execution of the same input even when cancellation is its first event.
 
+A Requirements Turn that has finalized coverage publishes its RequirementSet
+and Task update together when the Turn ends, including on a coordination
+handoff. The publication belongs to that dispatch and its completed assistant
+Message. Downstream readers can then inspect the coverage receipt. The handoff
+retains its own coordination outcome, even if coverage is incomplete. A handoff
+before finalization carries only the coordination request. A continuation has
+its own collector and cannot claim an earlier Turn's declarations.
+
 Every physical Build Turn publishes its required Host observation through the
 same provenance, publication and cleanup owner before returning, including a
 coordination handoff. Its result carries that publication receipt and the original

@@ -71,12 +71,12 @@ export namespace RequirementsAgent {
   export async function run(
     input: RunInput,
   ): Promise<
-    | (RequirementSet & {
-        sessionID: string
-        finalMessageID: string
-        finalization?: RequirementCoverageDeclaration
-      })
-    | AgentCoordinationHandoffResult
+    RequirementSet & {
+      sessionID: string
+      finalMessageID: string
+      finalization?: RequirementCoverageDeclaration
+      coordination?: AgentCoordinationHandoffResult
+    }
   > {
     const projection = projectRequirementsInput(input)
     const outputFactory = createRequirementsOutputToolFactory({
@@ -121,9 +121,7 @@ export namespace RequirementsAgent {
       buildUserPrompt: () => buildUserPrompt(projection, input.agentID),
     })
 
-    const coordinationHandoff = agentCoordinationHandoffResult(out)
-    if (coordinationHandoff) return coordinationHandoff
-
+    const coordination = agentCoordinationHandoffResult(out)
     const collector = out.collector as RequirementsCollector
     // Collector tool-call output is the only supported path. The durable
     // publication owner reconstructs evidence provenance from the completed
@@ -138,6 +136,7 @@ export namespace RequirementsAgent {
       ...parsed,
       sessionID: out.session.id,
       finalMessageID: out.finalMessage.info.id,
+      ...(coordination && { coordination }),
       ...(collector.finalization ? { finalization: collector.finalization } : {}),
     }
   }

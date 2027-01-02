@@ -1,5 +1,4 @@
 import { DispatchOutcome, type DispatchOutcome as DispatchOutcomeResult } from "@/agent/dispatch-outcome"
-import { isAgentCoordinationHandoffResult } from "@/agent/runner"
 import { createDecisionLog } from "@/decision-log"
 import { Event as EngineEvent } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
@@ -71,8 +70,10 @@ export function createRequirementsStageDispatcher(dependencies: RequirementsStag
         onDispatchAuthorityCommit: dispatch.onDispatchAuthorityCommit,
         onRuntimeReady: dispatch.onRuntimeReady,
       })
-      if (isAgentCoordinationHandoffResult(result)) {
-        return DispatchOutcome.coordination(result)
+      // A continuation owns a new collector. Publish any sealed set with the
+      // message and dispatch that produced it, even when control is handed back.
+      if (result.coordination && !result.finalization) {
+        return DispatchOutcome.coordination(result.coordination)
       }
 
       const now = Date.now()
@@ -103,6 +104,7 @@ export function createRequirementsStageDispatcher(dependencies: RequirementsStag
           )
           return persisted
         })
+        if (result.coordination) return DispatchOutcome.coordination(result.coordination)
         if (publication.deliveryStatus === "incomplete") {
           return DispatchOutcome.domainIncomplete({
             sessionID: result.sessionID,

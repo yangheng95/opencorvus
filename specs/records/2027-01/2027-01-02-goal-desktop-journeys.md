@@ -1204,3 +1204,26 @@
 - 两种输出共用删除线、任务状态的文本表达，文档选择与主会话、侧聊合用引文转换。克隆时保留表格行中的分栏，选区完全落在删除片段内时补上共同祖先的状态，从首行任务正文起选时取其真实勾选值。五项纯数据检查通过，覆盖输出文本、表格、状态、段落、预格式代码和公式。前端 typecheck 与 build 通过，工作区 docs:check 仍有并行改动 /vcs/stage、/experimental/workspace/{id} 的文档差异。22:09:25 确认原隔离实例 21396 无活动工作及终端后切换到 65756，载入 main-mwLx-OBR.js。
 - 每次发送前核对 Sol 连接、目录投影和实际请求。22:10:47 在 591a98 用同一预览选中三行，新 Chat W921bI 与 phRSCA 的用户原文只相差西厅一行的删除标记。实际得到 53 套、4 整箱余 5。选中勾选项和表格单行，依次加两段评论，真实写入 [x] 电梯留位、[ ] 通知志愿者、入口制表符和 ~~26~~ 8。第二答正确得出唯一待办、合并后 61 套 5 整箱余 1。单独选取作废数也得到了 ~~125~~。见 correct-quantity、checked-after、comments-after。
 - 复制整篇后切换到 e019f8 新 Work Mission，Ctrl+V 原样接收双类型内容中的纯文本。yMo38 存储的消息含全部作废条目、旧数、现值与勾选，22:13:56 已完成，核算 61 套 5 整箱余 1。在新回复选取含删除、勾选的多行打开侧聊，iOhTl 持久化引文完整。调减入口 2 套后为 59 套、4 整箱余 11，排除西厅 125、连廊 57、旧数 26 和调减前的 8，唯一未办为通知志愿者。主任务仍完成，回引至主会话后单独移除待发引用。见 paste-after、mission-result、side-handoff、side-result。截图位于本机临时目录 oc-journey-01a2c81c/reopen151/kiosk188。未验证外部应用对剪贴板的转换、非 Markdown 的批注修订或桌面原生打印。
+
+## 第 154 轮 · 从需求评审到任务面板
+
+### Recall
+
+- 用户要求「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」「不要用6.2 astra.用6.1 sol」。以可见开发页 21951 /ui、用户授权的模型及目录，用合成数据手动操作。仅使用 openai/gpt-6.1-sol，启动前核实投影、连接和实际模型。这里操作产品已安装的任务功能，不再委派外部用例设计。9b8f693d8 已提交并正在执行推送检查，保留并行变动。
+- 已查 07-panel 5949、9370 等处，检索 RequirementsBoardPanel、GoalsBoardPanel、TaskScopePanelShell、dock、WorkspacePanels、ChatComposer.catalog、ChatComposer.loaders、engine/persist、requirements-stage、内置 Advanced 的 selector、人员定义、说明与编排提示。22:16 从市集187的父级打开 Requirements 后跳转 rh2ek9，双窗分别选 Delivery slices 和 Requirements，再切市集185，两个面板都指向对应子任务 bhXffw。两接口数据均为空，回普通草稿显示未选任务，符合该页数据。见 kiosk188/requirements-parent、requirements-task、task-switch、draft-context。这些操作不能验收已填充的面板。
+- 计划从 Skills & squads 选择内置 Advanced，发起纯需求与架构评审 Code Mission，使用全新的虚构寄存柜分配规则。仅在产品内登记需求、交付切片和评审结论，避免真实仓库、工作树、外部资源及执行改造。按当前操作与回执判断显示和归属，不手工制造看板数据。核验团队选择、审批、子任务选择、需求条目、验收关系、切换和父级交接。发现实质问题补齐复现和影响分析后再修复。
+
+### 需求集未发布的复现和审计
+
+- M189 vPP7R3 从选择器搜索并选中 Advanced，Code Mission 的 visibleExpertSquadIDs 为 advanced。22:20:32 预检 Sol。任务 fFA8tm，需求会话 xuoxnD，12 次登记已全部成功，完成先后不同，回执累计数覆盖 1 到 12。16 次 register_decision 在 303 毫秒内发出，均早于第一次本任务范围允许，实际 1 次创建授权和 15 次单次批准均执行成功。既有请求按各自身份等待，不把未来范围的选择追认成这批请求的批准。见 advanced-choice、task-entry、scope-waiting、registration-stage。
+- 22:28:16 finalize_requirements 声明完成后工程师试图立刻读取自己本轮的需求集，目录只有四条系统记录。它请求协调，第一次派发 cVR4Ey 的结算为 coordination，产生请求 8RDtvW，却没有需求集。协调者同样看到空目录，发起原会话的续办。第二次派发 ggAsL6 没有重新登记，22:31:04 在库中得到标识 LUBOYP 的唯一集合，生产消息 WTsk0r，需求和决策均为空，原因 finalization_missing、no_requirements_registered。任务接口也是零项，面板如实为空，架构阶段无法开展。见 coordination-gap。不是页面刷新差异。
+- 横向检索全部 RequirementsAgent.run、createRequirementsStageDispatcher、persistRequirementSet、AgentCoordinationHandoffResult、worker-settlement、worker-turn-descriptor、dispatch-stage-tool-factory、dispatch-settlement、任务生产者、目录、board-goals、Build 交接及各类型适配器、任务控制面、07-panel 与已有 requirements-domain-incomplete-settlement、build-terminal-fact-publication、权限恢复测试。物理轮次结束后，通用层已取得当前收集器和最终消息，并保留真实协调请求。需求阶段两次提前返回把已提交声明与内容丢掉，只有普通结束经过唯一发布事务。协调请求和正常完成按不同事实结算，但都已有本轮最终消息。普通会话与 Mission 不直接生产需求集，二者发起的任务及独立任务共用同一适配器。构建观察已在协调前发布，其他适配器不写这份需求集。未见调度漏唤醒，证据显示同一项目内续办产生了全新的派发、独立结算与收集器。并发顺序不影响按实际编号比较。旧会话、其他项目或另一个轮次的收集器不能作为当轮生产者，重启重放必须保留既有工具输出。
+- 方案为将原轮次最终消息、声明、登记与协调请求一并送回唯一适配器。已完成声明的协调轮次先按原身份做同一发布与任务更新事务，再保留协调结果；未声明的协调仍只交接，普通缺失声明仍保留原不完整证据。写入失败沿用原失败契约。说明实际公开时点，不改持久化格式、权限、通用调度、提示词外的流程决策或既有工具回执，不为旧案例补造证据。聚焦验证完整、缺失、过期轮次和事务回滚。保留旧样本，再从可见页面用新的规划请求验证。
+
+- 22:36 核对 M189 已由任务负责人标记阻塞，任务 inactive，双面板继续显示正确子任务入口，见 blocked-original。原任务保留。新增的交接测试通过。整份测试中的既有读取证据用例在 artifact-provenance-facts.actionFields 失败。检索 addSelectedEvidence 的唯一定义、调用及 message-row-writers、canonicalToolPartTimeCreated 后确认，测试以建库前时间加 2、4、6 模拟工具请求，实际 step-start 使用写入时间，导致请求反而先于自身的步骤。按生产写入顺序给工具请求和最终消息取时，保留查询、证据断言和生产时间语义。
+
+### 跨项目回访
+
+- 22:38:49 隔离健康检查返回 openai/gpt-6.1-sol 投影、实际请求和模型测试一致。在 e019f8 从 Work Mission 切换 Code Mission，搜索 Advanced，原始业务输入只改流水号，M190 IkGixm。从父面板进入唯一子任务 xcUIGz，单次批准需求派发，双窗查看。仍有 16 条各自独立的预先在途决策，经本任务允许 1 次、单次允许 15 次，全部执行成功。未扩大已有授权。父任务一次误填状态基准版本后重试成功，未影响子任务绑定。
+- 22:44:06 实测同一轮发布标识 VIhYX 的正式需求集，8 条需求、16 项决策、完整覆盖声明。下游已读回并选择该记录，继续派发架构角色。新任务走普通发布路径，协调分支由结算测试验证。原会话保持受阻，未作追溯修复。见 pair-parent190、req-before190。进一步发现看板没有显示已保存的逐项验收条件，后续单独处理展示与交接。
+- bun test ./test/requirements-domain-incomplete-settlement.test.ts 10 项通过，opencorvus 类型检查通过。工作目录 docs:check 仍因并行的 /vcs/stage 与 /experimental/workspace/{id} 两处未提交接口差异报错，提交树另验。

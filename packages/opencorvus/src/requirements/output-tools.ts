@@ -166,6 +166,8 @@ export function createRequirementsOutputToolFactory(options: RequirementsOutputT
       return tool({
         description:
           "Finalize the typed Requirements coverage declaration exactly once after registering every requirement and decision. " +
+          "This seals the current turn's records. The adapter publishes the RequirementSet when this turn ends, " +
+          "so only downstream turns can look up its identity and verify the published record. " +
           "Bind the current request SHA-256, exact registered REQ-N identities, exact selected source Artifact locators, and every unresolved item. " +
           "Declare complete only when no unresolved requirement-definition coverage remains. " +
           "This does not accept the delivered product: preserve future implementation, browser, screenshot and external verification obligations in requirements and decisions with their owners and observation methods. Pending downstream evidence alone is not unresolved requirement coverage.",

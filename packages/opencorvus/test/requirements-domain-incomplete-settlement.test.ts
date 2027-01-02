@@ -107,7 +107,7 @@ async function fixture(title: string, withEvidence = false) {
     sessionID: worker.id,
     role: "user",
     author: "orchestrator",
-    time: { created: now + 1 },
+    time: { created: Date.now() },
     agent: identity.agentID,
     model: { providerID: "test", modelID: "test-model" },
   })
@@ -119,14 +119,15 @@ async function fixture(title: string, withEvidence = false) {
     text: "Produce the exact typed Requirements delivery",
   })
   if (control.type !== "text") throw new Error("Expected a text dispatch")
-  const selected = withEvidence ? await addSelectedEvidence(taskID, worker.id, input.id, now) : undefined
+  const selected = withEvidence ? await addSelectedEvidence(taskID, worker.id, input.id) : undefined
+  const finalizedAt = Date.now()
   const final = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: worker.id,
     role: "assistant",
     author: identity.agentID,
     parentID: input.id,
-    time: { created: now + 8, completed: now + 9 },
+    time: { created: finalizedAt, completed: finalizedAt },
     agent: identity.agentID,
     providerID: "test",
     modelID: "test-model",
@@ -151,7 +152,7 @@ async function fixture(title: string, withEvidence = false) {
       initial_control_text_parts: [],
     },
   }
-  recordTestDispatchLineage({
+  const lineage = recordTestDispatchLineage({
     origin: createDispatchLineageOrigin({
       dispatchID,
       taskID,
@@ -187,7 +188,7 @@ async function fixture(title: string, withEvidence = false) {
     },
   })
   if (final.role !== "assistant") throw new Error("Expected the Requirements reply")
-  return { taskID, root, worker, final, dispatchID, turn, selected }
+  return { taskID, root, worker, final, dispatchID, lineage, turn, selected }
 }
 
 const requirement: RequirementSet["requirements"][number] = {
@@ -221,7 +222,7 @@ async function executeTool(
   return normalizeToolResult(result)
 }
 
-async function addSelectedEvidence(taskID: string, sessionID: string, parentID: string, now: number) {
+async function addSelectedEvidence(taskID: string, sessionID: string, parentID: string) {
   const artifactID = recordEngineArtifact({
     taskID,
     kind: "expert_output",
@@ -241,9 +242,9 @@ async function addSelectedEvidence(taskID: string, sessionID: string, parentID: 
     }),
   })
   const locator = exactEngineArtifactLocator({ taskID, artifactID })
-  async function step(name: string, definition: AITool, input: Record<string, unknown>, start: number) {
+  async function step(name: string, definition: AITool, input: Record<string, unknown>) {
     const message = await Session.updateMessage({
-      id: Identifier.ascending("message"), sessionID, parentID, time: { created: start },
+      id: Identifier.ascending("message"), sessionID, parentID, time: { created: Date.now() },
       role: "assistant", author: identity.agentID, agent: identity.agentID,
       providerID: "test", modelID: "test-model", path: { cwd: Instance.directory, root: Instance.directory },
       cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
@@ -251,6 +252,7 @@ async function addSelectedEvidence(taskID: string, sessionID: string, parentID: 
     if (message.role !== "assistant") throw new Error("Expected a tool step")
     const messageID = message.id
     await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "step-start" })
+    const start = Date.now()
     const part = {
       id: Identifier.ascending("part"), sessionID, messageID,
       type: "tool" as const, callID: `requirements-${name}`, tool: `artifact_${name}`,
@@ -259,15 +261,16 @@ async function addSelectedEvidence(taskID: string, sessionID: string, parentID: 
     const { output, title, metadata } = await executeTool(definition, input, part.callID, {
       sessionID, messageID, toolPartID: part.id,
     })
+    const end = Date.now()
     await Session.updatePart({
-      ...part, state: { status: "completed", input, output, title, metadata, time: { start, end: start + 1 } },
+      ...part, state: { status: "completed", input, output, title, metadata, time: { start, end } },
     })
-    await Session.updateMessage({ ...message, finish: "tool-calls", time: { ...message.time, completed: start + 1 } })
+    await Session.updateMessage({ ...message, finish: "tool-calls", time: { ...message.time, completed: end } })
     return JSON.parse(output)
   }
   const search = await step("search", createArtifactSearchAiTool(taskID), {
     queries: [{ artifact_types: ["requirements-test/source"], version_scope: "current", limit: 10 }],
-  }, now + 2)
+  })
   const locatorRef = search.results[0].value.entries[0]?.artifact_locator_ref
   if (!locatorRef) throw new Error("artifact_search did not return the persisted requirements evidence")
   const read = await step("read", createArtifactReadAiTool(taskID), {
@@ -275,12 +278,12 @@ async function addSelectedEvidence(taskID: string, sessionID: string, parentID: 
       artifact_transport_version: 2, artifact_locator_ref: locatorRef,
       byte_offset: 0, max_bytes: 16_384, delivery: "inline",
     }],
-  }, now + 4)
+  })
   const readRef = read.results[0].value.artifact_read_ref
   if (!readRef) throw new Error("artifact_read did not return a persisted read reference")
   await step("select", createArtifactSelectAiTool(taskID), {
     artifact_transport_version: 2, artifact_read_ref: readRef, purpose: "Supports REQ-1",
-  }, now + 6)
+  })
   return locator
 }
 
@@ -289,6 +292,7 @@ async function run(input: {
   requirements: RequirementSet["requirements"]
   decisions?: RequirementSet["decisions"]
   finalization?: RequirementCoverageDeclaration
+  coordinationRequestID?: string
 }) {
   const outcome = await createRequirementsStageDispatcher({
     taskID: input.task.taskID,
@@ -299,6 +303,12 @@ async function run(input: {
       requirements: input.requirements,
       decisions: input.decisions ?? [],
       ...(input.finalization ? { finalization: input.finalization } : {}),
+      ...(input.coordinationRequestID && { coordination: {
+        outcome: "coordination_handoff" as const,
+        requestID: input.coordinationRequestID,
+        sessionID: input.task.worker.id,
+        dispatchLineageID: input.task.lineage.artifactID,
+      } }),
     }),
   })({
     task: requireTask(input.task.taskID),
@@ -441,6 +451,35 @@ describe("Requirements domain-incomplete settlement", () => {
             { payload: { requirements: [{ id: "REQ-1" }], coverage_receipt: { status: "complete", issues: [] } } },
           ],
           workflow: { dispatches: [{ settlement: { outcome_kind: "terminal_success" } }] },
+        })
+      },
+    })
+  }, 30_000)
+
+  test("a finalized handoff publishes its own requirement set and settles as coordination", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const task = await fixture("Locker assignment review")
+        const decision = { key: "runtime", value: "Python 3.12", reason: "Offline allocator" }
+        const requestID = Identifier.ascending("artifact")
+        const result = await run({
+          task, requirements: [requirement], decisions: [decision],
+          finalization: completeDeclaration(task), coordinationRequestID: requestID,
+        })
+        expect(result).toMatchObject({
+          outcome: {
+            kind: "coordination", session_id: task.worker.id,
+            dispatch_lineage_id: task.lineage.artifactID,
+            coordination_request: { request_id: requestID },
+          },
+          artifacts: [{ payload: {
+            producer: { session_id: task.worker.id, final_message_id: task.final.id },
+            requirements: [requirement], decisions: [decision],
+            coverage_receipt: { status: "complete", requirement_ids: ["REQ-1"] },
+          } }],
+          workflow: { dispatches: [{ settlement: { outcome_kind: "coordination" } }] },
         })
       },
     })
