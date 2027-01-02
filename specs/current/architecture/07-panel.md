@@ -7175,8 +7175,10 @@ creating expansion or Project-selection state. A Mission whose canonical child
 Task array contains the exact selected Task keeps its existing child drawer
 open after pointer and keyboard focus leave. Every Mission shell projects its
 own transient pointer-within fact from pointer enter/leave across the complete
-row and child drawer; every other Mission uses that fact or explicit row focus
-for transient disclosure. Drawer height follows that disclosure contract,
+row and child drawer. A Mission also keeps its drawer open while a child
+has an open menu or an action in progress, including confirmation and error
+dialogs outside the row. Once that action ends, selection, pointer presence
+and row focus again determine disclosure. Drawer height follows that contract,
 while action-rail presentation never changes row bounds, running-indicator
 occupancy, or adjacent-row positions. The exact
 selected Task, Mission, or Chat is the only Work Ledger row that projects the
