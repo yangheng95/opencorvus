@@ -1,5 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js"
 import type { InteractionData } from "../services/interaction-reply"
+import type { PermissionReviewItem } from "../services/interaction-contract"
 import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
@@ -13,6 +14,7 @@ import { PermissionOperation } from "./PermissionOperation"
 /** Read the original Tool input and structured scope on approval and history surfaces. */
 export function PermissionRequestContent(props: {
   interaction: InteractionData
+  review?: readonly PermissionReviewItem[]
   compact?: boolean
   revealRegion?: () => HTMLElement | undefined
   onOperationReadyChange?: (ready: boolean) => void
@@ -58,7 +60,7 @@ export function PermissionRequestContent(props: {
   const scopeLabel = createMemo(() =>
     grantScope().broad ? t("permission.matching_scope") : t("permission.exact_scope"),
   )
-  const scope = createMemo(() => JSON.stringify(payload()?.scope, null, 2))
+  const scope = createMemo(() => JSON.stringify(props.review?.map(item => item.scope) ?? payload()?.scope, null, 2))
   const Operation = () => (
     <PermissionOperation
       source={{
@@ -67,6 +69,7 @@ export function PermissionRequestContent(props: {
         directory: props.interaction.directory || currentTraceDirectory(),
         messageID: payload()?.tool?.messageID,
         callID: payload()?.tool?.callID,
+        reviewCallIDs: props.review?.map(item => item.callID),
         toolName: payload()?.toolName,
         scope: payload()?.scope,
       }}
@@ -111,8 +114,8 @@ export function PermissionRequestContent(props: {
             <div class="permission-request__heading">
               <Heading />
             </div>
-            <p class="permission-request__hint">{t("permission.review_hint")}</p>
-            <Show when={grantScopeHint()}>
+            <p class="permission-request__hint">{t(props.review ? "permission.review_group_hint" : "permission.review_hint")}</p>
+            <Show when={!props.review && grantScopeHint()}>
               {(hint) => (
                 <p class="permission-request__hint" data-ui="permission-grant-scope-hint">
                   {hint()}

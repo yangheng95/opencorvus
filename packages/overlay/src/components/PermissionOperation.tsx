@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createResource, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, For, onCleanup, Show } from "solid-js"
 import type { Part } from "@opencorvus-ai/sdk"
 import { apiJson, type ApiAuthority } from "../services/api"
 import { directoryScopedPath } from "../services/task-path"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
@@ -12,6 +12,7 @@ export type PermissionOperationSource = {
   sessionID?: string | null
   messageID?: string | null
   callID?: string | null
+  reviewCallIDs?: readonly string[]
   toolName?: string | null
   scope?: Record<string, unknown> | null
 }
@@ -34,8 +35,8 @@ export function PermissionOperation(props: {
     }
   }
   const requestKey = createMemo(() => {
-    const { authority, directory, sessionID, messageID, callID, toolName } = props.source
-    return JSON.stringify([authority.revision, directory, sessionID ?? "", messageID ?? "", callID ?? "", toolName ?? ""])
+    const { authority, directory, sessionID, messageID, callID, toolName, reviewCallIDs } = props.source
+    return JSON.stringify([authority.revision, directory, sessionID, messageID, callID, toolName, reviewCallIDs])
   })
   let activeRequest: AbortController | undefined
   onCleanup(() => activeRequest?.abort(new DOMException("Permission operation view unmounted", "AbortError")))
@@ -56,18 +57,22 @@ export function PermissionOperation(props: {
           ),
           { authority: source.authority, signal: controller.signal },
         )
-        const matches = message.parts.filter((part) => part.type === "tool" && part.callID === callID)
-        const part = matches[0]
-        if (message.info.id !== messageID || message.info.sessionID !== sessionID || matches.length !== 1 ||
-            part?.type !== "tool" || part.sessionID !== sessionID || part.messageID !== messageID ||
-            part.tool !== source.toolName) throw new Error("Permission Tool identity conflict")
-        const input = part.state.input
-        if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Missing original Tool input")
-        const args = input as Record<string, unknown>
-        const text = source.toolName === "bash" && typeof args.command === "string" ? args.command
-          : source.toolName === "apply_patch" && typeof args.patchText === "string" ? args.patchText
-          : JSON.stringify(input, null, 2)
-        return { key, status: "ready" as const, text }
+        if (message.info.id !== messageID || message.info.sessionID !== sessionID) throw new Error("Permission Message identity conflict")
+        const calls = source.reviewCallIDs ?? [callID]
+        const parts = Map.groupBy(message.parts.filter(part => part.type === "tool"), part => part.callID)
+        const operations = calls.map(id => {
+          const matches = parts.get(id)
+          const part = matches?.[0]
+          if (matches?.length !== 1 || !part || part.sessionID !== sessionID || part.messageID !== messageID ||
+              part.tool !== source.toolName) throw new Error("Permission Tool identity conflict")
+          const input = part.state.input
+          if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Missing original Tool input")
+          const args = input as Record<string, unknown>
+          if (!source.reviewCallIDs && source.toolName === "bash" && typeof args.command === "string") return args.command
+          if (!source.reviewCallIDs && source.toolName === "apply_patch" && typeof args.patchText === "string") return args.patchText
+          return JSON.stringify(input, null, 2)
+        })
+        return { key, status: "ready" as const, operations }
       } catch (error) {
         if (controller.signal.aborted || isAbortError(error)) return undefined
         return { key, status: "failed" as const, error }
@@ -95,7 +100,6 @@ export function PermissionOperation(props: {
           </div>
         )}
       </Show>
-      <div class="permission-request__label">{t("permission.requested_operation")}</div>
       <Show when={!pendingInitial() || accepted()} fallback={<p role="status">{t("common.loading")}</p>}>
         <Show when={accepted()?.status === "ready"} fallback={
           <Feedback
@@ -119,7 +123,19 @@ export function PermissionOperation(props: {
             {t("permission.operation_unavailable")}
           </Feedback>
         }>
-          <pre tabIndex={0} aria-label={t("permission.requested_operation")}>{accepted()?.text}</pre>
+          <For each={accepted()?.operations}>
+            {(text, index) => {
+              const label = () => props.source.reviewCallIDs
+                ? t("permission.review_item", { number: (index() + 1).toLocaleString(localeTag()) })
+                : t("permission.requested_operation")
+              return (
+                <div class="permission-request__input">
+                  <div class="permission-request__label">{label()}</div>
+                  <pre tabIndex={0} aria-label={label()}>{text}</pre>
+                </div>
+              )
+            }}
+          </For>
         </Show>
       </Show>
     </div>

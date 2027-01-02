@@ -1284,3 +1284,20 @@
 - 23:34:24 真实发布后右栏引用，点击草稿附件，原件可读且批号与表格完整，见 attached-open194。23:34:55 build_host_observation 已正式保存，两个工作目录树相同、零变更，结算 terminal_success。23:37:43 子任务 inactive，主会话完成且 stop；分支仍为 (initial)。完成页的交付物栏按当前会话作用域显示，成员制作的文件在子任务交付物及产物空间。点主会话末条文件链接能直接读原件，见 complete194、parent-doc194。原件地址返回 200，取回文件与交付时 7301 字节逐字节相同。从右栏下载菜单点下载后未在系统默认下载目录确认另存位置，未宣称桌面另存通过。未在外部 Word 中验分页。M193 仍按原限制受阻，未让构建角色绕过强制观察。
 - 另从市集187 任务引用文件快照，在售与已结算的两份备注可逐一移除。随后同一草稿引用两份西档.csv，第一份 MK187-B、19 箱，第二份 MK187-A、71 箱；切回第一份仍为 B。见 dock-pair-first194、dock-settled194、dock-open194。草稿已清空。截图在本机临时目录 oc-journey-01a2c81c/reopen151/kiosk188。
 - 4cab43c43 为空项目观察修复。bun test --timeout 120000 ./test/git-source-stage.test.ts ./test/build-terminal-fact-publication.test.ts ./test/build-observation-ref-cleanup.test.ts 全部 42 项、251 个断言通过，首次冷启动链接提交约 99 秒。artifact-export、artifact-spreadsheet-export 75 项 89 个断言通过。前后端类型检查、界面构建和公开面检查通过。工作目录 docs:check 的两条并行路由差异仍在，提交树另验。
+
+## 第 158 轮 · 同一次工作中的多项待批操作
+
+### Recall
+
+- 用户要求「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」「不要用6.2 astra.用6.1 sol」。前轮已推送到 1e05fa05f，复查本地与隔离 /ui 服务 21951 一致，保留 16 处并行修改和两个未跟踪项，两份翻译差异另存。补证前轮 23:41:03 下载事件返回系统下载目录中的白桥换班194.docx，磁盘副本与 7301 字节源文件逐字节相同。当前仅操作隔离可见页，凭据及配套目录获授权，操作前确认配置、投影、实际请求和连接均为 openai/gpt-6.1-sol。仅真实交互和截图人工验收。
+- 23:50:48 预检 C195 kfjy5g，编程 Chat 根据四个门的桌数独立写四个文件。界面四个调用运行中，仅北门先到权限账本。其获本次允许、实际落盘后才有西门。拒批西门并说明临时取消，单次允许东门和南门。历史、文件、回复一致，13+7+11=31。见 chat-first195、chat-serial195。23:53:22 预检 C196 itTqbr，通用 Chat 对晴港与白桥原件并行校验。23:53:53 同会话同一消息两个不同调用，同一个授权范围，均待批，只能先审一项再看第二项。两次单次允许才完成，均 1 页，86+104=190。见 parallel-before196。M190 也确有 16 个不同 register_decision 请求，同一消息及范围，第一条本任务允许仅适用于后续授权判定，另 15 次逐个允许。
+- 已读 security-permission、07-panel 4163、7385、9899，检索请求决策、scope、grant_key、ledger、authority-execution、invocation-policy、tool-manifest、tool-pipeline、Task/Session 投影、permission-interaction、PermissionOperation、PermissionRequestContent、InteractionDialogHost、InteractionCard、interaction-contract、interaction-reply、permission-draft、侧聊、历史、相关样式、测试及翻译。工作区写入按执行协调器串行，校验工具声明可并行。任务和普通会话的申请、授权与结束均由原账本逐项持久化，恢复复用原请求，项目、消息、会话与调用均有身份，未发现缺失唤醒。问题在对话框只取第一项，缺少对真实同时待批集合的审阅和一次性操作能力。授权不应追溯，不能把运行中或尚未正式申请的操作先行批准。
+- 方案。在当前主对话框提供可选集中审阅。同目录、同回复端点、同会话同消息、同工具效果及授权范围，已有本次允许选择，排除已忽略、已填写拒绝意见、已响应或正在提交的项。仅冻结进入审阅时的请求和调用，后来的请求不加入。用同一原始消息读取逐一核对工具身份并完整展示输入。可返回单项，整批操作只提交已审阅项的 allow_once。复用原逐项锁和回复接口，逐一存留实际决议，部分失败报告，原任务/项目范围决定与权限策略不变。无数据迁移或接口变动。先做纯数据分组检查，再以新的通用 Chat 和 Mission 任务手动测试切换、退出审阅、单项、集中确认与结果。
+
+### 2027-01-03 跨日复测
+
+- 00:00:17 Sol 连接、实际标识、目录投影一致。新版 main-BZOndBlS.js。C197 0dT2Gr 重新校验两份原件。先点「一起审阅 2 项」，两份输入均可见且账本仍待批。返回逐项、填写拒绝说明后只可处理单项，清空草稿后可再次集中审阅。明确选择「仅本次允许这 2 项」后，两行分别为 allowed_once 和 execution_succeeded。两项原件检查及两项分页验证均成功。北馆 114、南馆 76、共 190 件。见 review197、both-complete197、finish197。
+- 00:03:28 和 00:05:44 在不同项目分别预检 Sol。e019f8 以 Advanced 发起英文 Code Mission M198 35dOGp，派发唯一子任务 8clglG。591a98 的 C199 3PsDAH 在新会话再次出现独立审批，审阅两项后退回逐项。拒绝晴港，本次允许白桥。保留一个拒绝和一个单次允许，实际仅检查白桥原件，交接结果 7 袋余 0、4 袋余 5。见 review-en199。
+- 00:07:05 M198 从工作栏带有 23 个待处理标记的入口重开，23 项全部仍待批。确认英文单项界面提供 Review 23 requests、Allow Once、Allow for Task、Reject。逐项核对需求决策，查看清单首尾及技术详情，一次点 Allow these 23 once。00:08:05 账本确认同一消息下 23 项不同请求和独立单次决议，23 项执行成功。任务接口含 23 条对应 allow_once，另有单独的首次派发允许。完整需求集实际保存 10 条需求、23 条决策，结算 terminal_success，面板展开 REQ-7 验证不拆单条件。子任务 inactive，算例为 A1–3、B1–4、A4–6、A1–3、WAIT、B5–6。见 23-first198、23-review198、23-details198、published198、complete-child198，截图位于本机临时目录 oc-journey-01a2c81c/reopen151/kiosk188。任务中 artifact_read 首次遗漏传输版本、父会话在 reads_only 下携带 inventory_before，均真实返回错误后由调用者更正重试成功，与权限结果分开。
+- 仅影响主会话审批弹窗，侧聊、行内卡片、外部渠道、先后进入的写入请求仍保持各自单项处理。未模拟断网或服务端部分提交失败。底层使用独立单次决定，已成功的单项不会因为同批其他项失败而撤销。主界面目前仍按时间顺序分别列出原始申请和答复，多项允许时可见多条重复的 Approved once。
+- 00:13:48 重新打开排座交付。另行单次允许父会话 panel_complete_mission 后，父会话最终为 stop，工作栏与正文均标记完成。六行演算与十二席分布相符，P1 重提沿用原座、P4 三人等候、P5 得 B5 和 B6。00:14:08 切到另一项目 C199，最终同样为 stop，质检更正了渲染表述，白桥 104 件共 11 袋余 5，晴港明确撤出。见 final198、final199。权限分组纯数据测试 2 项、界面类型检查、构建和公开面检查均通过。工作树 docs:check 仍受并行路由 /vcs/stage 和 /experimental/workspace/{id} 的差异影响，提交树另验。

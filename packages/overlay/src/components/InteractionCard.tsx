@@ -39,6 +39,8 @@ import {
   rejectInteraction,
 } from "../services/interaction-reply"
 import { currentTraceDirectory } from "../services/trace-directory"
+import { permissionReviewItems, type PermissionReviewItem } from "../services/interaction-contract"
+import { reportError } from "../services/diagnostics"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { TextField } from "./ui/TextField"
 import { Checkbox } from "./ui/Checkbox"
@@ -50,6 +52,7 @@ export type { InteractionData } from "../services/interaction-reply"
 
 export interface InteractionCardProps {
   interaction: InteractionData
+  pending?: readonly InteractionData[]
   surface?: "inline" | "dialog"
   captureSideChatReply?: () => {
     owns: () => boolean
@@ -102,11 +105,30 @@ export function InteractionCard(props: InteractionCardProps) {
 
   const requestKey = createMemo(() => interactionReplyKey(replyTarget(), replyEndpoint()))
   const busy = () => submitting() || interactionSubmissionPending(requestKey())
+  const [review, setReview] = createSignal<readonly PermissionReviewItem[]>()
+  const reviewable = createMemo(() => {
+    if (!isPermission() || !props.pending) return []
+    const endpoint = replyEndpoint()
+    const { directory } = replyTarget()
+    return permissionReviewItems(props.interaction, props.pending.filter(item => {
+      if (item.type !== "permission" || item.status !== "pending") return false
+      const target = { id: item.id, directory }
+      return !interactionSubmissionPending(interactionReplyKey(target, endpoint)) &&
+        !permissionDraft(target, endpoint, item).read().trim()
+    }))
+  })
+  const reviewCurrent = createMemo(() => {
+    const items = review()
+    if (!items) return false
+    const pending = new Map(reviewable().map(item => [item.id, item.callID]))
+    return items.every(item => pending.get(item.id) === item.callID)
+  })
   createEffect(() => {
     requestKey()
     actionGeneration++
     setSubmitting(false)
     setError("")
+    setReview(undefined)
   })
   const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint(), props.interaction) : undefined)
   const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(props.interaction, replyTarget().directory))
@@ -276,6 +298,33 @@ export function InteractionCard(props: InteractionCardProps) {
   // timeline part for the same request must retain its verified input.
   const [operationReady, setOperationReady] = createSignal(false)
 
+  function changeReview(items?: readonly PermissionReviewItem[]) {
+    if (busy()) return
+    setOperationReady(false)
+    setError("")
+    setReview(items)
+    cardElement?.focus({ preventScroll: true })
+    cardElement?.querySelector(".interaction-card__content")?.scrollTo(0, 0)
+  }
+  function approveReview() {
+    const items = review()
+    if (!items || !reviewCurrent() || !operationReady()) return
+    return runAction(async ({ directory }, endpoint) => {
+      // Each reviewed request keeps its own decision slot, draft, and durable outcome.
+      const results = await Promise.allSettled(items.map(({ id }) =>
+        replyInteraction({ id, directory }, "allow_once", {}, endpoint)))
+      const failed = results.filter(result => result.status === "rejected")
+      if (failed.length) {
+        // Live settlement of the first item can already have unmounted this card.
+        reportError({
+          id: "permission-review",
+          title: t("permission.review_failed", { count: failed.length.toLocaleString(localeTag()) }),
+          message: formatErrorSummary(failed[0]!.reason),
+        })
+      }
+    })
+  }
+
   const resolvePermission = (action: PermissionDecision) => {
     if (!operationReady()) return
     return runAction((target, endpoint) => replyInteraction(target, action, {}, endpoint))
@@ -319,10 +368,14 @@ export function InteractionCard(props: InteractionCardProps) {
         <Show when={isPermission() && requestKey()} keyed>
           <PermissionRequestContent
             interaction={props.interaction}
+            review={review()}
             revealRegion={isDialogSurface() ? undefined : () => cardElement}
             onOperationReadyChange={setOperationReady}
           />
-          <Show when={props.interaction.payload?.choices?.includes("deny")}>
+          <Show when={review() && !busy() && !reviewCurrent()}>
+            <div class="interaction-card__error" role="alert">{t("permission.review_changed")}</div>
+          </Show>
+          <Show when={!review() && props.interaction.payload?.choices?.includes("deny")}>
             <div class="interaction-card__reject-note">
               <label
                 class="interaction-card__reject-label"
@@ -591,7 +644,28 @@ export function InteractionCard(props: InteractionCardProps) {
             </>
           }
         >
-          <For each={permissionChoices()}>
+          <Show when={review()}>
+            {(items) => (
+              <>
+                <Button variant="outline" tone="neutral" size="md" type="button"
+                  disabled={busy()} onClick={() => changeReview()}>
+                  {t("permission.review_back")}
+                </Button>
+                <Button variant="solid" tone="accent" size="md" type="button"
+                  disabled={busy() || !operationReady() || !reviewCurrent()} onClick={approveReview}>
+                  {t("permission.review_once", { count: items().length.toLocaleString(localeTag()) })}
+                </Button>
+              </>
+            )}
+          </Show>
+          <Show when={!review() && reviewable().length > 1}>
+            <Button variant="outline" tone="neutral" size="md" type="button"
+              class="permission-review-open" disabled={busy()}
+              onClick={() => { if (reviewable().length > 1) changeReview(reviewable()) }}>
+              {t("permission.review_open", { count: reviewable().length.toLocaleString(localeTag()) })}
+            </Button>
+          </Show>
+          <For each={!review() && permissionChoices()}>
             {(decision, index) => (
               <Button
                 type="button"
@@ -611,7 +685,7 @@ export function InteractionCard(props: InteractionCardProps) {
               </Button>
             )}
           </For>
-          <Show when={props.interaction.payload?.choices?.includes("deny")}>
+          <Show when={!review() && props.interaction.payload?.choices?.includes("deny")}>
             <Button
               type="button"
               variant="outline"

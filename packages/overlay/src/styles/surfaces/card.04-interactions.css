@@ -104,6 +104,12 @@
   font-size: var(--ui-font-caption);
   margin-block-end: var(--ui-gap-xs);
 }
+.permission-request__input + .permission-request__input {
+  margin-block-start: var(--ui-gap-lg);
+}
+.interaction-dialog-form .interaction-card__actions .permission-review-open {
+  margin-inline-end: auto;
+}
 .permission-request pre {
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);

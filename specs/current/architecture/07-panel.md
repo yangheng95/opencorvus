@@ -4175,6 +4175,16 @@ scope remains in native Details. When built-in Bash requests host execution,
 the operation view shows its recorded escalation reason beside the original
 command in both the request and its history. History defaults to a compact request and the
 original decision label, loading that same original input when expanded.
+The main permission dialog can review multiple pending calls from the same
+Session, project directory, reply endpoint, Message, tool, provider, effect,
+mode and grant key. Each must offer an individual one-time approval. Dismissed
+requests, rejection drafts and in-flight decisions stay out of the selection.
+Opening review captures the exact request and call IDs. The single Message
+read must verify every call and display all original inputs before confirmation.
+New arrivals stay outside that review. Each confirmed item gets its own
+one-time reply through the normal submission and authorization path. Partial
+failures are reported independently of dialog lifetime. The action creates
+no reusable authority and leaves serialized admission unchanged.
 These permission facts use direct text and structured rendering,
 while Question and participant messages retain their Markdown contract. Product
 labels follow the current locale; technical identifiers and source values stay

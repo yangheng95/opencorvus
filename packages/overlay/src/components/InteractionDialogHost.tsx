@@ -138,7 +138,13 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       }}
     >
       <Show when={visibleKey()} keyed>
-        {(_key) => <InteractionCard interaction={visible()!} surface="dialog" />}
+        {(_key) => (
+          <InteractionCard
+            interaction={visible()!}
+            surface="dialog"
+            pending={interactions().filter(item => !dismissed().has(item.id))}
+          />
+        )}
       </Show>
     </Dialog>
   )
