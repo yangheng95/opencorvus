@@ -217,7 +217,10 @@ test("EM-01/02 queued prompts settle their own changed attachment, a blocked fol
     for (const entry of provider.requests) entry.release()
     if (sessionID) {
       await SessionPrompt.release(sessionID, directory)
-      if (SessionInbox.hasPending(sessionID)) await request(directory, "DELETE", `/session/${sessionID}/inbox`)
+      if (SessionInbox.hasPending(sessionID)) {
+        const { revision } = SessionInbox.view(sessionID)
+        await request(directory, "DELETE", `/session/${sessionID}/inbox?expectedRevision=${revision}`)
+      }
     }
     await provider.server.stop(true)
   }

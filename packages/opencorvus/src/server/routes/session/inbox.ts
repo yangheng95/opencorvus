@@ -25,7 +25,7 @@ import { requestIdentityParameters, requestIdentitySources, resolveIdempotentReq
 import { AttachmentStore } from "@/storage/attachment-store"
 import { withAttachmentAdmissions } from "@/storage/attachment-retention"
 import { NotFoundError } from "@/storage/db"
-import { HttpEmptyQuery } from "@/server/query-schema"
+import { HttpEmptyQuery, HttpEventCursor } from "@/server/query-schema"
 import { getActiveProjectSession } from "@/server/active-project-session"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { Identifier } from "@/id/id"
@@ -376,7 +376,7 @@ export function SessionInboxRoutes() {
       "/:sessionID/inbox",
       describeRoute({
         summary: "Clear pending session inbox",
-        description: "Explicitly cancel and remove all pending queued and steering items from the session inbox.",
+        description: "Clear both pending lanes at the reviewed inbox revision. On conflict, review the latest queue before confirming again.",
         operationId: "session.inbox.clear",
         responses: {
           200: {
@@ -394,15 +394,17 @@ export function SessionInboxRoutes() {
             },
           },
           ...errors(400, 404),
+          409: namedErrorResponse("The pending queue changed", "SessionInboxClearConflictError"),
         },
       }),
-      validator("query", HttpEmptyQuery),
+      validator("query", z.strictObject({ expectedRevision: HttpEventCursor })),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validateEmptyOptionalJsonBody,
       async (c) => {
         const { sessionID } = c.req.valid("param")
+        const { expectedRevision } = c.req.valid("query")
         await getActiveProjectSession(sessionID)
-        const { removedCount, view } = SessionInbox.clear({ sessionID, reason: "operator_clear" })
+        const { removedCount, view } = SessionInbox.clear({ sessionID, expectedRevision, reason: "operator_clear" })
         return c.json({ accepted: true as const, removedCount, view })
       },
     )

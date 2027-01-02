@@ -5192,6 +5192,8 @@
   "queue.error_remove_failed": "无法从队列中移除该消息。",
   "queue.error_resume_failed": "无法恢复发送队列中的消息。",
   "queue.error_clear_failed": "无法清空消息队列。",
+  "queue.error_clear_changed": "队列已变化，请核对最新消息后再清空。",
+  "queue.error_clear_refresh": "队列已变化，暂时无法读取最新消息。请重新打开对话核对。",
   "fork.action.session": "分支会话",
   "fork.action.worktree": "在隔离工作树中分支",
   "fork.status.forking": "正在创建对话分支…",

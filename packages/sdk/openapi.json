@@ -136855,7 +136855,7 @@
     },
     "/session/{sessionID}/inbox": {
       "delete": {
-        "description": "Explicitly cancel and remove all pending queued and steering items from the session inbox.",
+        "description": "Clear both pending lanes at the reviewed inbox revision. On conflict, review the latest queue before confirming again.",
         "operationId": "session.inbox.clear",
         "parameters": [
           {
@@ -136874,6 +136874,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": true,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -136988,6 +136998,33 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "SessionInboxClearConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The pending queue changed"
           },
           "503": {
             "content": {

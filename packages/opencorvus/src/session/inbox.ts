@@ -44,6 +44,7 @@ export namespace SessionInbox {
   export const ItemNotPendingError = replay.ItemNotPendingError
   export const EditUnsupportedError = replay.EditUnsupportedError
   export const EditConflictError = replay.EditConflictError
+  export const ClearConflictError = replay.ClearConflictError
   export const MoveConflictError = replay.MoveConflictError
   export const SteerUnavailableError = replay.SteerUnavailableError
   export const RequestConflictError = replay.RequestConflictError
@@ -494,6 +495,7 @@ export namespace SessionInbox {
 
   export function clear(input: {
     sessionID: string
+    expectedRevision?: number
     reason?: string
     interruptGeneration?: string
   }): { removedCount: number; view: View } {
@@ -504,6 +506,16 @@ export namespace SessionInbox {
       // Include this interrupt's unadmitted inputs at the clear boundary.
       // A later cancellation callback can only return a still-active claim.
       reclaimInTransaction(db, current, observed, input.interruptGeneration)
+      // A recovered claim also changes the set a user reviewed. The internal
+      // interrupt path instead owns its generation's unadmitted inputs.
+      if (input.expectedRevision !== undefined && current.revision !== input.expectedRevision) {
+        throw new ClearConflictError({
+          sessionID: input.sessionID,
+          expectedRevision: input.expectedRevision,
+          actualRevision: current.revision,
+          message: "The pending queue changed. Review the current messages before clearing it.",
+        })
+      }
       const itemIDs = [...current.nextStep.map((e) => e.id), ...current.nextTurn.map((e) => e.id)]
       if (itemIDs.length === 0) {
         return { removedCount: 0, view: buildViewInTransaction(db, materialize(db, current), active) }

@@ -315,13 +315,18 @@ export async function removeSessionInboxItem(input: {
 export async function clearSessionInbox(input: {
   sessionID: string
   directory: string
+  expectedRevision: number
   authority?: ApiAuthority
 }): Promise<{ removedCount: number; view: SessionInboxView }> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const result = await apiJson<{ accepted: true; removedCount: number; view: SessionInboxView }>(
-    directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/inbox`, input.directory, "clear session inbox"),
+    directoryScopedPath(
+      `session/${encodeURIComponent(input.sessionID)}/inbox?expectedRevision=${input.expectedRevision}`,
+      input.directory,
+      "clear session inbox",
+    ),
     {
       authority,
       method: "DELETE",

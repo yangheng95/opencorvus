@@ -44276,11 +44276,12 @@ export type SessionInboxClearData = {
   path: {
     sessionID: string
   }
-  query?: {
+  query: {
     /**
      * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
      */
     directory?: string
+    expectedRevision: number
   }
   url: "/session/{sessionID}/inbox"
 }
@@ -44311,6 +44312,15 @@ export type SessionInboxClearErrors = {
       [key: string]: unknown
     }
     name: "NotFoundError"
+  }
+  /**
+   * The pending queue changed
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "SessionInboxClearConflictError"
   }
   /**
    * Plugin initialization temporarily unavailable

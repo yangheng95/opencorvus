@@ -120,6 +120,16 @@ export const EditConflictError = NamedError.create(
   }),
 )
 
+export const ClearConflictError = NamedError.create(
+  "SessionInboxClearConflictError",
+  z.object({
+    sessionID: z.string(),
+    expectedRevision: z.number().int().nonnegative(),
+    actualRevision: z.number().int().nonnegative(),
+    message: z.string(),
+  }),
+)
+
 export const MoveConflictError = NamedError.create(
   "SessionInboxMoveConflictError",
   z.object({

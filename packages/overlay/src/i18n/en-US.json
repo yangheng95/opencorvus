@@ -5192,6 +5192,8 @@
   "queue.error_remove_failed": "Could not remove the queued message.",
   "queue.error_resume_failed": "Could not resume the queued messages.",
   "queue.error_clear_failed": "Could not clear the queued messages.",
+  "queue.error_clear_changed": "The queue changed. Review the current messages before clearing it.",
+  "queue.error_clear_refresh": "The queue changed and could not be reloaded. Reopen the conversation to review the messages.",
   "fork.action.session": "Fork conversation",
   "fork.action.worktree": "Fork in isolated worktree",
   "fork.status.forking": "Forking conversation…",

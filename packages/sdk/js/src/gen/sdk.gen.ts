@@ -17298,13 +17298,14 @@ export class Inbox extends HeyApiClient {
   /**
    * Clear pending session inbox
    *
-   * Explicitly cancel and remove all pending queued and steering items from the session inbox.
+   * Clear both pending lanes at the reviewed inbox revision. On conflict, review the latest queue before confirming again.
    */
   public clear<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
+      expectedRevision: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -17316,6 +17317,7 @@ export class Inbox extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "expectedRevision" },
           ],
         },
       ],

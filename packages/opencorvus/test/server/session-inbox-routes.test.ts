@@ -1,10 +1,10 @@
 import z from "zod"
-import { processorWithStep } from "../fixture/processor"
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
 import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
@@ -14,7 +14,6 @@ import {
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
-import { Provider } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { ProtocolStore } from "@/protocol/store"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
@@ -26,65 +25,20 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
-import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWake } from "@/session/wake"
 import { Database } from "@/storage/db"
 import { awaitWithAbort } from "@/util/abort"
-import { withPreparedProcessorStep } from "../fixture/prepared-stream"
+import { defer } from "@/util/defer"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const mutation = z.object({ accepted: z.literal(true), view: SessionInbox.View })
 const enqueue = mutation.extend({ item: SessionInbox.Entry, deduplicated: z.boolean(), position: z.number() })
 
-const testModel = { providerID: "test", modelID: "inbox-http-mock" }
-
-function mockProviderModel(): Provider.Model {
-  return Provider.Model.parse({
-    id: testModel.modelID,
-    providerID: testModel.providerID,
-    name: "Inbox HTTP Test Model",
-    limit: { context: 200_000, input: 180_000, output: 4_096 },
-    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-    capabilities: {
-      toolcall: true,
-      attachment: false,
-      reasoning: false,
-      temperature: true,
-      interleaved: false,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
-      output: { text: true, image: false, audio: false, video: false, pdf: false },
-    },
-    api: { id: testModel.modelID, url: "https://inbox-http.test.invalid", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
-    options: {},
-    headers: {},
-    status: "active",
-    release_date: "2026-12-11",
-  })
-}
-
-function installInboxTurn(session: Session.Info) {
-  const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-  const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
-    withPreparedProcessorStep(async () => {
-      await Session.updatePart({
-        id: Identifier.ascending("part"),
-        sessionID: session.id,
-        messageID: createInput.assistantMessage.id,
-        type: "text",
-        text: "done-from-send-now",
-      })
-      createInput.assistantMessage.finish = "stop"
-      createInput.assistantMessage.time.completed = Date.now()
-      await Session.updateMessage(createInput.assistantMessage)
-      return "stop" as const
-    }),
-  ))
-  return { modelSpy, processorSpy }
-}
+const testModel = { providerID: "local-inbox", modelID: "session-inbox-model" }
 
 function createApp() {
   const app = new Hono()
@@ -443,6 +397,9 @@ describe("Session inbox HTTP and SSE routes", () => {
 
   test.each(["resume", "send_now", "append"])("Mission %s opens the stopped queue on its first actual user input", async (operation) => {
     await using project = await memoryProject("mission-inbox")
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    await using server = defer(async () => { await provider.server.stop(true) })
+    await configurePermissionProject(project.path, testModel, provider.apiURL)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -490,59 +447,53 @@ describe("Session inbox HTTP and SSE routes", () => {
           model: testModel,
           parts: [{ type: "text", text: "Report its ID" }],
         }
-        const { modelSpy, processorSpy } = installInboxTurn(session)
-        try {
-          const response = await app.request(operation === "append" ? url : `${url}/${operation === "resume" ? "resume" : first.item.id}`, {
-            method: operation === "send_now" ? "PATCH" : "POST",
+        const response = await app.request(operation === "append" ? url : `${url}/${operation === "resume" ? "resume" : first.item.id}`, {
+          method: operation === "send_now" ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(operation === "append" ? followUp : operation === "send_now" ? { kind: "send_now" } : {}),
+        })
+        expect(response.status).toBe(200)
+        await SessionInboxRunner.waitForDrainForTest(sessionID)
+        const current = currentMissionExecutionClosure(sessionID)
+        expect(current).toMatchObject({ state: "opened", missionID: session.missionID, requestID: first.item.id })
+        const users = (await Session.messages({ sessionID })).filter((message) => message.info.role === "user")
+        expect(users.map(({ parts }) => parts.find((part) => part.type === "text")?.text))
+          .toEqual({
+            append: ["Read the report", "Report its ID"],
+            send_now: ["Read the report", "Check the date"],
+            resume: ["Read the report"],
+          }[operation])
+        expect(users[0]?.info).toMatchObject({
+          agent: "mission",
+          extra: {
+            sessionInboxItemID: first.item.id,
+            sessionInboxRequestID: "first-mission-input",
+            wake_reason: { source: "mission.operator", openedEventID: current!.eventID, requestID: first.item.id },
+          },
+        })
+        if (operation === "append") {
+          const nextStop = await closeMissionExecutionOperation({
+            missionID: session.missionID,
+            sessionID,
+            source: "mission.abort",
+            requestID: "stop-after-resume",
+            provenance: { kind: "request", surface: "api", reason: "Stop after both messages" },
+          })
+          const replay = await app.request(url, {
+            method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(operation === "append" ? followUp : operation === "send_now" ? { kind: "send_now" } : {}),
+            body: JSON.stringify(followUp),
           })
-          expect(response.status).toBe(200)
-          await SessionInboxRunner.waitForDrainForTest(sessionID)
-          const current = currentMissionExecutionClosure(sessionID)
-          expect(current).toMatchObject({ state: "opened", missionID: session.missionID, requestID: first.item.id })
-          const users = (await Session.messages({ sessionID })).filter((message) => message.info.role === "user")
-          expect(users.map(({ parts }) => parts.find((part) => part.type === "text")?.text))
-            .toEqual({
-              append: ["Read the report", "Report its ID"],
-              send_now: ["Read the report", "Check the date"],
-              resume: ["Read the report"],
-            }[operation])
-          expect(users[0]?.info).toMatchObject({
-            agent: "mission",
-            extra: {
-              sessionInboxItemID: first.item.id,
-              sessionInboxRequestID: "first-mission-input",
-              wake_reason: { source: "mission.operator", openedEventID: current!.eventID, requestID: first.item.id },
-            },
+          expect(await replay.json()).toMatchObject({
+            accepted: true, deduplicated: true, position: -1, item: { requestID: followUp.requestID },
           })
-          if (operation === "append") {
-            const nextStop = await closeMissionExecutionOperation({
-              missionID: session.missionID,
-              sessionID,
-              source: "mission.abort",
-              requestID: "stop-after-resume",
-              provenance: { kind: "request", surface: "api", reason: "Stop after both messages" },
-            })
-            const replay = await app.request(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(followUp),
-            })
-            expect(await replay.json()).toMatchObject({
-              accepted: true, deduplicated: true, position: -1, item: { requestID: followUp.requestID },
-            })
-            expect(currentMissionExecutionClosure(sessionID)).toEqual(nextStop)
-            if (closed.state !== "closed") throw new Error("Expected the first Mission stop")
-            expect(() => prepareMissionInboxReopen({
-              closure: closed,
-              itemID: first.item.id,
-              acceptedInput: { text: "Read the report", attachments: [], configPatch: {}, context: {}, model: null },
-            })).toThrow(MissionExecutionWakeNotOpenedError)
-          }
-        } finally {
-          modelSpy.mockRestore()
-          processorSpy.mockRestore()
+          expect(currentMissionExecutionClosure(sessionID)).toEqual(nextStop)
+          if (closed.state !== "closed") throw new Error("Expected the first Mission stop")
+          expect(() => prepareMissionInboxReopen({
+            closure: closed,
+            itemID: first.item.id,
+            acceptedInput: { text: "Read the report", attachments: [], configPatch: {}, context: {}, model: null },
+          })).toThrow(MissionExecutionWakeNotOpenedError)
         }
       },
     })
@@ -598,6 +549,42 @@ describe("Session inbox HTTP and SSE routes", () => {
     }
   }, 120_000)
 
+  test("clearing a reviewed queue checks the committed revision of both lanes", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Reviewed queue" })
+        const app = createApp()
+        const url = `/session/${sessionID}/inbox`
+        const clear = (revision: number) => app.request(`${url}?expectedRevision=${revision}`, { method: "DELETE" })
+        const enqueue = (lane: SessionInbox.Lane, text: string) =>
+          SessionInbox.enqueue({ sessionID, lane, requestID: text, parts: [{ type: "text", text }] })
+        const first = enqueue("next_turn", "17 packs")
+        const reviewed = SessionInbox.View.parse(await (await app.request(url)).json())
+        SessionInbox.edit({ sessionID, itemID: first.item.id, expectedText: "17 packs", text: "21 packs" })
+        const stale = await clear(reviewed.revision)
+        expect({ status: stale.status, result: await stale.json() }).toMatchObject({
+          status: 409,
+          result: { name: "SessionInboxClearConflictError", data: { sessionID, expectedRevision: 1, actualRevision: 2 } },
+        })
+        const { view } = enqueue("next_step", "updated reservation")
+        const beforeSteer = await clear(2)
+        expect(beforeSteer.status).toBe(409)
+        expect(await (await app.request(url)).json()).toMatchObject({
+          revision: 3, nextTurn: [{ textPreview: "21 packs" }], nextStep: [{ textPreview: "updated reservation" }],
+        })
+        const accepted = await clear(view.revision)
+        expect(accepted.status).toBe(200)
+        expect(await accepted.json()).toMatchObject({ accepted: true, removedCount: 2, view: { revision: 4 } })
+        enqueue("next_turn", "replacement")
+        const retry = await clear(view.revision)
+        expect(retry.status).toBe(409)
+        expect(SessionInbox.view(sessionID)).toMatchObject({ revision: 5, nextTurn: [{ textPreview: "replacement" }] })
+      },
+    })
+  })
+
   test("moves across parked lanes atomically and reports stale neighbors with the current order intact", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -636,8 +623,11 @@ describe("Session inbox HTTP and SSE routes", () => {
     })
   })
 
-  test("supports enqueue, idempotency, edit, move, remove, clear, parked send_now, and live session.inbox.updated protocol events", async () => {
+  test("supports enqueue, idempotency, edit, move, remove, parked send_now, and live session.inbox.updated protocol events", async () => {
     await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    await using server = defer(async () => { await provider.server.stop(true) })
+    await configurePermissionProject(project.path, testModel, provider.apiURL)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -775,31 +765,31 @@ describe("Session inbox HTTP and SSE routes", () => {
           const rmAgain = await app.request(`/session/${session.id}/inbox/${itemA}`, { method: "DELETE" })
           expect(rmAgain.status).toBe(409)
 
-          // 6. Verify send_now dispatches parked item B through a real mocked turn.
-          const { modelSpy, processorSpy } = installInboxTurn(session)
-
-          try {
-            const sendNowRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ kind: "send_now" }),
-            })
-            expect(sendNowRes.status).toBe(200)
-            await SessionInboxRunner.waitForDrainForTest(session.id)
-            const finalView = SessionInbox.view(session.id)
-            expect(finalView.nextTurn).toEqual([])
-            expect(finalView.parked).toBe(false)
-            const transcript = await Session.messages({ sessionID: session.id })
-            const admitted = transcript.find((m) => m.info.role === "user")!
-            expect(admitted.parts).toMatchObject([{ type: "text", text: revisedText }])
-            expect(ProjectMemory.pending(session.projectID)).toMatchObject([
-              { occurrenceID: admitted.info.id, surface: "session.inbox", text: revisedText },
-            ])
-            expect(transcript.some((m) => m.info.role === "assistant" && m.info.finish === "stop")).toBe(true)
-          } finally {
-            modelSpy.mockRestore()
-            processorSpy.mockRestore()
-          }
+          // 6. Dispatch the edited, parked item through send_now.
+          const sendNowRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "send_now" }),
+          })
+          expect(sendNowRes.status).toBe(200)
+          await SessionInboxRunner.waitForDrainForTest(session.id)
+          const finalView = SessionInbox.view(session.id)
+          expect(finalView.nextTurn).toEqual([])
+          expect(finalView.parked).toBe(false)
+          const transcript = await Session.messages({ sessionID: session.id })
+          const admitted = transcript.find((m) => m.info.role === "user")!
+          expect(admitted.parts).toMatchObject([{ type: "text", text: revisedText }])
+          expect(UserInputProvenance.read(admitted.info.extra)).toMatchObject({
+            surface: "session.inbox", literalText: revisedText,
+          })
+          const deadline = Date.now() + 10_000
+          while (ProjectMemory.read(session.projectID).revision === 0 && Date.now() < deadline) await Bun.sleep(25)
+          expect(ProjectMemory.read(session.projectID)).toMatchObject({
+            revision: 1, content: expect.stringContaining(admitted.info.id),
+          })
+          expect(transcript.find(m => m.info.role === "assistant")?.info).toMatchObject({
+            parentID: admitted.info.id, finish: "stop",
+          })
 
           await stopMirror.drain()
           expect(mirrorEvents.length).toBeGreaterThanOrEqual(4)

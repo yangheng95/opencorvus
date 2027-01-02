@@ -315,7 +315,8 @@ describe("Round 24 Backend Astra Remediation (Slices CS-CT, Wave 171)", () => {
         })
         expect(badRemove.status).toBe(400)
 
-        const badClear = await Server.App().request(`/session/${session.id}/inbox`, {
+        const revision = SessionInbox.view(session.id).revision
+        const badClear = await Server.App().request(`/session/${session.id}/inbox?expectedRevision=${revision}`, {
           method: "DELETE",
           headers: { ...PROJECT_HEADERS(tmp.path), "content-type": "application/json" },
           body: '{"":1,"":2}',

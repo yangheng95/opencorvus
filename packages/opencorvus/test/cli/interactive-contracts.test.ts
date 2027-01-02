@@ -384,7 +384,8 @@ test("committed inbox lanes, positions and revisions follow a live owner through
         ])
         expect(late.view.nextTurn.map((item) => item.textPreview)).toEqual(["queue", "late"])
       } finally {
-        await sdk.session.inbox.clear({ sessionID }, strict)
+        const { data } = await sdk.session.inbox.get({ sessionID }, strict)
+        await sdk.session.inbox.clear({ sessionID, expectedRevision: data.revision }, strict)
         await SessionPromptState.release(sessionID, directory)
       }
     },
@@ -711,12 +712,17 @@ test("serialized inbox commands preserve request identities, literal edits, neig
         expect((await run("move 2 up")).nextTurn.map((item) => item.id)).toEqual([two.id, one.id, three.id])
         expect((await run("remove " + three.id)).nextTurn.map((item) => item.id)).toEqual([two.id, one.id])
         expect((await run("promote 1")).nextStep.map((item) => item.id)).toEqual([two.id])
-        expect((await run("send " + one.id)).nextStep.map((item) => item.id)).toEqual([two.id, one.id])
+        await expect(run("send " + one.id)).rejects.toMatchObject({
+          name: "SessionInboxMoveConflictError",
+          data: { sessionID, itemID: one.id },
+        })
+        expect((await run("promote " + one.id)).nextStep.map((item) => item.id)).toEqual([two.id, one.id])
         const [, cleared] = await Promise.all([add("four", 30), run("clear")])
         expect(cleared.revision).toBeGreaterThan(edited.revision)
         expect((await manageInbox(sdk, cleared, "resume", signal)).view).toEqual(cleared)
       } finally {
-        await sdk.session.inbox.clear({ sessionID }, strict)
+        const { data } = await sdk.session.inbox.get({ sessionID }, strict)
+        await sdk.session.inbox.clear({ sessionID, expectedRevision: data.revision }, strict)
         await SessionPromptState.finish(sessionID, owner, h.project.path)
       }
     },

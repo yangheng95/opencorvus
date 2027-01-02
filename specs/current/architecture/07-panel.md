@@ -2803,6 +2803,11 @@ The row action names the selected message as the first to send
 and makes clear that the remaining queue resumes too. A stationary pointer
 over a replaced row action does not open the new action's tooltip.
 
+Clear applies to a reviewed revision of the paused queue. Wait for outstanding
+submissions before offering it. Dismiss the confirmation when its queue or
+owner changes. If the server reports a revision conflict, reload the queue
+and tell the user to review it before deciding again.
+
 Pending rows expose their stored files in message order during execution,
 pause and inline editing. A file opens through the shared attachment reader
 using the queued part's original address and filename. Image thumbnails

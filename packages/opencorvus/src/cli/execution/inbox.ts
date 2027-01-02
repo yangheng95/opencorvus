@@ -53,7 +53,7 @@ export async function manageInbox(sdk: OpenCorvusClient, view: SessionInboxView,
     return { view: latest, message: inboxLines(latest).join("\n") }
   }
   if (command === "clear") {
-    const result = await runRequest("session.inbox.clear", api.clear({ sessionID }, options))
+    const result = await runRequest("session.inbox.clear", api.clear({ sessionID, expectedRevision: view.revision }, options))
     return { view: result.view, message: t("cleared", { count: result.removedCount }) }
   }
   if (command === "resume") {

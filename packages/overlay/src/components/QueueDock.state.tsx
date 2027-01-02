@@ -167,6 +167,17 @@ export function createQueueState(props: QueueDockProps) {
   const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
   const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
   const resumeDisabled = () => anyActionBusy() || props.parkedEditPending
+  const clearRevision = createMemo(() =>
+    parked() && canMutate() && !props.parkedEditPending && !pendingSubmissions().length ? view()?.revision : undefined,
+  )
+  const clearScope = createMemo(() => {
+    occurrence()
+    const revision = clearRevision()
+    if (revision === undefined) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    return { revision, signal: controller.signal }
+  })
 
   createEffect(() => {
     if (totalCount() === 0) {
@@ -528,25 +539,31 @@ export function createQueueState(props: QueueDockProps) {
   }
 
   async function handleClearAll(opener?: HTMLButtonElement) {
-    if (!canMutate() || anyActionBusy() || props.parkedEditPending) return
+    const scope = clearScope()
+    if (!scope || anyActionBusy()) return
     const sessionID = props.sessionID
-    const expectedRevision = view()?.revision
+    const directory = props.directory
     const countLabel = formattedCount()
     const authority = captureApiAuthority()
     const owner = occurrence()
     const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
     const confirmed = await showAppDialog({
+      signal: scope.signal,
       title: t("queue.clear_all"),
       message: t("queue.count", { count: countLabel }),
       kind: "warning",
       cancel: true,
       okLabel: t("queue.clear_all"),
       okTone: "danger",
-      openingGuard: () => owns() && !props.parkedEditPending && totalCount() > 0,
+      openingGuard: () => owns() && scope === clearScope(),
       returnFocusTarget: () => (owns() && opener?.isConnected ? opener : null),
     })
-    if (!confirmed.confirmed || !owns() || props.parkedEditPending) return
-    if (expectedRevision !== undefined && view()?.revision !== expectedRevision) return
+    if (!owns()) return
+    if (scope !== clearScope()) {
+      if (totalCount()) setErrorMessage({ error: null, key: "queue.error_clear_changed" })
+      return
+    }
+    if (!confirmed.confirmed) return
     const bulkFocus = captureBulkActionFocus("clear", opener)
     let succeeded = false
     setBulkBusy("clear")
@@ -554,12 +571,21 @@ export function createQueueState(props: QueueDockProps) {
     try {
       await clearSessionInbox({
         sessionID,
-        directory: props.directory,
+        directory,
+        expectedRevision: scope.revision,
         authority,
       })
       succeeded = true
     } catch (error) {
-      if (owns() && !(error instanceof ApiAuthorityChangedError)) {
+      if (!owns() || error instanceof ApiAuthorityChangedError) return
+      if (error instanceof ApiError && inboxConflictName(error) === "SessionInboxClearConflictError") {
+        try {
+          await getSessionInbox({ sessionID, directory, authority })
+          if (owns() && totalCount()) setErrorMessage({ error: null, key: "queue.error_clear_changed" })
+        } catch {
+          if (owns()) setErrorMessage({ error: null, key: "queue.error_clear_refresh" })
+        }
+      } else {
         setErrorMessage({ error, key: "queue.error_clear_failed" })
       }
     } finally {
@@ -572,7 +598,7 @@ export function createQueueState(props: QueueDockProps) {
   return {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, captureUnsentDiscardFocus, saveEdit, handleResumeAll, handleClearAll,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, captureUnsentDiscardFocus, saveEdit, handleResumeAll, handleClearAll, clearRevision,
     get list() { return list },
     set list(value: typeof list) { list = value },
     get focusEditorID() { return focusEditorID },

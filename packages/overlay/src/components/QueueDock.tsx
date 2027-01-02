@@ -534,7 +534,7 @@ export function QueueDock(props: QueueDockProps) {
                     size="mini"
                     tone="neutral"
                     data-ui="queue-dock-clear-all"
-                    disabled={props.parkedEditPending}
+                    disabled={queue.clearRevision() === undefined}
                     aria-disabled={anyActionBusy() || undefined}
                     aria-busy={bulkBusy() === "clear" || undefined}
                     onClick={(event) => void handleClearAll(event.currentTarget)}
