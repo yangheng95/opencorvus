@@ -10,7 +10,7 @@ import { getSessionConfig, patchSessionConfig, sessionConfigRefreshToken } from 
 import { resolveProjectModel } from "../services/composer-model"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  composerDraftStore, composerDraftKey, composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
+  composerDraftStore, composerDraftKey, composerDraftText, composerQuotation, draftStorageUpgrade, setComposerDraft, setComposerQuotation,
   captureComposerDraftRevision, clearComposerDraftRevision, composerSubmission, forgetComposerSubmission,
   sameComposerDraftRevision, shouldForgetComposerSubmission, type ComposerDraftRevision,
 } from "../services/composer-draft"
@@ -510,7 +510,7 @@ export function createSideChatSession(props: {
     })
   }
   async function send() {
-    if (fileEditorReserved() || creating() || deleting()) return
+    if (draftStorageUpgrade() || fileEditorReserved() || creating() || deleting()) return
     const source = props.source
     const text = composerDraftText(key()).trim()
     if (!source || !selected() || !text || running() || !connected()) return

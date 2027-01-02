@@ -17,6 +17,7 @@ export function openBrowserRecord<RecordValue>(options: {
   key: string
   initialValue: () => RecordValue
   upgrade?: { version: number; migrate: (records: RecordValue) => RecordValue }
+  onVersionChange?: () => Promise<void>
 }): Promise<BrowserRecord<RecordValue>> {
   const { name, store, key, initialValue, upgrade } = options
   return new Promise((resolve, reject) => {
@@ -53,7 +54,14 @@ export function openBrowserRecord<RecordValue>(options: {
     request.onerror = () => reject(request.error)
     request.onsuccess = () => {
       const database = request.result
-      database.onversionchange = () => database.close()
+      database.onversionchange = async () => {
+        try {
+          // Closing first would strand writes already queued by the record owner.
+          if (options.onVersionChange) await options.onVersionChange()
+        } finally {
+          database.close()
+        }
+      }
       resolve({
         read: () => readBrowserRecord(database, store, key, initialValue),
         write: (mutate) => writeBrowserRecord(database, store, key, mutate, initialValue),

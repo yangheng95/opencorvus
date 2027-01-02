@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ComposerIntentSchema, type ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { parseQuotation, quotedPrompt, type Quotation } from "./quotation"
@@ -6,6 +6,7 @@ import { randomUUID } from "../utils/random-id"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { isWindowsPath } from "../utils/server-path"
 import { openBrowserRecord, type BrowserRecord, type BrowserRecordMutation } from "./browser-record-storage"
+import { setUnsavedExitGuardState } from "./unsaved-exit-guard"
 
 export interface ComposerDraftAttachment {
   url: string
@@ -227,7 +228,7 @@ export const [composerDraftStore, setComposerDraftStore] = createStore<{ drafts:
 const [composerDraftsReady, setComposerDraftsReady] = createSignal(false)
 export { composerDraftsReady }
 
-type OpenDraftRecord = () => Promise<BrowserRecord<ComposerDraftRecords>>
+type OpenDraftRecord = (onVersionChange: () => Promise<void>) => Promise<BrowserRecord<ComposerDraftRecords>>
 
 export class DraftPersistenceError extends Error {
   override readonly name = "DraftPersistenceError"
@@ -237,7 +238,8 @@ export class DraftPersistenceError extends Error {
 }
 
 const [draftPersistenceError, setDraftPersistenceError] = createSignal<DraftPersistenceError>()
-export { draftPersistenceError }
+const [draftStorageUpgrade, setDraftStorageUpgrade] = createSignal<"saving" | "reload" | "unsaved">()
+export { draftPersistenceError, draftStorageUpgrade }
 interface DraftStorageOwner {
   open: OpenDraftRecord
   database?: Promise<BrowserRecord<ComposerDraftRecords>>
@@ -281,8 +283,9 @@ export function migrateComposerDraftRevisions(records: ComposerDraftRecords, pag
   }]))
 }
 
-function openDraftRecord() {
+function openDraftRecord(onVersionChange: () => Promise<void>) {
   return openBrowserRecord<ComposerDraftRecords>({
+    onVersionChange,
     name: "opencorvus-composer-drafts",
     store: "drafts",
     key: "records",
@@ -293,19 +296,40 @@ function openDraftRecord() {
   })
 }
 
+function draftRecord(owner: DraftStorageOwner) {
+  if (owner.database) return owner.database
+  if (draftStorageUpgrade()) throw new DOMException("Draft storage version changed", "VersionError")
+  const retire = async () => {
+    if (draftStorage !== owner) return
+    setDraftStorageUpgrade("saving")
+    setComposerDraftsReady(false)
+    await owner.tail
+    if (draftStorage !== owner) return
+    setDraftStorageUpgrade(pendingDraftPreviews.size ? "unsaved" : "reload")
+  }
+  owner.database = owner.open(retire).catch(cause => {
+    // A newly opened stale bundle can miss the live connection's versionchange.
+    if (cause instanceof DOMException && cause.name === "VersionError") void retire()
+    throw cause
+  })
+  return owner.database
+}
+
 export function startComposerDraftStorage(open: OpenDraftRecord = openDraftRecord): () => void {
   if (typeof window !== "undefined") identifyLauncherPage()
   const owner: DraftStorageOwner = { open, channel: new BroadcastChannel(DRAFT_CHANNEL_NAME), tail: Promise.resolve() }
   draftStorage = owner
+  setDraftStorageUpgrade(undefined)
   const refresh = () => {
+    if (draftStorageUpgrade()) return
     owner.tail = owner.tail.then(async () => {
       if (draftStorage !== owner) return
       try {
-        const db = await (owner.database ??= owner.open())
+        const db = await draftRecord(owner)
         const records = await db.read()
         if (draftStorage !== owner) return
         publishCommittedDrafts(records)
-        setComposerDraftsReady(true)
+        setComposerDraftsReady(!draftStorageUpgrade())
       } catch (cause) {
         if (draftStorage !== owner) return
         closeDraftRecord(owner)
@@ -319,6 +343,7 @@ export function startComposerDraftStorage(open: OpenDraftRecord = openDraftRecor
   return () => {
     if (draftStorage !== owner) return
     draftStorage = undefined
+    setDraftStorageUpgrade(undefined)
     setComposerDraftsReady(false)
     owner.channel.close()
     closeDraftRecord(owner)
@@ -334,9 +359,13 @@ export function mutateComposerDrafts<T>(
 ): Promise<T> {
   const owner = draftStorage
   const editID = ++editSequence
+  if (untrack(draftStorageUpgrade)) {
+    return Promise.reject(new DraftPersistenceError(key, editID, new DOMException("Draft storage version changed", "VersionError")))
+  }
   if (preview) {
     const local = preview === true ? mutate(composerDraftStore.drafts) : preview
     pendingDraftPreviews.set(editID, mutate)
+    setUnsavedExitGuardState("composer:draft", true)
     publishDrafts(local.records)
   }
   if (!owner) {
@@ -348,7 +377,7 @@ export function mutateComposerDrafts<T>(
     let result: { records: ComposerDraftRecords; value: T }
     try {
       if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
-      const db = await (owner.database ??= owner.open())
+      const db = await draftRecord(owner)
       if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
       result = await db.write(records => {
         for (const [id, edit] of pendingDraftPreviews) {
@@ -364,8 +393,9 @@ export function mutateComposerDrafts<T>(
       throw new DraftPersistenceError(key, editID, cause)
     }
     for (const id of pendingDraftPreviews.keys()) if (id <= editID) pendingDraftPreviews.delete(id)
+    setUnsavedExitGuardState("composer:draft", pendingDraftPreviews.size > 0)
     if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
-    setComposerDraftsReady(true)
+    setComposerDraftsReady(!draftStorageUpgrade())
     setDraftPersistenceError(undefined)
     owner.channel.postMessage(null)
     // Reactive subscriber exceptions must never close a healthy IndexedDB handle

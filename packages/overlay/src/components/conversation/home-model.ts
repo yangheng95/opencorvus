@@ -186,13 +186,14 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
   const fillHomeSuggestionPrompt = async (item: WelcomeSuggestionItem) => {
     const value = item.prompt
     const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!textarea || textarea.disabled) return
+    if (!textarea || textarea.disabled || textarea.readOnly) return
     const draft = textarea.value
     const authority = captureApiAuthority()
     const scope = homeSuggestionScope()
     const ownsHome = () =>
       textarea.isConnected &&
       !textarea.disabled &&
+      !textarea.readOnly &&
       homeContentActive() &&
       isApiAuthorityCurrent(authority) &&
       homeSuggestionScope() === scope &&
@@ -230,7 +231,7 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
           next.directory !== scope.directory || next.locale !== scope.locale || next.launchMode !== item.launchMode) return
     }
     const activeTextarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!activeTextarea || activeTextarea.disabled) return
+    if (!activeTextarea || activeTextarea.disabled || activeTextarea.readOnly) return
     activeTextarea.value = value
     activeTextarea.dispatchEvent(new Event("input", { bubbles: true }))
     activeTextarea.focus()

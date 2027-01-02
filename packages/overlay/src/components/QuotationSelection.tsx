@@ -1,6 +1,7 @@
 import { Show, createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { Quotation } from "../services/quotation"
+import { draftStorageUpgrade } from "../services/composer-draft"
 import { t } from "../utils/i18n"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { serializeQuotationFragment } from "../utils/quotation-selection"
@@ -99,7 +100,7 @@ export function QuotationSelection(props: {
       }}
     >
       {props.children}
-      <Show when={selection()}>
+      <Show when={!draftStorageUpgrade() && selection()}>
         {(value) => (
           <Portal>
             <div

@@ -11,8 +11,9 @@ import {
 } from "../services/composer-command"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
-  composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
+  composerDraftText, composerQuotation, draftStorageUpgrade, setComposerDraft, setComposerQuotation,
 } from "../services/composer-draft"
+import { DraftStorageNotice } from "./DraftStorageNotice"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { closeSideChatSurface } from "../app/dock"
@@ -67,7 +68,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
     updateCaret()
   }))
   const activeSlashQuery = createMemo(() => {
-    if (!focused() || !selected() || !props.source || !connected() || fileEditorReserved() ||
+    if (!focused() || !selected() || !props.source || !connected() || fileEditorReserved() || draftStorageUpgrade() ||
       creating() || deleting() || sending() || running() || submittedDraftAccepted()) return null
     const query = findComposerSlashQuery(composerDraftText(key()), caret())
     return query && composerSlashQueryKey(query) !== dismissedSlashQueryKey() ? query : null
@@ -325,7 +326,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                       variant="outline"
                       size="mini"
                       tone="neutral"
-                      disabled={fileEditorReserved()}
+                      disabled={fileEditorReserved() || !!draftStorageUpgrade()}
                       onClick={() =>
                         !fileEditorReserved() &&
                         props.onQuoteInMain({
@@ -367,7 +368,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                       variant="outline"
                       size="md"
                       tone="neutral"
-                      disabled={fileEditorReserved()}
+                      disabled={fileEditorReserved() || !!draftStorageUpgrade()}
                       onClick={() => {
                         if (fileEditorReserved()) return
                         setComposerDraft(key(), t(label))
@@ -431,6 +432,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             void send()
           }}
         >
+          <DraftStorageNotice />
           <Show when={!submittedDraftAccepted() && composerQuotation(key())}>
             {(value) => (
               <QuotationChip
@@ -449,7 +451,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             value={submittedDraftAccepted() ? "" : composerDraftText(key())}
             surface="composer"
             disabled={fileEditorReserved()}
-            readOnly={creating() || sending() || submittedDraftAccepted()}
+            readOnly={!!draftStorageUpgrade() || creating() || sending() || submittedDraftAccepted()}
             aria-busy={(sending() || submittedDraftAccepted()) || undefined}
             aria-label={t("side_chat.placeholder")}
             placeholder={t("side_chat.placeholder")}
@@ -609,7 +611,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                   size="icon"
                   class="side-chat-composer__send"
                   data-ui="side-chat-send"
-                  disabled={fileEditorReserved() || !connected() || (!goalCommand() && !canSubmit()) || !composerDraftText(key()).trim()}
+                  disabled={!!draftStorageUpgrade() || fileEditorReserved() || !connected() || (!goalCommand() && !canSubmit()) || !composerDraftText(key()).trim()}
                   aria-disabled={(creating() || deleting() || sending()) || undefined}
                   aria-busy={creating() || sending() || undefined}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}

@@ -17,7 +17,7 @@ export {
   DraftPersistenceError, migrateComposerDraftRevisions, startComposerDraftStorage, reportDraftFailure,
   retryDraftPersistence, type ComposerDraftRevision, sameDraftAttachments, sameComposerDraftRevision,
   launcherDraftTransfer, composerDraftStore, setComposerDraftStore, composerDraftsReady,
-  draftPersistenceError,
+  draftPersistenceError, draftStorageUpgrade,
 } from "./composer-draft-records"
 
 function connectionIndependentText(text: string): string {

@@ -10,7 +10,7 @@ import { boardStore } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
-  DraftPersistenceError, composerDraftText, normalizeComposerDraftKey, setComposerDraft,
+  DraftPersistenceError, composerDraftText, draftStorageUpgrade, normalizeComposerDraftKey, setComposerDraft,
 } from "../services/composer-draft"
 import { appStore } from "../store/app"
 import { currentProjectConfigRequestOptions, patchConfig } from "../services/config"
@@ -101,7 +101,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   } = {}
 
   const busy = () => props.stopAction !== undefined
-  const composerEnabled = createMemo(() => props.availability === "ready")
+  const composerEnabled = createMemo(() => props.availability === "ready" && !draftStorageUpgrade())
   const composerContext = createMemo(() => props.conversationActive
     ? props.activeComposerContext
     : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar })

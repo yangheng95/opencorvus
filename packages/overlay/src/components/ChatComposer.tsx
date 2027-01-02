@@ -1,4 +1,4 @@
-import { draftPersistenceError, reportDraftFailure, retryDraftPersistence } from "../services/composer-draft"
+import { DraftStorageNotice } from "./DraftStorageNotice"
 import { batch, createEffect, createMemo, For, on, Show } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -28,7 +28,7 @@ import { hasMoreExpertSquads } from "../services/composer-expert-squad-catalog"
 import { ComposerMentionMenu } from "./ComposerMentionMenu"
 import { ComposerCommandMenu } from "./ComposerCommandMenu"
 import { COMPOSER_FILE_ATTACHMENT_LIMIT, COMPOSER_FOLDER_ATTACHMENT_LIMIT } from "@opencorvus-ai/transport-protocol"
-import { composerQuotation, setComposerQuotation } from "../services/composer-draft"
+import { composerQuotation, draftStorageUpgrade, setComposerQuotation } from "../services/composer-draft"
 import { QuotationChip } from "./QuotationChip"
 import {
   canRetrySecurityWrite,
@@ -234,15 +234,7 @@ export function ChatComposer(props: ChatComposerProps) {
           />
         )}
       </Show>
-      <Show when={draftPersistenceError()}>
-        {failure => (
-          <Feedback tone="warning" details={formatErrorDetails(failure().cause)}
-            actions={<Button type="button" variant="outline" size="sm" tone="neutral"
-              onClick={() => void retryDraftPersistence().catch(reportDraftFailure)}>{t("common.retry")}</Button>}>
-            {t("chat.draft_storage_failed")}
-          </Feedback>
-        )}
-      </Show>
+      <DraftStorageNotice />
       <Show when={permissionModeWriteIssue()}>
         {(issue) => {
           const restorePermissionFocus = (origin: HTMLButtonElement) => {
@@ -547,9 +539,10 @@ export function ChatComposer(props: ChatComposerProps) {
               id={props.textareaID ?? "chatTextarea"}
               class="chat-textarea"
               rows={1}
-              disabled={!composerEnabled() || fileEditorReserved()}
+              disabled={props.availability !== "ready" || fileEditorReserved()}
+              readOnly={!!draftStorageUpgrade()}
               placeholder={
-                prediction.text() ? "" : props.availability === "submitting"
+                draftStorageUpgrade() || prediction.text() ? "" : props.availability === "submitting"
                   ? t("chat.placeholder_submitting")
                   : composerEnabled()
                     ? busyQueueModeActive()

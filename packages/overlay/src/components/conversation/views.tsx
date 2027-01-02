@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { appStore } from "../../store/app"
+import { draftStorageUpgrade } from "../../services/composer-draft"
 import { boardStore } from "../../store/board"
 import { workLedgerDisambiguatedItemTitle } from "../../services/work-ledger"
 import { t } from "../../utils/i18n"
@@ -17,6 +18,7 @@ import { type ConversationProps, type ConversationController, clipText } from ".
 import { VirtualizedConversationCards } from "./virtualized-cards"
 
 export function ConversationView(props: ConversationProps & { controller: ConversationController }) {
+  const suggestionsDisabled = () => !appStore.connected || !!draftStorageUpgrade()
   const {
     el, hasItems, tracking, hasOverflowBelow, measuredContentChanged, artifactContentChanged, historyAnchorPinID,
     beginCardNavigation, scrollButtonMount, scrollToBottom, scrollToBottomFromButton, emptyMissionItem, taskContextID, selectedTaskTitle,
@@ -214,7 +216,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                       class="chat-home-suggestion"
                       data-suggestion-example={item.id}
                       data-suggestion-category={item.category}
-                      disabled={!appStore.connected}
+                      disabled={suggestionsDisabled()}
                       onClick={() => void fillHomeSuggestionPrompt(item)}
                     >
                       <span class="chat-home-suggestion-icon">
@@ -236,7 +238,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                       size="sm"
                       tone="neutral"
                       class="chat-home-suggestion"
-                      disabled={!appStore.connected}
+                      disabled={suggestionsDisabled()}
                     >
                       <span class="chat-home-suggestion-icon">
                         <Icon name="more-horizontal" size="medium" />
@@ -251,7 +253,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                             <DropdownMenu.Item
                               as="button"
                               type="button"
-                              disabled={!appStore.connected}
+                              disabled={suggestionsDisabled()}
                               onSelect={() => void fillHomeSuggestionPrompt(item)}
                             >
                               <Icon name={item.icon} size="standard" />

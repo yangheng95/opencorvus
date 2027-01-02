@@ -4194,6 +4194,15 @@ The writing area projects each tab's pending edits immediately. A send reuses
 or reserves its request identity in a transaction before being dispatched.
 Acceptance retires the precise revision when it still matches the committed
 draft.
+An IndexedDB version change retires the page's draft writer. The writer
+stops accepting edits, lets admitted transactions settle, and releases the
+database for migration. The same retirement applies if the requested version
+is already obsolete at open time. Main and Side composers keep their text
+readable, pause draft actions and offer a page reload once saved. Pending
+authored changes participate in the existing exit guard. If a write is still
+unsaved at retirement, the notice tells the user to preserve the text and
+check attachments in a current page. Ordinary storage errors retain Retry.
+
 The main `/side` command retains its authored source draft until the existing
 Side request consumer confirms that the new Session and target draft are ready,
 or that an empty command has opened an existing side conversation. The request

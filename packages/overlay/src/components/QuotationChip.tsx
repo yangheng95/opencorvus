@@ -1,4 +1,5 @@
 import type { Quotation } from "../services/quotation"
+import { draftStorageUpgrade } from "../services/composer-draft"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -16,6 +17,7 @@ export function QuotationChip(props: { quotation: Quotation; onRemove: () => voi
         size="icon"
         tone="neutral"
         aria-label={t("quotation.remove")}
+        disabled={!!draftStorageUpgrade()}
         title={t("quotation.remove")}
         onClick={props.onRemove}
       >

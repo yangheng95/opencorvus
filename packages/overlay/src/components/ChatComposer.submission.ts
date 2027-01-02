@@ -13,7 +13,7 @@ import { formatErrorDetails } from "../services/diagnostics"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
-  type ComposerDraftRevision, composerDraftText, composerQuotation, normalizeComposerDraftKey,
+  type ComposerDraftRevision, composerDraftText, composerQuotation, draftStorageUpgrade, normalizeComposerDraftKey,
   sameComposerDraftRevision, sameDraftAttachments, settleAcceptedComposerDraft,
 } from "../services/composer-draft"
 import {
@@ -556,6 +556,7 @@ export function createComposerSubmission(
   // ── Keyboard: Enter to send, Shift+Enter for newline ──
 
   function handleKeyDown(e: KeyboardEvent) {
+    if (draftStorageUpgrade()) return
     if (isComposerImeKeyboardEvent(e)) return
     if (slashMenuOpen() && handleComposerSlashKeyDown(e, catalog)) return
     if (mentionMenuOpen()) {
@@ -674,6 +675,7 @@ export function createComposerSubmission(
     const reason = sendDisabledReason()
     if (reason === "submitting") return t("chat.disabled_submitting")
     if (reason === "uploading") return t("chat.attachment_loader.uploading", { count: uploadingCount() })
+    if (draftStorageUpgrade()) return t("chat.draft_upgrade_reload")
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
     if (reason === "queue-edit") return t("queue.finish_edit")
     if (reason === "model-required") return composerModelBlockReason(modelState())
