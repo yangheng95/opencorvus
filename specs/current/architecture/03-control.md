@@ -613,6 +613,15 @@ Session-bound, Task, Mission and global conversation targets retain their own
 identity and creation authority. Versioned data migration exposes historical
 standalone results without replaying their input or rewriting Message authors.
 
+For both manual and timed executions of a recurring Automation, and for an
+Event fire, the scheduler supplies the Mission panel surface only through
+admission to the exact reserved Mission opening. The orchestrator's wake
+message persists that surface alongside its original reason. Replaying a
+persisted wake reuses the message and its original authority. A Session delay
+instead carries the initiating tool's recorded surface. Conversation targets
+retain their existing conversation identity and Task waits keep their own
+registration. Tool permissions and Mission ownership checks still apply.
+
 ## Canonical diagnostic logging
 
 Worktree collection uses the current Project physical Git predicate after root availability and before managed/Git enumeration. An available non-Git Project yields explicit `non-git-project` preservation and an informational diagnostic; an unreadable physical Git marker yields `git-state-unavailable`, while a present invalid Git repository retains `registry-unavailable`. The domain owns one preservation-reason schema and the public cleanup inspection references it. Public reason/code/operation projection excludes internal paths/details; original ownership, candidate qualification and apply/removal contracts remain current.

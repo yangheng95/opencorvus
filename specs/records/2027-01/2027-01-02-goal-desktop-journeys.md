@@ -1322,3 +1322,31 @@
 - C201 fjDXQ7。打开 S-200 行 3，引用并在同段普通文字写原文件名。改成「巡演交接 #201.md」。展开详情确认新旧两端均为 L3，点「更新引用」。备注保留原文，原路径放同名替换件 D-200。00:29:56 核实 Sol 后发送，只读新路径，真实读取的第 1 行为 S-200，结果 16 包、余话筒 8 支、线缆 2 根、再凑一包缺线缆 1 根。点击已发链接也到 S-200 第 3 行。见 review201、correct201。
 - M202 Gv8uM1。切换项目 e019f8，从编程多步任务切到通用多步任务。编辑器快捷键引用北场清点单第 2 行、文件树菜单引用临时加单，整个目录移动至「器材派发 202/调音200」。一次确认两个路径，带空格的文本文件转成可点击链接。将原临时加单改名封存 F-202，展开变更详情后主动选择「保留旧路径」。原位置放新单 Z-203。00:32:10 核实 Sol，提交的两个链接和真实 read 输入均为新目录，命中 N-200 和 Z-203，确认 26 包订单。单次允许结项，00:33:02 最终 stop 且 panel_complete_mission 成功，页面已完成。先发 21 包，需补 10 支话筒，与两份原件相符，点击临时加单打开 Z-203。见 move202、complete202。本轮截图同在本机临时目录 oc-journey-01a2c81c/reopen151/kiosk188。
 - 限当前可编辑草稿中段首独占一行的标准项目文件引用。应用外文件操作、未选中的其他草稿和自由书写的行内路径不在更新范围。未对跨窗口同时改写和批量移动中部分失败进行真实页面复测。
+
+## 第 160 轮 · 两个工作到点调班
+
+### Recall
+
+- 延续首节用户要求「所有的ui功能都要测试」「不要做边际优化，广度优先修复UI问题」。仅使用 openai/gpt-6.1-sol，已获本次隔离实例凭据及模型目录授权。00:42 核对上轮已推进到 8bf431b13，开发实例 localhost:21951/ui、35772、main-CZjH55NG.js 健康，保留 16 处其他修改和两个未跟踪项。使用可见页面手工交互、目视截图、真实业务数据及记录核对，无界面自动化。
+- 查第 131 轮、02-data 交付权威、03-control 独立结果、07-panel 定时用户界面和调度消息。全仓定位 ScheduledAutomationsPanel、AutomationEditor、draft、reads、form-actions、model、automations、global-automations、scheduler/automation、recurrence、收件箱关联入口。本页从 M202 已完成的会话进入定时，原先 0 个计划。选择会话后名称和原会话 Gv8uM1 一致。
+- 计划。以补到话筒的北场 Mission 和临时增加线缆的南场 Chat 为目标，手工创建并改期、暂停或取消，核对到点时实际消息、执行归属、结果、历史导航和收件箱内容。只对隔离数据建立有终点的定时计划。若发现调度或终态问题跨入口调查，独立于前轮的文件改名和审批。
+
+### 到点运行与工具失败
+
+- 00:43:39 确认北场 Sol。Gv8uM1 单次 00:54 计划后改期 00:46:20。00:44:49 确认南场 Sol。fjDXQ7 的 C204 暂停，服务显示 nextRun 为空，恢复后同秒到期。数据库四个 Fire 中仅改期后的 42c6ab 和恢复后的 c18f87 在待执行表。两条均由定时器自动启动，分别在到点后 558 和 550 毫秒落运行记录，界面显示两项运行中。C204 8.1 秒后成功。北场等待审批时，界面显示运行中，从历史能进正确会话。逐条核对真实结项输入，单次允许。见 due203、resumed204、both203、waiting203、surface-bug203。
+- 故障。M203 的 panel_query_task 与获得本次授权的 panel_complete_mission 两次返回 panel tool requires ctx.extra.surface。助手给出 24 包、缺 3 支话筒和结项未登记，历史因精确唤醒轮已正常回复，记录为 succeeded。这是执行工具真实失败，不能把调度收据当成 Mission 完成证明。同会话原 M202 面板消息 nIEk 带 panel，定时器本次消息 9d53 的 wake_reason.source 是 scheduler.automation、agent 是 mission，却没有 surface。五版常规定义该列皆空。
+- 横审了定时定义的管理接口与工具创建、修改，recurring、manual、claim、execute、wake、重试和事件触发的保留与投递，任务等待与会话延时、子任务回告、持续目标、Mission 会话、收件箱、重启、对话身份、执行上下文、授权以及调度和事件相关测试。手动与时钟执行汇合至 wakeSession。常规定义不保存入口，原代码误用 delay 独有的来源列；Event 的新投递也不传。两个入口在写消息前已核实项目、会话类型、任务轮次和租约，Mission 专用的 admission 可携带面板执行上下文。Chat/Work 由 conversationExecutionPrompt 设为 right-sidebar，普通会话不继承 Mission 权限。Task 等待是独立登记，已关闭或重新打开的不同 Mission 轮次由原保留记录隔离。其余 Mission 操作、持续目标与消息唤醒已提供面板来源。已落盘重试和重启沿用原消息，不能重新注入输入。
+- 方案。仅在已通过当前 Mission 执行轮次校验的常规计划和事件投递时同步传递 panel，连同原 Mission 入库校验及所有权生命周期共用入口。delay 继续校验持久来源。保留角色鉴权、授权询问、请求与执行身份和终态收据，无接口或数据库迁移，既往错误消息不改写。验证计划手动、定时、事件、重试取消、关停后重开、多项目及用户在页面实际操作。
+
+### 旧用例与复核计划
+
+- 00:51:44 新测试实际落库读取定时和事件原消息，均精确失败为缺少 panel。修复后两项转绿。扩大检查时原用例两项失败。scheduler-automation-remediation 的有限规则用例把仅有的一次执行设在修订提交时间之前，仍期待 active 修订获准。commands.ts 在提交时检查现行定义是否有未来时间，明确抛 InvalidAutomationRecurrenceError。另一个列表历史用例以 root 容器充当可运行会话，与创建时的公共校验冲突。改为验证提交时明确报错和仍有效的原修订，历史用例使用真实右侧 Work 会话并验证删除后保留原执行回执。未改调度业务约束。
+
+- 额外抽样 10 项调度合同，6 项先通过。横查剩余 4 项。global creator 自 wake.ts 按 job.name 创建会话后旧期望未含 title。两条延时测试同样误用 root，classifySessionTarget 对 root 明确投影 target_deleted，因此未走预期的执行取消。Mission closure 用例把明确用户终止的流式回复期待为进程中断，与同用例后续边界以及 execution-close-effects、ownerless-cancellation 传递的用户取消来源冲突。用实际创作者标题、可执行 Work 对话和 Mission 操作人取消事实更新四项聚焦测试。
+
+### 真实复核
+
+- 00:53:12 确认全部有关会话空闲，原实例没有子进程。只重启本任务实例，保留原数据库、两个项目和原计划。21951 进程 41680、main-CZjH55NG.js。00:53:44 确认 Sol 状态、目录和真实请求。原计划点击「立即运行」，新消息 883267de 已包含 panel 和 scheduler.automation。由正在运行的历史回访原会话，单次允许真实的 panel_complete_mission，获得完成回执。未重复计算七支话筒，先发 24 包、仍需补 3 支。主会话和侧栏恢复已完成，原失败消息可查。见 errors203、manual205。
+- 00:55:59 预检 Sol，原计划改成北场终检 M206，一次性 00:59 到期。00:56:41 预检，另建同目标同秒同名前缀的 M207 临时副本，核实其独立编号后从详情删除临时副本，持久化 6WXYlk 的第 2 版撤销记录。打开南场历史进入 fjDXQ7，展开定时指令核对 C204 21 包、话筒余 3 支、线缆余 0 根，较此前增 5 包。该两场没有另投收件箱消息，当前收件箱以实际任务邮件为准。用「影院团体」查最近完工通知，点开 97 变 96 未读，进入另一项目的原子任务 8clglG。见 history204、result204、inbox207。
+- 00:59:00.621 由时钟触发唯一有效的 1e109e 执行 7ea516。从历史 00:59 记录回到目标 Gv8uM1。唤醒消息 b863b466 同时带 panel 和 scheduler.automation。panel_query_task 回执 tasks 为空，真实权限请求显示 54 支话筒和 38 根线缆，可完成 27 包、线缆余 11 根。单次允许后 panel_complete_mission 完成，00:59:33.321 运行收据 succeeded，最终 stop，页面已完成。见 timer206。两项单次规则 nextRun 与 pendingState 为空。以上截图保存在隔离临时目录 oc-journey-01a2c81c/reopen151/kiosk188。
+- 从 packages/opencorvus 运行 bun test --timeout 90000，scheduler-automation-remediation 与 scheduler-event-durable-fire 两文件共 33 项通过。scheduler-claim-and-fire-identity、task-wait-fire-identity、scheduler-automation-target-revision 和 mission/scheduler-wake-closure 聚焦上述 10 项全通过。后端类型检查通过。事件用例在后端经过真实事件、保留、消息持久化，使用测试执行器止于模型循环，未将其视为真实界面事件验收。旧错误输入保留，未回填或重放旧业务。

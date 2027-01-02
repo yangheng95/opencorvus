@@ -64,6 +64,7 @@ import { Message } from "../src/session/message"
 import { MessageStore } from "../src/session/message-store"
 import { SessionEventTable } from "../src/session/session.sql"
 import { SessionWake } from "../src/session/wake"
+import { createRightSidebarConversationSession } from "@/chat/session"
 import { Config } from "../src/config/config"
 import { Database, asc, eq } from "../src/storage/db"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -1320,7 +1321,7 @@ describe("Session one-shot delay admission", () => {
   test("a delayed Automation cancels the exact persisted wake with its current execution", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
-      const session = await Session.create({ kind: "root", title: "Recover delayed Session" })
+      const session = await createRightSidebarConversationSession("work", { title: "Recover delayed Session" })
       const occurrence = await persistedToolOccurrence({
         sessionID: session.id, tool: "wait", toolInput: { duration_ms: 1, reason: "delayed recovery" },
       })
@@ -1334,7 +1335,7 @@ describe("Session one-shot delay admission", () => {
       const fireID = job.pending_fire_id!
       const messageID = deterministicAutomationID("msg", deterministicAutomationID("atr", fireID, `session:${session.id}`))
       await Session.updateMessage({
-        id: messageID, sessionID: session.id, role: "user", author: "orchestrator", agent: "primary",
+        id: messageID, sessionID: session.id, role: "user", author: "orchestrator", agent: "work",
         model: { providerID: "test", modelID: "session-delay" }, time: { created: now },
         extra: SessionWake.reasonExtra({
           source: "scheduler.automation", jobID: delay.id, jobName: "recover delay", fireID, scope: "session", recurrence: null,
@@ -1361,7 +1362,7 @@ describe("Session one-shot delay admission", () => {
   test("an explicit operator stop consumes the exact due Session delay with a superseded receipt", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
-      const session = await Session.create({ kind: "root", title: "Stopped Session delay" })
+      const session = await createRightSidebarConversationSession("work", { title: "Stopped Session delay" })
       const occurrence = await persistedToolOccurrence({
         sessionID: session.id, tool: "wait", toolInput: { duration_ms: 1, reason: "prepare delayed stop" },
       })

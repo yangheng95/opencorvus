@@ -209,7 +209,10 @@ test("Mission closure consumes the settled recovery boundary for the exact sched
         if (item.name === "streaming") {
           expect(history.find((entry) => entry.info.id === id)?.info).toMatchObject({
             finish: "error",
-            error: { name: "ProcessExecutionInterruptedError" },
+            error: {
+              name: "MessageAbortedError",
+              data: { cancellation: { actor: "user", source: "mission.abort", missionID, requestID: "close-streaming" } },
+            },
           })
         }
         const reply = history.find(

@@ -3,6 +3,8 @@ import { Instance } from "../src/project/instance"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "../src/session/prompt/cancellation"
 import { SessionWake } from "../src/session/wake"
 import { Session } from "../src/session"
+import { createRightSidebarConversationSession } from "@/chat/session"
+import { InvalidAutomationRecurrenceError } from "@/scheduler/recurrence"
 import { EngineService } from "../src/task-api"
 import { Identifier } from "../src/id/id"
 import { ensureMissionSession } from "@/mission/session"
@@ -291,6 +293,11 @@ test("a recovered Mission Automation receives the claim cancellation and stays b
       expect(await AutomationService.runNow(rule.id)).toMatchObject([{
         outcome: "retry_wait", error: "Scheduled Automation Session wake failed: first execution failed",
       }])
+      const scheduled = (await Session.messages({ sessionID: mission.id })).find(row => row.info.id === messageID)
+      expect(scheduled?.info).toMatchObject({
+        agent: "mission", author: "orchestrator",
+        extra: { surface: "panel", wake_reason: { source: "scheduler.automation" } },
+      })
     }
     const retry = (owner: string, runtimeSignal?: AbortSignal) => {
       const fire = AutomationService.listFireHistory(rule.id).find(row => row.origin === "manual_api")!
@@ -527,7 +534,7 @@ test("paused manual API execution settles while preserving the paused definition
   })
 }, 30_000)
 
-test("an exhausted new revision projects from its own creation boundary after older manual history", async () => {
+test("an active revision needs a future occurrence at edit time even after an earlier manual run", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -544,13 +551,13 @@ test("an exhausted new revision projects from its own creation boundary after ol
       expect((await AutomationService.runNow(automation.id)).map((entry) => entry.outcome)).toEqual(["succeeded"])
       const pastOccurrence = now + 2_000
       now += 5_000
-      expect(
-        await AutomationService.update({
-          id: automation.id, expectedRevisionId: AutomationService.list().find((row) => row.id === automation.id)!.revisionId,
-          recurrence: `DTSTART:${stamp(pastOccurrence)}\nRRULE:FREQ=DAILY;COUNT=1`,
-        }),
-      ).toMatchObject({ nextRun: null })
-      expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({ nextRun: null })
+      await expect(AutomationService.update({
+        id: automation.id, expectedRevisionId: automation.revisionId,
+        recurrence: `DTSTART:${stamp(pastOccurrence)}\nRRULE:FREQ=DAILY;COUNT=1`,
+      })).rejects.toBeInstanceOf(InvalidAutomationRecurrenceError)
+      expect(AutomationService.list().find(entry => entry.id === automation.id)).toMatchObject({
+        revisionId: automation.revisionId, nextRun: Date.UTC(2099, 0, 1), status: "active",
+      })
     },
   })
 }, 30_000)
@@ -804,12 +811,12 @@ test("exact-Fire admission errors release a handed-off physical permit for the n
   })
 }, 30_000)
 
-test("R4-04: listRuns exposes live session references and clears session after permanent deletion", async () => {
+test("listRuns keeps the successful receipt when its Work conversation is permanently deleted", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const session = await Session.create({ kind: "root", title: "Harbor Target" })
+      const session = await createRightSidebarConversationSession("work", { title: "Harbor Target" })
       const automation = await AutomationService.create({
         name: "Harbor daily",
         target: { scope: "session", sessionId: session.id },
@@ -825,11 +832,12 @@ test("R4-04: listRuns exposes live session references and clears session after p
       await EngineService.deleteSession(session.id, { projectID: session.projectID })
 
       const afterDeleteView = AutomationService.list().find((row) => row.id === automation.id)
-      expect(afterDeleteView).toMatchObject({ targetSession: null, nextRun: null })
+      expect(afterDeleteView).toMatchObject({
+        target: { scope: "session", sessionId: session.id }, targetSession: null, nextRun: null,
+      })
 
       const deletedRuns = AutomationService.listRuns(automation.id)
-      expect(deletedRuns).toHaveLength(1)
-      expect(deletedRuns[0]?.session).toBeNull()
+      expect(deletedRuns).toMatchObject([{ id: liveRuns[0]!.id, outcome: "succeeded", session: null }])
     },
   })
 }, 30_000)

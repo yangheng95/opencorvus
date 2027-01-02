@@ -31,7 +31,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
-import { PanelSurface } from "@/panel/capability"
+import { schedulerWakeContext } from "../session-wake-context"
 
 export function findAutomationWake(
   jobID: string,
@@ -304,19 +304,17 @@ async function wakeSession(
           ? { providerID: job.model_provider_id, modelID: job.model_id }
           : undefined,
       variant: job.reasoning_effort ?? undefined,
-      surface: persistedSurface(job.surface),
+      ...schedulerWakeContext(job, missionAdmission),
       commitBundle: (message, parts) => {
         if (message.id !== messageID || !parts.some((part) => part.id === textPartID)) {
           throw new Error(`Automation ${job.id} wake materialized identities outside fire ${fireID}`)
         }
         Database.use(db => assertAutomationWakeOwnerInTransaction(db, { automationID: job.id, fireID, runID, owner, sessionID: message.sessionID }))
       },
-      preflightBundle: missionAdmission?.preflightBundle,
       ownerPreflight: (db) => {
         assertAutomationWakeOwnerInTransaction(db, { automationID: job.id, fireID, runID, owner, sessionID })
         missionAdmission?.ownerPreflight?.(db)
       },
-      ownerLifecycle: missionAdmission?.ownerLifecycle,
       reason: {
         source: "scheduler.automation",
         jobID: job.id,
@@ -442,9 +440,4 @@ export async function runInTargetProject<R>(input: {
     return await input.fn()
   }
   return await runWithInitializedIndependentProject(input)
-}
-
-function persistedSurface(value: string | null) {
-  if (!value) return undefined
-  return PanelSurface.parse(value)
 }

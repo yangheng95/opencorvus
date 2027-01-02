@@ -99,6 +99,34 @@ async function configureMissionWakeModel(): Promise<void> {
 }
 
 describe("Event Job durable fact authority", () => {
+  test("an admitted Mission event persists the panel surface on its exact wake message", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await configureMissionWakeModel()
+      const mission = await ensureMissionSession({
+        missionID: "event-surface", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+      })
+      using loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
+      await openMissionOccurrence(mission, "event-surface-open")
+      EventService.init({ sessionWake: SessionWake })
+      const job = await EventService.create({
+        name: "Check the delivery", eventType: TYPE, prompt: "Review today's updated shipment.",
+        projectId: Instance.project.id, sessionId: mission.id,
+      })
+      await EventService.TestHooks.acceptEnvelope({
+        occurrenceID: "event:mission-surface", type: TYPE, properties: { exact: true },
+      })
+      await EventService.TestHooks.waitForIdle()
+      const fire = EventService.TestHooks.fires(Instance.project.id).find(row => row.event_job_id === job.id)!
+      const messageID = EventService.TestHooks.messageID(fire.id)
+      const wake = (await Session.messages({ sessionID: mission.id })).find(row => row.info.id === messageID)
+      expect(wake?.info).toMatchObject({
+        agent: "mission", author: "orchestrator",
+        extra: { surface: "panel", wake_reason: { source: "scheduler.event", fireID: fire.id } },
+      })
+    } })
+  }, 60_000)
+
   test.each(["new", "persisted"])("settles a %s Mission fire against its original opened occurrence after close and reopen", async path => {
     await using project = await memoryProject()
     await Instance.provide({

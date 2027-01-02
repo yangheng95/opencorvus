@@ -1606,6 +1606,7 @@ describe("scheduler immutable definition and fire identity", () => {
         expect(creatorInputs).toEqual([
           {
             experience: "chat",
+            title: "global-runtime-composition",
             model: undefined,
             sessionID: canonicalSession.id,
             creationAllocation: expect.objectContaining({

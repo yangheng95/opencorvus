@@ -1,4 +1,5 @@
 import { admitEventSessionWake } from "./event-mission-admission"
+import { schedulerWakeContext } from "./session-wake-context"
 import { Instance } from "@/project/instance"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Database, eq } from "@/storage/db"
@@ -136,12 +137,11 @@ export function createEventWakeExecution(
             sessionID: message.sessionID,
           }))
         },
-        preflightBundle: missionAdmission?.preflightBundle,
+        ...schedulerWakeContext({ kind: "event" }, missionAdmission),
         ownerPreflight: (db) => {
           assertEventWakeOwnerInTransaction(db, { fireID: input.fire.id, ownerID: input.ownerID, sessionID: session.id })
           missionAdmission?.ownerPreflight?.(db)
         },
-        ownerLifecycle: missionAdmission?.ownerLifecycle,
       }).catch(async (error) => {
         // Only a lost persistence response can be reconciled in this attempt.
         // Activation failures must return to the durable retry owner.
