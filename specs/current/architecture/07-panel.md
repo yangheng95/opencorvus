@@ -279,7 +279,12 @@ editable revision. Only reviewed tuples that still match can change, even
 when another hit appears on the same line. A missing target, changed entry
 or stale selection raises a write conflict and requires a new search.
 Preview and confirmation use the returned changes, per-file counts,
-`nextContent` and `totalReplacements`. Each subsequent `PATCH /file/content`
+`nextContent` and `totalReplacements`. The preview must still be current when
+the confirmation opens. The dialog identifies the reviewed paths and counts.
+While it is open, file events may refresh the search results. On confirmation
+within the same work selection and search scope, only the original per-file
+plan runs. Changed entries produce conflict receipts alongside successful
+writes to unchanged files. Each subsequent `PATCH /file/content`
 carries the plan's `expectedRevision` and `expectedEntryIdentity` for validation
 under the file write lock.
 

@@ -583,17 +583,18 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   ) {
     const prepared = preview()
     if (!prepared || replacing() || loading()) return
-    const { directory, pattern, authority, replacement } = prepared
-    const selectionEpoch = boardStore.selectEpoch
+    const { directory, pattern, authority, replacement, selectionEpoch } = prepared
+    const searchKey = queryIdentityKey(snapshot())
+    const editorsOnly = openEditorsOnly()
     const operation = ++replacementOperation
     const ownsFeedback = () => !disposed && replacementOperation === operation &&
       isApiAuthorityCurrent(authority) && currentDirectory() === directory
-    // Pre-confirmation checks require the live preview reference to remain current.
-    const ownsPlan = () => ownsFeedback() && preview() === prepared
-    // Once confirmed, own execution by operation/project/selection epoch rather than
-    // live preview reference so our own file.edited SSE events do not abort file 2..N;
-    // per-file expectedRevision/expectedEntryIdentity still guards against external edits.
     const ownsExecution = () => ownsFeedback() && boardStore.selectEpoch === selectionEpoch
+    // Once shown, the dialog owns the reviewed files and revisions. A disk event
+    // may refresh the live preview, but only the original plan may be submitted.
+    const ownsDecision = () => ownsExecution() && replaceOpen() &&
+      queryIdentityKey(snapshot()) === searchKey && openEditorsOnly() === editorsOnly &&
+      replaceText() === replacement && preserveCase() === prepared.preserveCase
     const files = prepared.files.filter(file => paths.includes(file.path))
     if (!files.length) return
     const plan = { ...prepared, files, totalReplacements: files.reduce((sum, file) => sum + file.replacementCount, 0) }
@@ -602,36 +603,35 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     setReplacing(true)
     setReplaceFeedbackState(null)
     try {
-      if (!ownsPlan()) return
-      if (plan.files.length) {
-        const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
-        const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
-        const singleFilePath = scope?.singleFilePath && plan.files.length === 1 ? scope.singleFilePath : undefined
-        const baseMessage = t("workspace_search.replace_all_confirm", {
-          pattern, replacement,
-          matches: tc("workspace_search.match_count", plan.totalReplacements, { count: num.format(plan.totalReplacements) }),
-          files: tc("workspace_search.file_count", plan.files.length, { count: num.format(plan.files.length) }),
-        })
-        const scopedMessage = singleFilePath ? `${singleFilePath}\n\n${baseMessage}` : baseMessage
-        const decision = await showAppDialog({
-          kind: "confirm",
-          title: singleFilePath
-            ? t("workspace_search.replace_in_file", { file: singleFilePath })
-            : t("workspace_search.replace_all_title"),
-          message: overlap
-            ? `${scopedMessage}\n\n${tc("workspace_search.replace_dirty_warning", overlap, { count: num.format(overlap) })}`
-            : scopedMessage,
-          okLabel: singleFilePath
-            ? t("workspace_search.replace_in_file", { file: singleFilePath })
-            : t("workspace_search.replace_all"),
-          okTone: "danger",
-          cancel: true,
-        })
-        if (!decision.confirmed || !ownsPlan()) return
-        confirmed = true
-      } else {
-        confirmed = true
-      }
+      const dirty = new Set(dirtyOpenFilePathsForDirectory(directory).map((path) => searchPathKey(path, directory)))
+      const overlap = plan.files.filter(({ path }) => dirty.has(searchPathKey(path, directory))).length
+      const singleFilePath = scope?.singleFilePath && plan.files.length === 1 ? scope.singleFilePath : undefined
+      const baseMessage = t("workspace_search.replace_all_confirm", {
+        pattern, replacement,
+        matches: tc("workspace_search.match_count", plan.totalReplacements, { count: num.format(plan.totalReplacements) }),
+        files: tc("workspace_search.file_count", plan.files.length, { count: num.format(plan.files.length) }),
+      })
+      const scopedMessage = singleFilePath ? `${singleFilePath}\n\n${baseMessage}` : baseMessage
+      const decision = await showAppDialog({
+        kind: "confirm",
+        openingGuard: () => ownsDecision() && preview() === prepared,
+        details: singleFilePath ? undefined : files.map(file =>
+          `${file.path} · ${tc("workspace_search.match_count", file.replacementCount, { count: num.format(file.replacementCount) })}`,
+        ).join("\n"),
+        title: singleFilePath
+          ? t("workspace_search.replace_in_file", { file: singleFilePath })
+          : t("workspace_search.replace_all_title"),
+        message: overlap
+          ? `${scopedMessage}\n\n${tc("workspace_search.replace_dirty_warning", overlap, { count: num.format(overlap) })}`
+          : scopedMessage,
+        okLabel: singleFilePath
+          ? t("workspace_search.replace_in_file", { file: singleFilePath })
+          : t("workspace_search.replace_all"),
+        okTone: "danger",
+        cancel: true,
+      })
+      if (!decision.confirmed || !ownsDecision()) return
+      confirmed = true
       const { outcomes, totalReplacements, remaining } = await executeWorkspaceReplacePlan(plan, ownsExecution)
       if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
       const failed = outcomes.filter((item) => item.status !== "replaced")
