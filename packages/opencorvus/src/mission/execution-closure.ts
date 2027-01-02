@@ -126,6 +126,7 @@ let beforeOperatorWakeBundleCommitForTest:
   | undefined
 
 export async function openMissionExecutionWithWake(input: MissionOperatorWakeIdentity & {
+  reviewedDraftText?: string
   acceptedInput: MissionOperatorAcceptedInput |
     ((persisted: { text: string } | undefined) => Promise<MissionOperatorAcceptedInput>)
   wake: (
@@ -206,7 +207,7 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
           sessionID: input.sessionID,
           missionID: input.missionID,
           requestID: input.requestID,
-          text: acceptedInput.text,
+          text: input.reviewedDraftText ?? acceptedInput.text,
         })
       }
     },

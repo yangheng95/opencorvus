@@ -319,8 +319,14 @@ still performs the full transaction checks against any intervening change.
 `mission.dispatch` binds one pending operator draft to the deterministic
 Session/source/request Message. Callers starting a reviewed draft send
 `expectedRequest` as a precondition on the pending text or the accepted text
-of an exact replay. A mismatch returns `MissionDispatchDraftConflictError`
-(409). A dispatch by ID alone selects the current pending request.
+of an exact replay. A composer supplement requires that reviewed draft.
+Its authored text follows the draft in one visible message, separated by a
+blank line. Uploaded parts remain attached to that same message. The commit
+compares the draft alone while replay verifies the entire submission, including
+the draft boundary and attachment identities. A text precondition mismatch
+returns `MissionDispatchDraftConflictError` (409). A changed attachment on
+replay returns `MissionExecutionWakeInputConflictError` (409). A dispatch
+by ID alone selects the current pending request.
 A replay reads that Message's accepted text
 after validating its opened occurrence and Project lineage; mutable draft
 metadata is not replay authority. New acceptance consumes the exact current

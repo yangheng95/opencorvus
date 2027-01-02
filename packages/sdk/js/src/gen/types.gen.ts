@@ -35910,6 +35910,23 @@ export type MissionDispatchData = {
     expectedRequest?: string
     model?: string
     requestID?: string
+    supplement?: {
+      attachments?: Array<
+        | {
+            filename?: string
+            mime: string
+            sha?: string
+            size?: number
+            url: string
+          }
+        | {
+            data: string
+            filename?: string
+            mime: string
+          }
+      >
+      text: string
+    }
     variant?: string | null
   }
   headers?: {

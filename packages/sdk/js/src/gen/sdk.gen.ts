@@ -14704,7 +14704,7 @@ export class Mission extends HeyApiClient {
   /**
    * Dispatch a Mission draft
    *
-   * Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply expectedRequest to require the prompt you reviewed, including on replay. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.
+   * Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. Supply expectedRequest to require the prompt you reviewed, including on replay. A supplement sends additional user text and attachments together with that reviewed request. Supply requestID to replay one exact accepted input even after the model catalog changes; reusing it with changed model or prompt facts returns a conflict.
    */
   public dispatch<ThrowOnError extends boolean = false>(
     parameters: {
@@ -14714,6 +14714,23 @@ export class Mission extends HeyApiClient {
       expectedRequest?: string
       model?: string
       requestID?: string
+      supplement?: {
+        attachments?: Array<
+          | {
+              filename?: string
+              mime: string
+              sha?: string
+              size?: number
+              url: string
+            }
+          | {
+              data: string
+              filename?: string
+              mime: string
+            }
+        >
+        text: string
+      }
       variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
@@ -14729,6 +14746,7 @@ export class Mission extends HeyApiClient {
             { in: "body", key: "expectedRequest" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "supplement" },
             { in: "body", key: "variant" },
           ],
         },

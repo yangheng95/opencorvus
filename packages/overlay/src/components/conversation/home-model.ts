@@ -30,7 +30,7 @@ import { type ConversationProps, clipText, compactPath, rankStarterSuggestions, 
 export function createHomeModel(props: ConversationProps, hasItems: () => boolean, readingKey: () => string) {
   const isSessionSource = () => boardStore.selectedSource?.kind === "session"
   const sessionBoard = () => (isSessionSource() && boardStore.board?.kind === "session" ? boardStore.board : null)
-  const emptyMissionSource = createMemo(() => {
+  const selectedMissionSource = createMemo(() => {
     const source = boardStore.selectedSource
     const board = boardStore.board
     if (
@@ -38,20 +38,20 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
       source.sessionKind !== "mission" ||
       board?.kind !== "session" ||
       board.sessionID !== source.id ||
-      boardStore.taskSwitching ||
-      hasItems()
+      boardStore.taskSwitching
     )
       return null
     return source
   })
-  const emptyMissionItem = createMemo(() => {
-    const source = emptyMissionSource()
+  const missionContextItem = createMemo(() => {
+    const source = selectedMissionSource()
     const item = props.item()
     if (!source || item?.kind !== "mission" || item.sessionID !== source.id ||
       projectDirectoryKey(item.directory) !== projectDirectoryKey(source.directory || "")) return null
+    if (hasItems() && !item.pendingPromptText) return null
     return item
   })
-  const missionContextReadingKey = createMemo(() => emptyMissionItem() ? readingKey() : "")
+  const missionContextReadingKey = createMemo(() => !hasItems() && missionContextItem() ? readingKey() : "")
   const currentTaskID = () => (isSessionSource() ? "" : String(activeTaskID() || boardStore.board?.task?.id || ""))
   const taskContextItem = () => {
     if (isSessionSource()) return null
@@ -238,7 +238,7 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
   }
 
   return {
-    missionContextReadingKey, emptyMissionItem, taskContextID, selectedTaskTitle, selectedTaskStatus,
+    missionContextReadingKey, missionContextItem, taskContextID, selectedTaskTitle, selectedTaskStatus,
     selectedTaskPresentationStatus, selectedTaskDirectoryText, selectedTaskLoadError, retryTaskLoad,
     homeContentActive, homeProjectDirectory, homeProjectLabel,
     setSuggestionsBar: (element: HTMLDivElement) => { suggestionsBarEl = element }, setSuggestionsPointerInside,

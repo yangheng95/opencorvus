@@ -41,11 +41,13 @@ import type { BoardSource } from "../store/board"
 import type { WorkLedgerStreamEvent } from "./sse"
 import { randomUUID } from "../utils/random-id"
 
-// Mission wake — single endpoint that starts or resumes the Mission agent
+// Mission input — dispatch a reviewed draft or wake an ordinary Mission
 // session for one mission. The generated SDK body is the request contract;
 // the Overlay adds only transport ownership fields.
 type MissionWakeBody = MissionWakeData["body"]
 export type MissionWakeInput = MissionWakeBody & {
+  reviewedRequest?: string
+  retainedSubmission?: string
   authority?: ApiAuthority
   /** Project directory that owns the Mission session and wake request. */
   directory: string
@@ -250,6 +252,16 @@ export async function loadMissionStatus(input: MissionStatusRequest): Promise<Mi
   })
 }
 
+// An accepted dispatch can consume the draft before the client gets its receipt.
+// Only an exact retry of that submission may reuse the reviewed request.
+function retainedDispatchRequest(serialized: string | undefined, body: MissionWakeBody) {
+  if (!serialized || !body.missionID) return
+  let prior: unknown
+  try { prior = JSON.parse(serialized) } catch { return }
+  if (!Array.isArray(prior) || typeof prior[0] !== "string") return
+  if (serialized === JSON.stringify([prior[0], body])) return prior[0]
+}
+
 export async function wakeMission(input: MissionWakeInput): Promise<MissionWakeResult> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
@@ -275,15 +287,28 @@ export async function wakeMission(input: MissionWakeInput): Promise<MissionWakeR
         }
       : {}),
   } satisfies MissionWakeBody
+  const reviewed = input.reviewedRequest ?? retainedDispatchRequest(input.retainedSubmission, body)
   if (input.requestID === undefined) {
     body.requestID = input.composerDraftKey
-      ? (await composerSubmission(input.composerDraftKey, JSON.stringify(body))).messageID
+      ? (await composerSubmission(input.composerDraftKey, JSON.stringify(reviewed ? [reviewed, body] : body))).messageID
       : randomUUID()
   }
   assertApiAuthorityCurrent(authority)
   if (input.signal?.aborted) throw input.signal.reason ?? new DOMException("Mission request aborted", "AbortError")
   const params = new URLSearchParams({ directory })
   input.onDispatch?.(body.requestID)
+  if (body.missionID && reviewed) {
+    const result = await dispatchMission({
+      authority,
+      directory,
+      missionID: body.missionID,
+      expectedRequest: reviewed,
+      supplement: { text, attachments: body.attachments },
+      signal: input.signal,
+    }, body.model, body.requestID, body.variant)
+    input.onAccepted?.()
+    return result
+  }
   const result = await apiJson<MissionWakeResponse>(
     `mission/wake?${params.toString()}`,
     serverSettledRequest({
@@ -326,13 +351,18 @@ export async function createMissionDraft(input: MissionDraftInput): Promise<Miss
 }
 
 export async function dispatchMission(
-  target: MissionActionTarget & { expectedRequest: string },
+  target: MissionActionTarget & {
+    expectedRequest: string
+    supplement?: NonNullable<MissionDispatchData["body"]>["supplement"]
+    signal?: AbortSignal
+  },
   model?: string,
   requestID?: string,
   variant?: string | null,
 ): Promise<MissionDispatchResponse> {
   const body = {
     expectedRequest: target.expectedRequest,
+    ...(target.supplement && { supplement: target.supplement }),
     ...(requestID !== undefined ? { requestID } : {}),
     ...(model?.trim() ? { model: model.trim() } : {}),
     ...(variant !== undefined ? { variant } : {}),
@@ -341,6 +371,7 @@ export async function dispatchMission(
     missionActionPath(target, "/dispatch"),
     serverSettledRequest({
       authority: target.authority,
+      signal: target.signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

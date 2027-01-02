@@ -118,6 +118,8 @@ export async function promptSessionMessage(input: {
         missionID: mission.missionID,
         directory: mission.directory,
         productPillar: mission.productPillar,
+        reviewedRequest: mission.pendingPromptText,
+        retainedSubmission: previous ? previous.text : undefined,
         text: input.text,
         attachments: input.attachments,
         model,

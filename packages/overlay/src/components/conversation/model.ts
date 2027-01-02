@@ -41,7 +41,7 @@ export interface ConversationController {
   scrollToBottom: () => void
   scrollToBottomFromButton: (event: MouseEvent) => void
 
-  emptyMissionItem: Accessor<WorkLedgerMissionRow | null>
+  missionContextItem: Accessor<WorkLedgerMissionRow | null>
   taskContextID: Accessor<string>
   selectedTaskTitle: Accessor<string>
   selectedTaskStatus: Accessor<string>

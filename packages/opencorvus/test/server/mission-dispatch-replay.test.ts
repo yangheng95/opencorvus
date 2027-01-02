@@ -251,6 +251,37 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
       })
     }
 
+    const supplement = {
+      text: "Use the attached night shift figures.",
+      attachments: [{ filename: "shift.txt", mime: "text/plain", data: btoa("East: 17") }],
+    }
+    const supplemented = { requestID: "reviewed-with-file", model, expectedRequest: nextDraft, supplement }
+    await updateDraft(nextDraft)
+    expect(await request("dispatch", { ...supplemented, expectedRequest: laterDraft })).toMatchObject({
+      status: 409, body: { name: "MissionDispatchDraftConflictError", data: { reason: "changed" } },
+    })
+    const priorURL = getServerUrl()
+    configure({ serverUrl: server.url.toString() })
+    try {
+      const receipt = await wakeMission({
+        missionID: mission.missionID, directory: project.path, productPillar: "work",
+        model, requestID: supplemented.requestID, reviewedRequest: nextDraft, ...supplement,
+      })
+      expect(receipt).toEqual(first.body)
+    } finally {
+      configure({ serverUrl: priorURL })
+    }
+    expect(await request("dispatch", supplemented)).toEqual(first)
+    const submitted = (await Session.messages({ sessionID: mission.id })).filter(({ info }) =>
+      info.role === "user" && (info.extra?.wake_reason as { requestID?: string })?.requestID === supplemented.requestID,
+    )
+    expect(submitted.map(({ parts }) => parts.map(part => part.type === "text" ? part.text : part))).toMatchObject([
+      [`${nextDraft}\n\n${supplement.text}`, { type: "file", filename: "shift.txt", mime: "text/plain", presentation: "attachment-index" }],
+    ])
+    expect(await request("dispatch", {
+      ...supplemented, supplement: { ...supplement, attachments: [{ ...supplement.attachments[0], data: btoa("East: 18") }] },
+    })).toMatchObject({ status: 409, body: { name: "MissionExecutionWakeInputConflictError" } })
+
     await updateDraft("Accepted before activation.")
     let activationFacts: unknown
     {
@@ -301,6 +332,7 @@ test("HTTP dispatch replays the accepted Message after draft consumption and ret
     Database.close()
     const reopenedReplay = await request("dispatch", input)
     expect(reopenedReplay).toEqual(first)
+    expect(await request("dispatch", supplemented)).toEqual(first)
     expect(missionPendingPrompt(await Session.get(mission.id))).toEqual({ text: nextDraft })
     expect(await request("dispatch", input, otherProject.path)).toEqual(parallelProjects[1]!)
     const abort = await request("abort", { surface: "api", reason: "Verify exact dispatch terminal replay" })

@@ -98,6 +98,12 @@ const MissionWakeResult = z.object({
 const MissionDispatchInput = z
   .object({
     expectedRequest: MissionPendingPrompt.shape.text.optional(),
+    supplement: z.object({
+      text: z.string().trim().max(32_000),
+      attachments: UserUploadList.optional(),
+    }).strict().refine(value => hasAuthoredInput(value.text, value.attachments), {
+      message: "A Mission draft supplement requires text or an attachment",
+    }).optional(),
     requestID: z.string().trim().min(1).max(200).optional(),
     variant: z.string().trim().min(1).nullable().optional(),
     model: z
@@ -108,6 +114,10 @@ const MissionDispatchInput = z
       .optional(),
   })
   .strict()
+  .refine(input => !input.supplement || input.expectedRequest !== undefined, {
+    path: ["expectedRequest"],
+    message: "Review the saved Mission request before adding a supplement",
+  })
 
 const MissionTitleInput = z
   .object({
@@ -402,6 +412,7 @@ export function MissionRoutes() {
         description:
           "Consume the Mission's pending operator prompt through the canonical visible user-message and streaming Mission wake path. " +
           "Supply expectedRequest to require the prompt you reviewed, including on replay. " +
+          "A supplement sends additional user text and attachments together with that reviewed request. " +
           "Supply requestID to replay one exact accepted input even after the model catalog changes; " +
           "reusing it with changed model or prompt facts returns a conflict.",
         operationId: "mission.dispatch",
@@ -437,7 +448,8 @@ export function MissionRoutes() {
         const requestID = resolveIdempotentRequestID(c, input.requestID) ?? resolveRequestID(c)
         await dispatchMissionDraft(
           session, requestID, input.model,
-          patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error), input.variant, input.expectedRequest,
+          patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error),
+          input.variant, input.expectedRequest, input.supplement,
         )
         return c.json(
           MissionWakeResult.parse({

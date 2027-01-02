@@ -3675,7 +3675,11 @@ Mission row projects `pendingPromptText` from the canonical Mission pending requ
 for active, archived and selected reads. Its title and saved request use this
 single metadata projection, including the existing selection refresh owner after
 edits and renames. The saved request is a read-only context section outside the
-message tree. Active work retains the Board action for editing or starting;
+message tree. Sending a supplement from that Mission's idle composer uses
+the same draft dispatch as Board Start with the reviewed request, additional
+text and attachments. Ordinary follow-ups after consumption use Mission wake.
+A pending request stays visible after the history until dispatch consumes it.
+Active work retains the Board action for editing or starting;
 archived work explains restoration and uses the existing page-level Restore
 action before Board work. The archived header, restore action and failure, and
 read-only composer identify the selected Mission using the current locale.

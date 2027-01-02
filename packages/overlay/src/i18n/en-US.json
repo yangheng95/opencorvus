@@ -677,7 +677,7 @@
   "mission.conversation.context": "Mission context",
   "mission.conversation.return_to_mission": "Back to Mission",
   "mission.conversation.saved_request": "Saved request",
-  "mission.conversation.draft_hint": "Your request is saved and ready to start. Edit it or start work from the Missions page.",
+  "mission.conversation.draft_hint": "Send a message here to start with this saved request and any files you attach. To edit the request or start it as written, open Missions.",
   "mission.conversation.archived_hint": "This Mission is archived. Restore it to continue from Missions.",
   "mission.conversation.empty_hint": "This Mission has no conversation yet. Open Missions to see its current request and work status.",
   "chat.task_load_failed": "Conversation could not be loaded",
