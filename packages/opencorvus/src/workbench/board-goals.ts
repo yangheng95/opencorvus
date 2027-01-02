@@ -227,6 +227,8 @@ function buildRequirementSetRequirements(
         return {
           id: `${artifact.id}:${requirement.id}`,
           description: requirement.description,
+          acceptanceCriteria: requirement.acceptance,
+          nonGoals: requirement.non_goals,
           type: requirement.type === "explicit" ? ("explicit" as const) : ("inferred" as const),
           priority: "blocking" as const,
           claimingDeliverySliceRevisionIDs: claimingGoals.map((goal) => goal.id),

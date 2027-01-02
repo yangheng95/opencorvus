@@ -9,6 +9,7 @@ import { markdownLiteralText, markdownResourceReference } from "./artifact-expor
 import type { BrowserInspectedElement, BrowserNetworkEntry, BrowserPerfMetrics } from "./browser"
 import type { ConsoleItem } from "../utils/browser-devtools"
 import type { ComposerAttachmentInput } from "./composer-attachment-acceptance"
+import type { TaskBoard } from "../store/board"
 
 const MAX_SNIPPET_CHARS = 8_000
 const MAX_TERMINAL_LINES = 60
@@ -66,8 +67,8 @@ interface FileLineReferenceInput {
 
 export interface RequirementChatContextInput {
   index: number
-  id?: string
-  description: string
+  requirement: NonNullable<TaskBoard["requirements"]>[number]
+  slices: readonly string[]
 }
 
 export interface GoalChatContextInput {
@@ -500,10 +501,15 @@ export function requirementDisplayCode(
 export function formatRequirementContextForChat(
   input: RequirementChatContextInput & { disambiguateSet?: boolean },
 ): string {
-  const desc = input.description.trim()
-  if (!desc) return ""
-  const code = requirementDisplayCode(input.id, input.index, { disambiguateSet: input.disambiguateSet })
-  return `${t("quote.requirement")} [${code}]: ${desc}`
+  const { requirement, slices } = input
+  const code = requirementDisplayCode(requirement.id, input.index, { disambiguateSet: input.disambiguateSet })
+  const lines = [
+    `${t("quote.requirement")} [${code}]: ${requirement.description.trim()}`,
+    `${t("quote.acceptance")}: ${requirement.acceptanceCriteria}`,
+    `${t("task_scope.non_goals")}: ${requirement.nonGoals}`,
+  ]
+  if (slices.length) lines.push(`${t("task_scope.goals")}:\n${slices.join("\n")}`)
+  return lines.join("\n")
 }
 
 export function formatGoalContextForChat(input: GoalChatContextInput): string {

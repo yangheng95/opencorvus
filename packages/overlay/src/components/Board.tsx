@@ -192,7 +192,7 @@ export function RequirementsBoardPanel() {
   return (
     <TaskScopePanelShell panelID="requirements">
       <div id="requirementsSection" class="task-scope-panel__content" data-task-scope-content="requirements">
-        <RequirementsPanel requirements={requirements()} />
+        <RequirementsPanel requirements={requirements()} goals={selectedTaskScopeBoard()?.goals ?? []} />
       </div>
     </TaskScopePanelShell>
   )

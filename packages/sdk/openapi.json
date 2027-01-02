@@ -113247,6 +113247,11 @@
                           "requirements": {
                             "items": {
                               "properties": {
+                                "acceptanceCriteria": {
+                                  "maxLength": 4000,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
                                 "claimingDeliverySliceRevisionIDs": {
                                   "items": {
                                     "format": "starts_with",
@@ -113259,6 +113264,11 @@
                                   "type": "string"
                                 },
                                 "id": {
+                                  "type": "string"
+                                },
+                                "nonGoals": {
+                                  "maxLength": 4000,
+                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "priority": {
@@ -113280,6 +113290,8 @@
                               "required": [
                                 "id",
                                 "description",
+                                "acceptanceCriteria",
+                                "nonGoals",
                                 "type",
                                 "priority",
                                 "claimingDeliverySliceRevisionIDs"
@@ -156829,6 +156841,11 @@
                     "requirements": {
                       "items": {
                         "properties": {
+                          "acceptanceCriteria": {
+                            "maxLength": 4000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "claimingDeliverySliceRevisionIDs": {
                             "items": {
                               "format": "starts_with",
@@ -156841,6 +156858,11 @@
                             "type": "string"
                           },
                           "id": {
+                            "type": "string"
+                          },
+                          "nonGoals": {
+                            "maxLength": 4000,
+                            "minLength": 1,
                             "type": "string"
                           },
                           "priority": {
@@ -156862,6 +156884,8 @@
                         "required": [
                           "id",
                           "description",
+                          "acceptanceCriteria",
+                          "nonGoals",
                           "type",
                           "priority",
                           "claimingDeliverySliceRevisionIDs"
@@ -165529,6 +165553,11 @@
                         "requirements": {
                           "items": {
                             "properties": {
+                              "acceptanceCriteria": {
+                                "maxLength": 4000,
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "claimingDeliverySliceRevisionIDs": {
                                 "items": {
                                   "format": "starts_with",
@@ -165541,6 +165570,11 @@
                                 "type": "string"
                               },
                               "id": {
+                                "type": "string"
+                              },
+                              "nonGoals": {
+                                "maxLength": 4000,
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "priority": {
@@ -165562,6 +165596,8 @@
                             "required": [
                               "id",
                               "description",
+                              "acceptanceCriteria",
+                              "nonGoals",
                               "type",
                               "priority",
                               "claimingDeliverySliceRevisionIDs"
@@ -170131,6 +170167,11 @@
                     "requirements": {
                       "items": {
                         "properties": {
+                          "acceptanceCriteria": {
+                            "maxLength": 4000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "claimingDeliverySliceRevisionIDs": {
                             "items": {
                               "format": "starts_with",
@@ -170143,6 +170184,11 @@
                             "type": "string"
                           },
                           "id": {
+                            "type": "string"
+                          },
+                          "nonGoals": {
+                            "maxLength": 4000,
+                            "minLength": 1,
                             "type": "string"
                           },
                           "priority": {
@@ -170164,6 +170210,8 @@
                         "required": [
                           "id",
                           "description",
+                          "acceptanceCriteria",
+                          "nonGoals",
                           "type",
                           "priority",
                           "claimingDeliverySliceRevisionIDs"
@@ -180780,6 +180828,11 @@
                     "requirements": {
                       "items": {
                         "properties": {
+                          "acceptanceCriteria": {
+                            "maxLength": 4000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "claimingDeliverySliceRevisionIDs": {
                             "items": {
                               "format": "starts_with",
@@ -180792,6 +180845,11 @@
                             "type": "string"
                           },
                           "id": {
+                            "type": "string"
+                          },
+                          "nonGoals": {
+                            "maxLength": 4000,
+                            "minLength": 1,
                             "type": "string"
                           },
                           "priority": {
@@ -180813,6 +180871,8 @@
                         "required": [
                           "id",
                           "description",
+                          "acceptanceCriteria",
+                          "nonGoals",
                           "type",
                           "priority",
                           "claimingDeliverySliceRevisionIDs"

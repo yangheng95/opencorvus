@@ -276,6 +276,8 @@ test("F-194 Board, Status and Panel project current claims, activity and review 
         {
           id: `${requirementSetID}:REQ-1`,
           description,
+          acceptanceCriteria: criterion,
+          nonGoals: "Export",
           type: "explicit",
           priority: "blocking",
           claimingDeliverySliceRevisionIDs: [revisionID],
@@ -283,6 +285,8 @@ test("F-194 Board, Status and Panel project current claims, activity and review 
         {
           id: `${requirementSetID}:REQ-2`,
           description: "Label the units",
+          acceptanceCriteria: "The totals have units.",
+          nonGoals: "Export",
           type: "inferred",
           priority: "blocking",
           claimingDeliverySliceRevisionIDs: [],

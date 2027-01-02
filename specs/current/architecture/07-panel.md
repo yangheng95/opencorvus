@@ -5959,6 +5959,10 @@ the existing Task retry and the original diagnostic. A refresh can keep showing
 the currently accepted Task Board. Structured lists and acceptance facts retain
 their original data projection, and Main keeps ownership of Task selection
 progress and failures.
+An expanded requirement and its chat reference carry the declared acceptance
+criteria and non-goals from the same RequirementSet as its description.
+Map claiming revision IDs to the selected board's Delivery Slice labels and
+titles. These criteria describe the work independently of any review judgment.
 The same Board may retain Architect facts, but the production Right Dock
 catalog, Environment shortcuts, workbench panel domain, and mounted view set do
 not project an Architecture page.

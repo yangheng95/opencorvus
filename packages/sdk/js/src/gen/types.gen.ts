@@ -36424,9 +36424,11 @@ export type MissionStatusResponses = {
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
       requirements?: Array<{
+        acceptanceCriteria: string
         claimingDeliverySliceRevisionIDs: Array<string>
         description: string
         id: string
+        nonGoals: string
         priority: "blocking" | "advisory"
         type: "explicit" | "inferred" | "system"
       }>
@@ -50981,9 +50983,11 @@ export type TaskBoardResponses = {
       worktree: string
     }
     requirements?: Array<{
+      acceptanceCriteria: string
       claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
+      nonGoals: string
       priority: "blocking" | "advisory"
       type: "explicit" | "inferred" | "system"
     }>
@@ -53530,9 +53534,11 @@ export type TaskConversationResponses = {
         worktree: string
       }
       requirements?: Array<{
+        acceptanceCriteria: string
         claimingDeliverySliceRevisionIDs: Array<string>
         description: string
         id: string
+        nonGoals: string
         priority: "blocking" | "advisory"
         type: "explicit" | "inferred" | "system"
       }>
@@ -54713,9 +54719,11 @@ export type TaskConversationBoardResponses = {
       worktree: string
     }
     requirements?: Array<{
+      acceptanceCriteria: string
       claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
+      nonGoals: string
       priority: "blocking" | "advisory"
       type: "explicit" | "inferred" | "system"
     }>
@@ -57761,9 +57769,11 @@ export type TaskStatusResponses = {
     priority: "critical" | "high" | "normal" | "low"
     productPillar: "code" | "work"
     requirements?: Array<{
+      acceptanceCriteria: string
       claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
+      nonGoals: string
       priority: "blocking" | "advisory"
       type: "explicit" | "inferred" | "system"
     }>

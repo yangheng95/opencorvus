@@ -21,6 +21,7 @@ import { SESSION_KINDS } from "@/session/session.sql"
 import { ExpertSquadPackageRevisionBindingSchema } from "./expert-squad-package-revision-binding"
 import { CheckConfig } from "./check-config"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
+import { RequirementSchema } from "@/requirements/types"
 
 export const Budget = z
   .object({
@@ -400,6 +401,8 @@ const TaskBoardOverview = z.object({
 const TaskBoardRequirement = z.object({
   id: z.string(),
   description: z.string(),
+  acceptanceCriteria: RequirementSchema.shape.acceptance,
+  nonGoals: RequirementSchema.shape.non_goals,
   type: z.enum(["explicit", "inferred", "system"]),
   priority: z.enum(["blocking", "advisory"]),
   claimingDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),

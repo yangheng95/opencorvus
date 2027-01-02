@@ -11,6 +11,7 @@ import {
   requirementDisplayCode,
   sendContextToChat,
 } from "../services/right-dock-chat-bridge"
+import { goalCompactLabelForBoardGoal } from "../utils/goal-label"
 import { t, tc } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Disclosure } from "./ui/Disclosure"
@@ -24,12 +25,22 @@ function requirementTypeLabel(type: Requirement["type"]): string {
   return t(`task_scope.requirement_type.${type}`)
 }
 
-function RequirementItem(props: { requirement: Requirement; originalIndex: number; disambiguateSet: boolean }) {
+function RequirementItem(props: {
+  requirement: Requirement
+  originalIndex: number
+  disambiguateSet: boolean
+  slices: ReadonlyMap<string, string>
+}) {
   const cardKey = () => `req:${props.requirement.id}`
   const expanded = () => cardExpanded(cardKey(), false)
   const code = () =>
     requirementDisplayCode(props.requirement.id, props.originalIndex, { disambiguateSet: props.disambiguateSet })
-  const sliceCount = () => props.requirement.claimingDeliverySliceRevisionIDs.length
+  const references = createMemo(() =>
+    props.requirement.claimingDeliverySliceRevisionIDs.flatMap((id) => {
+      const label = props.slices.get(id)
+      return label ? [label] : []
+    }),
+  )
   const [summaryTruncated, setSummaryTruncated] = createSignal(false)
   let summaryEl: HTMLSpanElement | undefined
 
@@ -75,13 +86,24 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
           <Show when={summaryTruncated()}>
             <div class="req-desc">{props.requirement.description}</div>
           </Show>
+          <div>
+            <div class="gwg-field-label oc-section-heading">{t("goal.field.acceptance")}</div>
+            <div class="gwg-field-text gwg-criteria">{props.requirement.acceptanceCriteria}</div>
+          </div>
+          <div>
+            <div class="gwg-field-label oc-section-heading">{t("task_scope.non_goals")}</div>
+            <div class="gwg-field-text gwg-criteria">{props.requirement.nonGoals}</div>
+          </div>
+          <Show when={references().length}>
+            <div>
+              <div class="gwg-field-label oc-section-heading">{tc("task_scope.requirement_slices", references().length)}</div>
+              <div class="gwg-field-text gwg-criteria">{references().join("\n")}</div>
+            </div>
+          </Show>
           <div class="req-item-meta">
             <span class={`req-type req-type--${props.requirement.type}`}>
               {requirementTypeLabel(props.requirement.type)}
             </span>
-            <Show when={sliceCount() > 0}>
-              <span class="task-scope-fact">{tc("task_scope.requirement_slices", sliceCount())}</span>
-            </Show>
             <Show when={props.requirement.priority === "advisory"}>
               <span class="req-priority">{t("task_scope.requirement_priority.advisory")}</span>
             </Show>
@@ -96,8 +118,8 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
               onClick={() => {
                 const formatted = formatRequirementContextForChat({
                   index: props.originalIndex,
-                  id: props.requirement.id,
-                  description: props.requirement.description,
+                  requirement: props.requirement,
+                  slices: references(),
                   disambiguateSet: props.disambiguateSet,
                 })
                 if (formatted) sendContextToChat(formatted)
@@ -113,7 +135,13 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
   )
 }
 
-export function RequirementsPanel(props: { requirements: Requirement[] }) {
+export function RequirementsPanel(props: { requirements: Requirement[]; goals: TaskBoard["goals"] }) {
+  const slices = createMemo(() =>
+    new Map(props.goals.map((goal) => [
+      goal.deliverySliceRevisionID,
+      `${goalCompactLabelForBoardGoal(goal, goal.orderIndex)} ${goal.goalTitle}`,
+    ])),
+  )
   const disambiguateSet = createMemo(() => {
     const sets = new Set<string>()
     for (const item of props.requirements) {
@@ -139,6 +167,7 @@ export function RequirementsPanel(props: { requirements: Requirement[] }) {
         {(requirement, index) => (
           <RequirementItem
             requirement={requirement}
+            slices={slices()}
             originalIndex={index() + 1}
             disambiguateSet={disambiguateSet()}
           />

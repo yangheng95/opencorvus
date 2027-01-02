@@ -4138,6 +4138,7 @@
   "task_scope.requirement_type.inferred": "推断要求",
   "task_scope.requirement_type.system": "系统要求",
   "task_scope.requirement_priority.advisory": "建议项",
+  "task_scope.non_goals": "不在范围内",
   "task_scope.requirements_empty": "暂无可展示的需求",
   "task_scope.requirements_empty_hint": "此处展示当前任务的结构化需求及各项需求关联的交付切片数量。",
   "goal.fact.summary": "{{sessions}} · {{evidence}} · {{reviews}}",
